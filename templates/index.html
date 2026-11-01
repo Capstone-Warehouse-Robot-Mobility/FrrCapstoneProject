@@ -47,6 +47,18 @@
         .toggle-row { display: flex; align-items: center; gap: 8px; }
         .toggle-row input { accent-color: #4da6ff; }
 
+        #mobility-controls {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid #333;
+            font-size: 13px;
+            line-height: 1.6;
+            max-width: 200px;
+        }
+
+        #move-hosts { display: block; width: 100%; margin-top: 4px; padding: 6px; background: #4da6ff; border: none; border-radius: 4px; color: #121212; cursor: pointer; }
+        #move-hosts:disabled { background: #444; color: #999; cursor: default; }
+
         #config-panel { display: none; position: absolute; top: 10px; right: 10px; bottom: 10px; width: 45vw; z-index: 10; background: rgba(0,0,0,0.85); border: 1px solid #333; border-radius: 8px; padding: 15px; box-sizing: border-box; flex-direction: column; }
         #config-panel header { display: flex; justify-content: space-between; align-items: center; }
         #config-panel pre { flex: 1; overflow: auto; margin: 10px 0 0; font-size: 12px; white-space: pre; }
@@ -66,6 +78,12 @@
             <strong>Packet Overlay</strong>
             <div class="toggle-row"><input type="checkbox" id="toggle-reach" checked><label for="toggle-reach">Show REACH</label></div>
             <div class="toggle-row"><input type="checkbox" id="toggle-unreach" checked><label for="toggle-unreach">Show UNREACH</label></div>
+        </div>
+
+        <div id="mobility-controls">
+            <strong>Host Mobility</strong>
+            <button id="move-hosts" disabled>BBM</button>
+            <div id="mobility-status">Waiting for a test</div>
         </div>
     </div>
 
@@ -109,6 +127,7 @@
         var vmAnimations = new Map();
         var nodeTypeById = new Map();
         var hostVmSlots = new Map();
+        var leafHostSlots = new Map();
         var typeToNodeIds = {
             spine: [],
             vtep: [],
@@ -187,6 +206,10 @@
 
             typeToNodeIds[type].push(id);
             typeToNodeIds[type].sort(function(a, b) {
+                // The Controller sits behind leaf5, so keep it at the right end of the host row.
+                if (a === 'controller' || b === 'controller') {
+                    return (a === 'controller') - (b === 'controller');
+                }
                 var prefix = (type === 'spine') ? 'spine' : type;
                 return parseOrdinal(a, prefix) - parseOrdinal(b, prefix);
             });
@@ -494,6 +517,35 @@
             });
         }
 
+        function isLeafHostLink(msg) {
+            return nodeTypeById.get(msg.source) === 'vtep' && nodeTypeById.get(msg.target) === 'host';
+        }
+
+        // Each leaf keeps the positions of its first hosts, so a moved host slides into a freed one.
+        function attachHostToLeaf(hostId, leafId) {
+            var slots = leafHostSlots.get(leafId) || [];
+            leafHostSlots.set(leafId, slots);
+
+            var freeSlot = slots.find(function(slot) { return !slot.host; });
+            if (freeSlot) {
+                freeSlot.host = hostId;
+                setFixedPosition(hostId, freeSlot.x, LEVEL_Y.host, true, {
+                    preferHorizontal: true,
+                    liftPx: BASE_MOVE_LIFT_PX
+                });
+            } else {
+                slots.push({ x: nodes.get(hostId).x, host: hostId });
+            }
+        }
+
+        function detachHostFromLeaf(hostId, leafId) {
+            (leafHostSlots.get(leafId) || []).forEach(function(slot) {
+                if (slot.host === hostId) {
+                    slot.host = null;
+                }
+            });
+        }
+
         // Use deterministic coordinates and disable runtime physics to avoid jitter.
         var options = {
             physics: false,
@@ -524,10 +576,47 @@
             }
         });
 
+        var moveButton = document.getElementById('move-hosts');
+        var mobilityStatus = document.getElementById('mobility-status');
+
+        function setMobilityStatus(enabled, text) {
+            moveButton.disabled = !enabled;
+            mobilityStatus.textContent = text;
+        }
+
+        moveButton.addEventListener('click', function() {
+            setMobilityStatus(false, 'Requesting move');
+            fetch('/move-hosts', { method: 'POST' })
+                .then(function(response) {
+                    return response.json().then(function(body) {
+                        if (!response.ok) {
+                            setMobilityStatus(false, body.error);
+                        }
+                    });
+                })
+                .catch(function() {
+                    setMobilityStatus(false, 'Visualizer server not reachable');
+                });
+        });
+
+        function resetTopology() {
+            nodes.clear();
+            edges.clear();
+            nodeTypeById.clear();
+            nodeConfigs.clear();
+            leafHostSlots.clear();
+            typeToNodeIds = { spine: [], vtep: [], host: [] };
+            configPanel.style.display = 'none';
+            setMobilityStatus(false, 'Waiting for a test');
+        }
+
         var socket = io.connect('http://' + document.domain + ':' + location.port);
 
         socket.on('network_event', function(msg) {
-            if (msg.action === 'ADD_NODE') {
+            if (msg.action === 'RESET') {
+                resetTopology();
+            }
+            else if (msg.action === 'ADD_NODE') {
                 if (!nodes.get(msg.id)) {
                     let color, size, x, y;
                     
@@ -569,6 +658,7 @@
                     if (msg.type === 'spine' || msg.type === 'vtep' || msg.type === 'host') {
                         registerStaticNode(msg.id, msg.type);
                     }
+                    network.fit();
                 }
             } 
             else if (msg.action === 'ADD_LINK') {
@@ -581,6 +671,10 @@
                 if (isVmLikeNode(msg.source) && msg.target.startsWith('host')) {
                     registerVmOnHost(msg.source, msg.target);
                 }
+
+                if (isLeafHostLink(msg)) {
+                    attachHostToLeaf(msg.target, msg.source);
+                }
             }
             else if (msg.action === 'DEL_LINK') {
                 let edgeId = msg.source + '-' + msg.target;
@@ -588,6 +682,10 @@
 
                 if (isVmLikeNode(msg.source) && msg.target.startsWith('host')) {
                     unregisterVmFromHost(msg.source, msg.target);
+                }
+
+                if (isLeafHostLink(msg)) {
+                    detachHostFromLeaf(msg.target, msg.source);
                 }
             }
             else if (msg.action === 'PACKET_FLOW') {
@@ -598,6 +696,9 @@
                 if (configPanel.style.display === 'flex' && configTitle.textContent === msg.id) {
                     showNodeConfig(msg.id);
                 }
+            }
+            else if (msg.action === 'MOBILITY_STATUS') {
+                setMobilityStatus(['ready', 'done', 'failed'].includes(msg.state), msg.detail);
             }
         });
     </script>

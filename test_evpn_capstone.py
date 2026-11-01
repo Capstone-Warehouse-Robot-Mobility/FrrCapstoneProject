@@ -24,11 +24,16 @@ The underlay runs eBGP-unnumbered between each leaf and both spines. EVPN is
 carried over the same sessions with explicit route-targets so that routes
 import correctly across the different leaf ASNs.
 
-This test only validates that the fabric comes up:
+This test validates that the fabric comes up:
   * every FRR process starts,
   * the eBGP underlay sessions reach Established,
   * the L2VPN EVPN sessions reach Established, and
   * every leaf has learned its L2VNI and the L3VNI (500).
+
+It then moves the eight L2VNI 1000 hosts to the next leaf (leaf1 -> leaf2 ->
+leaf3 -> leaf4 -> leaf1). Set MOBILITY_HOLD_SECONDS to keep the topology running
+so the visualizer's button can trigger more moves. leaf5 is not part of the ring
+because it serves a different L2VNI and subnet.
 """
 
 import json
@@ -44,12 +49,14 @@ import pytest
 # Save the Current Working Directory to find configuration files.
 CWD = os.path.dirname(os.path.realpath(__file__))
 sys.path.append(os.path.join(CWD, "../"))
+sys.path.append(CWD)
 
 # pylint: disable=C0413
 # Import topogen and topotest helpers
 from lib import topotest
 from lib.topogen import Topogen, get_topogen
 from lib.topolog import logger
+from move_hosts import in_parallel, move_hosts_to_next_leaf
 
 pytestmark = [pytest.mark.bgpd, pytest.mark.evpn]
 
@@ -133,6 +140,12 @@ ROUTE_SAMPLE_INTERVAL = max(
 )
 _sampler_stop = threading.Event()
 
+MOBILE_L2VNI = 1000
+MOBILE_L2BR = "br1000"
+MOBILE_GW = "45.0.0.1"
+CONTROLLER_IP = "20.0.0.51"
+MOBILITY_HOLD_SECONDS = float(os.environ.get("MOBILITY_HOLD_SECONDS", "0"))
+
 
 def _viz_post(event):
     "Best-effort POST of one event to the visualizer; return False if unreachable."
@@ -146,6 +159,30 @@ def _viz_post(event):
         return True
     except (urllib.error.URLError, OSError):
         return False
+
+
+def _viz_take_move_request():
+    "Return True if the visualizer's move button was pressed since the last call."
+    try:
+        with urllib.request.urlopen(
+            VISUALIZER_URL + "/mobility/next", timeout=1
+        ) as response:
+            return json.load(response)["move"]
+    except (urllib.error.URLError, OSError, ValueError, KeyError):
+        return False
+
+
+def _viz_mobility_status(state, detail):
+    "Tell the visualizer page what the move button is doing."
+    _viz_post({"action": "MOBILITY_STATUS", "state": state, "detail": detail})
+
+
+def _viz_publish_moves(moves):
+    "Redraw moved hosts: drop every old link before adding any new one."
+    for host, (old_leaf, _) in moves.items():
+        _viz_post({"action": "DEL_LINK", "source": old_leaf, "target": host})
+    for host, (_, new_leaf) in moves.items():
+        _viz_post({"action": "ADD_LINK", "source": new_leaf, "target": host})
 
 
 def _viz_publish_topology():
@@ -626,6 +663,134 @@ def test_evpn_type2_routes_imported():
             wait=1,
         )
         assert result is None, result
+
+
+HOST_MACS = {
+    host: addresses[1]
+    for spec in LEAVES.values()
+    for host, addresses in spec["hosts"].items()
+}
+
+
+def _mobile_leaves():
+    "Return the leaves that share the mobile hosts' L2VNI, in ring order."
+    return [
+        leaf for leaf, spec in LEAVES.items() if spec["l2vni"] == MOBILE_L2VNI
+    ]
+
+
+def _hosts_converged(tgen, placement):
+    "Return None once every leaf points each host at its new leaf, else a message."
+    for leaf in _mobile_leaves():
+        output = tgen.gears[leaf].vtysh_cmd(
+            "show evpn mac vni {} json".format(MOBILE_L2VNI), isjson=True
+        )
+        macs = output.get("macs", output)
+        for host, home in placement.items():
+            mac = HOST_MACS[host]
+            entry = macs.get(mac, {})
+            if leaf == home:
+                if entry.get("type") != "local":
+                    return "{} has not learned {} ({}) as local: {}".format(
+                        leaf, host, mac, entry
+                    )
+            elif entry.get("remoteVtep") != LEAVES[home]["lo"]:
+                return "{} does not point {} ({}) at {}: {}".format(
+                    leaf, host, mac, home, entry
+                )
+    return None
+
+
+def _hosts_reaching_controller(tgen, hosts):
+    "Return None once every host can ping the Controller, else a message."
+    unreachable = []
+
+    def _ping(host):
+        output = tgen.net[host].cmd("ping -c 1 -W 1 {}".format(CONTROLLER_IP))
+        if " 0% packet loss" not in output:
+            unreachable.append(host)
+
+    in_parallel(_ping, hosts)
+    if unreachable:
+        return "{} cannot reach {}".format(sorted(unreachable), CONTROLLER_IP)
+    return None
+
+
+def _run_move(tgen, placement):
+    "Move every host to the next leaf and return the seconds EVPN took to converge."
+    _viz_mobility_status("running", "Moving hosts to the next leaf")
+    started = time.monotonic()
+    moves = move_hosts_to_next_leaf(
+        tgen, placement, _mobile_leaves(), MOBILE_L2BR, MOBILE_GW
+    )
+    _viz_publish_moves(moves)
+
+    _, result = topotest.run_and_expect(
+        lambda: _hosts_converged(tgen, placement), None, count=120, wait=0.25
+    )
+    assert result is None, result
+    converged = time.monotonic() - started
+
+    _, result = topotest.run_and_expect(
+        lambda: _hosts_reaching_controller(tgen, placement), None, count=30, wait=1
+    )
+    assert result is None, result
+    logger.info("Moved %d hosts in %.2fs", len(moves), converged)
+    return converged
+
+
+def _serve_move_requests(tgen, placement):
+    "Run a move for each button press until the hold expires; return any failures."
+    failures = []
+    deadline = time.monotonic() + MOBILITY_HOLD_SECONDS
+    logger.info("Holding topology for %.0fs for host moves", MOBILITY_HOLD_SECONDS)
+    _viz_mobility_status("ready", "Ready to move hosts")
+
+    while time.monotonic() < deadline:
+        if _viz_take_move_request():
+            try:
+                converged = _run_move(tgen, placement)
+            except Exception as error:  # pylint: disable=broad-except
+                # Keep the topology up so the failure can be inspected.
+                failures.append(str(error))
+                _viz_mobility_status("failed", str(error))
+            else:
+                _viz_mobility_status(
+                    "done",
+                    "Moved {} hosts, converged in {:.2f}s".format(
+                        len(placement), converged
+                    ),
+                )
+        time.sleep(0.5)
+
+    return failures
+
+
+def test_host_mobility():
+    """Verify all eight hosts can move to the next leaf at the same time.
+
+    Each leaf must learn its new hosts as local, the other leaves must point at
+    the new VTEP through RT-2, and every host must still reach the Controller
+    over the L3VNI. Button presses are served first so the page starts from the
+    topology in the diagram.
+    """
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    placement = {
+        host: leaf for leaf in _mobile_leaves() for host in LEAVES[leaf]["hosts"]
+    }
+
+    try:
+        failures = []
+        if MOBILITY_HOLD_SECONDS > 0:
+            failures = _serve_move_requests(tgen, placement)
+        assert not failures, failures
+
+        _run_move(tgen, placement)
+    finally:
+        _viz_mobility_status("ended", "Test finished")
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ browser clients in real time.
 from flask import Flask, render_template, request
 from flask_socketio import SocketIO, emit
 import logging
+import time
 
 # suppress standard Werkzeug request logs to focus on mobility/debug messages
 log = logging.getLogger('werkzeug')
@@ -28,6 +29,11 @@ socketio = SocketIO(app, cors_allowed_origins="*")
 
 # Topology events kept so browsers that connect late (or refresh) see the graph.
 event_history = []
+
+# Set by the page's move button and collected by the test that owns the topology.
+move_requested = False
+last_move_poll = 0.0
+MOVE_POLL_TIMEOUT_SECONDS = 3
 
 
 @socketio.on('connect')
@@ -52,6 +58,30 @@ def route_chart():
 def health():
     """Basic liveness endpoint used by optional test-side startup checks."""
     return {"status": "ok"}, 200
+
+@app.route('/move-hosts', methods=['POST'])
+def move_hosts():
+    """Queue one host move for the running test to collect."""
+    global move_requested
+
+    if time.monotonic() - last_move_poll > MOVE_POLL_TIMEOUT_SECONDS:
+        return {"error": "No test is waiting for a move"}, 409
+    if move_requested:
+        return {"error": "A move is already queued"}, 409
+
+    move_requested = True
+    return {"status": "queued"}, 202
+
+
+@app.route('/mobility/next')
+def next_move():
+    """Polled by the test: report and clear any queued host move."""
+    global move_requested, last_move_poll
+
+    last_move_poll = time.monotonic()
+    requested = move_requested
+    move_requested = False
+    return {"move": requested}, 200
 
 # HTTP POST /event is called by the Topotest file to push (send) new events
 @app.route('/event', methods=['POST'])
