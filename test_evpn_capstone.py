@@ -31,9 +31,13 @@ This test validates that the fabric comes up:
   * every leaf has learned its L2VNI and the L3VNI (500).
 
 It then moves the eight L2VNI 1000 hosts to the next leaf (leaf1 -> leaf2 ->
-leaf3 -> leaf4 -> leaf1). Set MOBILITY_HOLD_SECONDS to keep the topology running
-so the visualizer's button can trigger more moves. leaf5 is not part of the ring
-because it serves a different L2VNI and subnet.
+leaf3 -> leaf4 -> leaf1). leaf5 is not part of the ring because it serves a
+different L2VNI and subnet.
+
+The visualizer's button can also drive the moves, choosing how many moves to
+make and the interval between them. It starts this test with
+MOBILITY_RUN_ONCE set, which makes the test run that one request and finish. Set
+MOBILITY_HOLD_SECONDS by hand to keep the topology up for several requests.
 """
 
 import json
@@ -145,6 +149,7 @@ MOBILE_L2BR = "br1000"
 MOBILE_GW = "45.0.0.1"
 CONTROLLER_IP = "20.0.0.51"
 MOBILITY_HOLD_SECONDS = float(os.environ.get("MOBILITY_HOLD_SECONDS", "0"))
+MOBILITY_RUN_ONCE = os.environ.get("MOBILITY_RUN_ONCE", "false").lower() == "true"
 
 
 def _viz_post(event):
@@ -162,14 +167,14 @@ def _viz_post(event):
 
 
 def _viz_take_move_request():
-    "Return True if the visualizer's move button was pressed since the last call."
+    "Return the move request queued by the visualizer's button, or None."
     try:
         with urllib.request.urlopen(
             VISUALIZER_URL + "/mobility/next", timeout=1
         ) as response:
             return json.load(response)["move"]
     except (urllib.error.URLError, OSError, ValueError, KeyError):
-        return False
+        return None
 
 
 def _viz_mobility_status(state, detail):
@@ -378,6 +383,7 @@ def setup_module(mod):
 
     if _viz_publish_topology():
         _viz_publish_configs(tgen)
+        _viz_mobility_status("running", "Test starting")
 
     if ENABLE_LIVE_ROUTE_GRAPH:
         _sampler_stop.clear()
@@ -716,12 +722,11 @@ def _hosts_reaching_controller(tgen, hosts):
     return None
 
 
-def _run_move(tgen, placement):
-    "Move every host to the next leaf and return the seconds EVPN took to converge."
-    _viz_mobility_status("running", "Moving hosts to the next leaf")
+def _run_move(tgen, placement, hosts):
+    "Move hosts to the next leaf and return the seconds EVPN took to converge."
     started = time.monotonic()
     moves = move_hosts_to_next_leaf(
-        tgen, placement, _mobile_leaves(), MOBILE_L2BR, MOBILE_GW
+        tgen, placement, hosts, _mobile_leaves(), MOBILE_L2BR, MOBILE_GW
     )
     _viz_publish_moves(moves)
 
@@ -739,28 +744,58 @@ def _run_move(tgen, placement):
     return converged
 
 
+def _run_move_request(tgen, placement, request, deadline):
+    """Run the moves in a button request and return a summary for the page.
+
+    The interval runs from the end of one move, once EVPN has converged and the
+    hosts reach the Controller, to the start of the next. Moves stop early if the
+    hold expires.
+    """
+    hosts = sorted(placement)
+    total = request["moves"]
+    interval = request["interval"]
+    slowest = 0.0
+
+    for number in range(1, total + 1):
+        if number > 1:
+            _viz_mobility_status(
+                "running", "Waiting {:g}s before move {}".format(interval, number)
+            )
+            time.sleep(min(interval, max(0, deadline - time.monotonic())))
+        if time.monotonic() >= deadline:
+            return "Hold ended after {} of {} moves".format(number - 1, total)
+
+        _viz_mobility_status("running", "Move {} of {}".format(number, total))
+        slowest = max(slowest, _run_move(tgen, placement, hosts))
+
+    return "Finished {} moves of {} hosts, slowest converged in {:.2f}s".format(
+        total, len(hosts), slowest
+    )
+
+
 def _serve_move_requests(tgen, placement):
-    "Run a move for each button press until the hold expires; return any failures."
+    "Run each button request until the hold expires; return any failures."
     failures = []
     deadline = time.monotonic() + MOBILITY_HOLD_SECONDS
     logger.info("Holding topology for %.0fs for host moves", MOBILITY_HOLD_SECONDS)
-    _viz_mobility_status("ready", "Ready to move hosts")
+    if not MOBILITY_RUN_ONCE:
+        _viz_mobility_status("ready", "Ready to move hosts")
 
     while time.monotonic() < deadline:
-        if _viz_take_move_request():
+        request = _viz_take_move_request()
+        if request:
             try:
-                converged = _run_move(tgen, placement)
+                summary = _run_move_request(tgen, placement, request, deadline)
             except Exception as error:  # pylint: disable=broad-except
                 # Keep the topology up so the failure can be inspected.
                 failures.append(str(error))
                 _viz_mobility_status("failed", str(error))
             else:
-                _viz_mobility_status(
-                    "done",
-                    "Moved {} hosts, converged in {:.2f}s".format(
-                        len(placement), converged
-                    ),
-                )
+                # A run-once test still has to tear down before the next can start.
+                state = "finishing" if MOBILITY_RUN_ONCE else "done"
+                _viz_mobility_status(state, summary)
+            if MOBILITY_RUN_ONCE:
+                break
         time.sleep(0.5)
 
     return failures
@@ -788,9 +823,12 @@ def test_host_mobility():
             failures = _serve_move_requests(tgen, placement)
         assert not failures, failures
 
-        _run_move(tgen, placement)
+        if not MOBILITY_RUN_ONCE:
+            _viz_mobility_status("running", "Moving all hosts to the next leaf")
+            _run_move(tgen, placement, sorted(placement))
     finally:
-        _viz_mobility_status("ended", "Test finished")
+        if not MOBILITY_RUN_ONCE:
+            _viz_mobility_status("ended", "Test finished")
 
 
 if __name__ == "__main__":

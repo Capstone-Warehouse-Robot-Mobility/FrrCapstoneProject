@@ -127,6 +127,51 @@
             margin-left: 6px;
         }
 
+        .topology-window {
+            position: fixed;
+            top: 16px;
+            left: 16px;
+            z-index: 10;
+            width: 380px;
+            height: 240px;
+            display: flex;
+            flex-direction: column;
+            background: var(--panel);
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+            overflow: hidden;
+        }
+
+        .topology-window h2 {
+            margin: 0;
+            padding: 6px 12px;
+            font-size: 0.86rem;
+            font-weight: 600;
+            border-bottom: 1px solid var(--panel-border);
+        }
+
+        .topology-window iframe {
+            flex: 1;
+            width: 100%;
+            border: 0;
+        }
+
+        /* Without room beside the chart, stack the window above it. */
+        @media (max-width: 1900px) {
+            body {
+                flex-direction: column;
+                gap: 14px;
+            }
+
+            .topology-window {
+                position: static;
+                width: min(1100px, 100%);
+                height: 290px;
+                flex-shrink: 0;
+            }
+        }
+
         @media (max-width: 780px) {
             .header {
                 flex-direction: column;
@@ -140,6 +185,11 @@
     </style>
 </head>
 <body>
+    <div class="topology-window">
+        <h2>Topology</h2>
+        <iframe src="/?embed" title="Live EVPN topology"></iframe>
+    </div>
+
     <div class="shell">
         <div class="header">
             <h1 class="title">EVPN BGP Route Monitor</h1>

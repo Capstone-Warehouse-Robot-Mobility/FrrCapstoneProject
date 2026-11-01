@@ -9,7 +9,7 @@
 #
 
 """
-move_hosts.py: Move every mobile host to the next leaf at the same time.
+move_hosts.py: Move a group of hosts to the next leaf at the same time.
 
 A move carries the leaf side of the host's veth pair (eth-<host>) from the old
 leaf's network namespace into the new leaf's bridge. The host keeps its MAC, IP
@@ -52,13 +52,13 @@ def _announce_host(tgen, host, gw):
     tgen.net[host].cmd("ip neigh flush dev eth0; ping -c 2 -W 1 {}".format(gw))
 
 
-def move_hosts_to_next_leaf(tgen, placement, ring, l2br, gw):
-    """Move every host in placement to the next leaf in ring.
+def move_hosts_to_next_leaf(tgen, placement, hosts, ring, l2br, gw):
+    """Move each host in hosts to the next leaf in ring.
 
     placement maps host name -> current leaf and is updated as ports move.
     Return a dict of host name -> (old leaf, new leaf).
     """
-    moves = {host: (leaf, next_leaf(leaf, ring)) for host, leaf in placement.items()}
+    moves = {host: (placement[host], next_leaf(placement[host], ring)) for host in hosts}
 
     def _move(host):
         old_leaf, new_leaf = moves[host]

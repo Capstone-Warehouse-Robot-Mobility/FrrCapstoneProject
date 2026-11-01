@@ -11,6 +11,9 @@ browser clients in real time.
 from flask import Flask, render_template, request
 from flask_socketio import SocketIO, emit
 import logging
+import os
+import subprocess
+import threading
 import time
 
 # suppress standard Werkzeug request logs to focus on mobility/debug messages
@@ -31,9 +34,18 @@ socketio = SocketIO(app, cors_allowed_origins="*")
 event_history = []
 
 # Set by the page's move button and collected by the test that owns the topology.
-move_requested = False
+pending_move = None
 last_move_poll = 0.0
 MOVE_POLL_TIMEOUT_SECONDS = 3
+MAX_MOVES = 1000
+MAX_MOVE_INTERVAL_SECONDS = 3600
+
+TEST_DIR = os.path.dirname(os.path.abspath(__file__))
+TEST_FILE = os.path.join(TEST_DIR, "test_evpn_capstone.py")
+TEST_LOG = "/tmp/visualizer_test.log"
+# Time allowed for the test to collect a request and for each move to finish.
+TEST_HOLD_MARGIN_SECONDS = 30
+MOVE_HOLD_MARGIN_SECONDS = 5
 
 
 @socketio.on('connect')
@@ -59,29 +71,97 @@ def health():
     """Basic liveness endpoint used by optional test-side startup checks."""
     return {"status": "ok"}, 200
 
+def parse_move_request(body):
+    """Return the validated move settings, or None if any are missing or out of range."""
+    try:
+        moves = int(body["moves"])
+        interval = float(body["interval"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+    if not 1 <= moves <= MAX_MOVES or not 0 <= interval <= MAX_MOVE_INTERVAL_SECONDS:
+        return None
+    return {"moves": moves, "interval": interval}
+
+
+def publish_mobility_status(state, detail):
+    """Send a button status to the page and keep it for browsers that connect later."""
+    event = {"action": "MOBILITY_STATUS", "state": state, "detail": detail}
+    event_history.append(event)
+    socketio.emit('network_event', event)
+
+
+def test_is_running():
+    """Return True if any pytest run is active, including one started by hand."""
+    return subprocess.run(["pgrep", "-f", "pytest"], stdout=subprocess.DEVNULL).returncode == 0
+
+
+def watch_test(process):
+    """Re-enable the button once the test started by start_test has fully exited."""
+    global pending_move
+
+    code = process.wait()
+    pending_move = None
+    detail = "" if code == 0 else "Test failed, see {}".format(TEST_LOG)
+    publish_mobility_status("ended", detail)
+
+
+def start_test(move):
+    """Start the topotest to run one move request, then finish."""
+    hold = TEST_HOLD_MARGIN_SECONDS + move["moves"] * (
+        move["interval"] + MOVE_HOLD_MARGIN_SECONDS
+    )
+    env = dict(os.environ, MOBILITY_RUN_ONCE="true", MOBILITY_HOLD_SECONDS=str(hold))
+
+    with open(TEST_LOG, "w") as log:
+        process = subprocess.Popen(
+            ["sudo", "-E", "pytest", "-s", TEST_FILE],
+            cwd=os.path.dirname(TEST_DIR),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    threading.Thread(target=watch_test, args=(process,), daemon=True).start()
+
+
 @app.route('/move-hosts', methods=['POST'])
 def move_hosts():
-    """Queue one host move for the running test to collect."""
-    global move_requested
+    """Queue one move request, starting the test if none is holding the topology."""
+    global pending_move
 
-    if time.monotonic() - last_move_poll > MOVE_POLL_TIMEOUT_SECONDS:
-        return {"error": "No test is waiting for a move"}, 409
-    if move_requested:
+    move = parse_move_request(request.get_json(silent=True))
+    if move is None:
+        return {
+            "error": "Use 1-{} moves and a 0-{}s interval".format(
+                MAX_MOVES, MAX_MOVE_INTERVAL_SECONDS
+            )
+        }, 400
+    if pending_move:
         return {"error": "A move is already queued"}, 409
 
-    move_requested = True
-    return {"status": "queued"}, 202
+    if time.monotonic() - last_move_poll <= MOVE_POLL_TIMEOUT_SECONDS:
+        pending_move = move
+        return {"status": "queued"}, 202
+
+    if test_is_running():
+        return {"error": "A test is still running, try again shortly"}, 409
+
+    pending_move = move
+    publish_mobility_status("starting", "Starting test")
+    start_test(move)
+    return {"status": "started"}, 202
 
 
 @app.route('/mobility/next')
 def next_move():
-    """Polled by the test: report and clear any queued host move."""
-    global move_requested, last_move_poll
+    """Polled by the test: return and clear any queued move request."""
+    global pending_move, last_move_poll
 
     last_move_poll = time.monotonic()
-    requested = move_requested
-    move_requested = False
-    return {"move": requested}, 200
+    move = pending_move
+    pending_move = None
+    return {"move": move}, 200
 
 # HTTP POST /event is called by the Topotest file to push (send) new events
 @app.route('/event', methods=['POST'])
