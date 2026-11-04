@@ -1,0 +1,26 @@
+.settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 20px; }
+.settings label { display: flex; flex-direction: column; gap: 6px; font-size: .9rem; }
+input, button, select { font: inherit; padding: 8px; border: 1px solid #4b6781; border-radius: 5px; background: #14283c; color: #e6f2ff; }
+input[type=checkbox] { align-self: flex-start; }
+button { cursor: pointer; background: #174e70; }
+button:disabled { opacity: .55; cursor: wait; }
+.svg-chart { width: 100%; overflow: auto; margin-top: 12px; }
+.svg-chart svg { width: 100%; min-width: 650px; display: block; }
+.svg-chart text { fill: #bed2e6; font-size: 12px; }
+.alert { margin: 8px 0; padding: 12px; border-left: 4px solid #7399b8; background: #182b3d; }
+.alert.problem { border-color: #ff657a; }.alert.warning { border-color: #ffbc60; }
+.cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.card { padding: 14px; background: #172b3d; border-radius: 8px; min-width: 150px; }
+.card strong { display: block; font-size: 1.5rem; margin-bottom: 4px; }
+.downloads { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 15px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: .78rem; color: #a8c1da; align-items: center; }
+.legend span { display: inline-flex; gap: 5px; align-items: center; }
+.legend svg { display: block; }
+.delta-good { color: #06d6a0; }
+.delta-warn { color: #ffbc60; }
+.delta-bad { color: #ff657a; }
+.delta-ok { color: #a8c1da; }
+.delta-na { color: #5b7387; }
+#overhead table { margin-top: 8px; }
+#overhead th, #overhead td { white-space: nowrap; }

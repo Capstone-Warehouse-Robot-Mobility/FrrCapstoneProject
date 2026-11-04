@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EVPN MAC & DAD monitor</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='mac_dad.css') }}">
+</head>
+<body>
+  <main>
+    <header><div><h1>MAC & DAD</h1><p>EVPN state and supporting kernel observations</p></div>
+      <nav><a href="/">Topology</a><a href="/experiments">Experiments &amp; scale</a></nav></header>
+    <section class="controls">
+      <label>Tracked robot <select id="robot" aria-label="Tracked robot"></select></label>
+      <label><input type="checkbox" id="enabled" disabled> Collect FDB and MAC/DAD state</label>
+      <span id="connection">Connecting…</span>
+    </section>
+    <p id="run">Waiting for a test run.</p>
+    <p class="note">No FRR debug logging is used by this monitor. Overhead has not been qualified.
+      Route counts cover whole leaves; other panels follow the selected robot.
+      Times are seconds since collection started. Notifications use receipt time; FRR points are snapshots.</p>
+    <div id="health" role="status"></div>
+    <section><h2>RT-2 routes observed per router</h2><p>BMP Loc-RIB state counts after initial synchronization. Unknown until ready. These are not wire advertisement or withdrawal counts. Legacy polling, when explicitly enabled, uses BGP JSON.</p>
+      <div class="plot"><canvas id="routes" aria-label="RT-2 route counts"></canvas></div></section>
+    <section><h2>Move actions and kernel FDB events</h2>
+      <p>Triangles mark observed returns to a previous remote VTEP in the same FDB context. Notifications without a VTEP do not count as location changes. Returns do not establish an RT-2 failure.</p>
+      <div class="plot"><canvas id="events" aria-label="Move and FDB timeline"></canvas></div></section>
+    <section><h2>FRR MAC mobility and duplicate status</h2>
+      <p>Points show sampled local/remote sequence numbers and duplicate flags. Short transitions between queries can be missed.</p>
+      <div class="plot"><canvas id="state" aria-label="FRR MAC and DAD samples"></canvas></div></section>
+    <section><h2>Latest FRR state</h2><div class="scroll"><table>
+      <thead><tr><th>Leaf</th><th>Source</th><th>MAC / IP</th><th>Location</th><th>Local / remote seq.</th><th>DAD count</th><th>Duplicate</th><th>Sample</th></tr></thead>
+      <tbody id="entries"></tbody></table></div><p id="dad"></p></section>
+    <section><h2>Recent observations</h2><p>Showing the latest 100 selected observations. The server keeps 4,000 records; the full run is saved on the lab machine.</p>
+      <div class="scroll"><table><thead><tr><th>Time (s)</th><th>Source</th><th>Leaf</th><th>Observation</th></tr></thead><tbody id="timeline"></tbody></table></div></section>
+  </main>
+  <script src="{{ url_for('static', filename='mac_dad.js') }}"></script>
+</body>
+</html>

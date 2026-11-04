@@ -8,13 +8,18 @@ browser clients in real time.
 # - request: reads incoming HTTP request payloads (JSON in this case)
 # flask_socketio adds WebSocket/event-style messaging on top of Flask.
 # standard library logging module used to configure Flask/Werkzeug log output
-from flask import Flask, render_template, request
+from flask import Flask, render_template, request, send_file
 from flask_socketio import SocketIO, emit
 import logging
 import os
 import subprocess
 import threading
 import time
+import json
+from pathlib import Path
+import re
+from collections import deque
+from experiment import Experiment
 
 # suppress standard Werkzeug request logs to focus on mobility/debug messages
 log = logging.getLogger('werkzeug')
@@ -33,6 +38,13 @@ socketio = SocketIO(app, cors_allowed_origins="*")
 # Topology events kept so browsers that connect late (or refresh) see the graph.
 event_history = []
 
+# One bounded cache per run, shared by all browsers. Collectors own FRR queries.
+monitor_lock = threading.Lock()
+monitor_meta = None
+monitor_records = deque(maxlen=4000)
+monitor_state = {}
+monitor_enabled = True
+
 # Set by the page's move button and collected by the test that owns the topology.
 pending_move = None
 last_move_poll = 0.0
@@ -46,6 +58,112 @@ TEST_LOG = "/tmp/visualizer_test.log"
 # Time allowed for the test to collect a request and for each move to finish.
 TEST_HOLD_MARGIN_SECONDS = 30
 MOVE_HOLD_MARGIN_SECONDS = 5
+experiment_process = None
+experiment_lock = threading.Lock()
+
+
+def run_root():
+    return Path(os.environ.get('EVPN_MONITOR_OUTPUT', '/tmp/capstone-monitor')).resolve()
+
+
+def run_directory(run_id):
+    if not re.fullmatch(r'[0-9a-f]{12}', run_id):
+        return None
+    path = run_root() / run_id
+    return path if path.resolve().parent == run_root() and path.is_dir() else None
+
+
+@app.route('/experiments')
+def experiments_page():
+    return render_template('experiments.html')
+
+
+@app.route('/experiments/run', methods=['POST'])
+def experiment_run():
+    global experiment_process
+    try:
+        settings = Experiment.parse(request.get_json(silent=True))
+    except (ValueError, TypeError) as error:
+        return {'error': str(error)}, 400
+    with experiment_lock:
+        if experiment_process and experiment_process.poll() is None or test_is_running():
+            return {'error': 'A lab test is running. Wait for it to finish before starting another topology.'}, 409
+        env = dict(os.environ, CAPSTONE_EXPERIMENT=json.dumps(settings.as_dict()),
+                   MOBILITY_HOLD_SECONDS='0', ENABLE_LIVE_ROUTE_GRAPH='false')
+        # The topology is intentionally created afresh for every scale point.
+        with open(TEST_LOG, 'w') as stream:
+            experiment_process = subprocess.Popen(['sudo', '-n', '-E', 'pytest', '-s', TEST_FILE],
+                cwd=os.path.dirname(TEST_DIR), env=env, stdin=subprocess.DEVNULL,
+                stdout=stream, stderr=subprocess.STDOUT)
+    return {'status': 'starting', 'settings': settings.as_dict()}, 202
+
+
+@app.route('/experiments/summary')
+def experiment_summary():
+    """Serve the sweep comparison produced by analyze_sweep.py."""
+    path = run_root() / 'sweep_summary.json'
+    if not path.is_file():
+        return {'error': 'No sweep summary yet. Run the sweep runner to compare profiles.'}, 404
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {'error': 'Sweep summary is not readable'}, 500
+
+
+@app.route('/experiments/runs')
+def experiment_runs():
+    runs = []
+    # Completed runs survive server restarts; browsers never query FRR.
+    if run_root().exists():
+        paths = sorted(run_root().glob('*/results.json'), key=lambda p: p.stat().st_mtime, reverse=True)[:100]
+        for path in paths:
+            try:
+                runs.append(json.loads(path.read_text()))
+            except (OSError, ValueError):
+                continue
+    running = bool(experiment_process and experiment_process.poll() is None)
+    return {'runs': runs, 'running': running,
+            'exit_code': experiment_process.returncode if experiment_process else None}
+
+
+@app.route('/experiments/<run_id>/snapshot')
+def experiment_snapshot(run_id):
+    directory = run_directory(run_id)
+    if directory is None:
+        return {'error': 'Run not found'}, 404
+    try:
+        meta = json.loads((directory / 'run.json').read_text())
+        with monitor_lock:
+            if monitor_meta and monitor_meta['run_id'] == run_id:
+                return dict(meta=meta, records=list(monitor_records), state=list(monitor_state.values()))
+        # Replay a bounded window for archived experiments; CSV contains all rows.
+        records, state = deque(maxlen=4000), {}
+        with (directory / 'observations.jsonl').open() as stream:
+            for line in stream:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                records.append(r)
+                if r['kind'] in ('state', 'health'):
+                    state[(r['kind'], r.get('host'), r.get('observer'), r.get('source'))] = r
+        return dict(meta=meta, records=list(records), state=list(state.values()))
+    except (OSError, ValueError):
+        return {'error': 'Run artifacts are not ready'}, 409
+
+
+@app.route('/experiments/<run_id>/download/<filename>')
+def experiment_download(run_id, filename):
+    allowed = {'run.json', 'results.json', 'observations.jsonl', 'moves.csv', 'rt2.csv',
+               'mac_dad.csv', 'fdb.csv', 'resources.csv', 'health.csv', 'results.csv',
+               'packet_rt2.csv', 'propagation.csv', 'capture_points.json'}
+    directory = run_directory(run_id)
+    if directory is None or filename not in allowed:
+        return {'error': 'File not found'}, 404
+    path = directory / filename
+    if not path.is_file() or path.resolve().parent != directory.resolve():
+        return {'error': 'File not ready'}, 404
+    return send_file(path, as_attachment=True, download_name=run_id + '-' + filename)
 
 
 @socketio.on('connect')
@@ -64,6 +182,53 @@ def index():
 def route_chart():
     """Serve the live BGP EVPN route chart page."""
     return render_template('route_chart.html')
+
+
+@app.route('/mac-dad')
+def mac_dad():
+    return render_template('mac_dad.html')
+
+
+@app.route('/monitor/control', methods=['GET', 'POST'])
+def monitor_control():
+    global monitor_enabled
+    with monitor_lock:
+        if request.method == 'POST':
+            body = request.get_json(silent=True)
+            if not isinstance(body, dict) or type(body.get('enabled')) is not bool:
+                return {'error': 'enabled must be a boolean'}, 400
+            if not monitor_meta or body.get('run_id') != monitor_meta['run_id']:
+                return {'error': 'Run changed; refresh the page'}, 409
+            monitor_enabled = body['enabled']
+        return {'run_id': monitor_meta['run_id'] if monitor_meta else None,
+                'enabled': monitor_enabled}
+
+
+@app.route('/monitor/snapshot')
+def monitor_snapshot():
+    with monitor_lock:
+        return {'meta': monitor_meta, 'enabled': monitor_enabled,
+                'records': list(monitor_records), 'state': list(monitor_state.values())}
+
+
+def cache_monitor_event(data):
+    """Reject old-run batches and keep latest state beyond the timeline window."""
+    global monitor_meta, monitor_enabled
+    with monitor_lock:
+        if data['action'] == 'MONITOR_START':
+            monitor_meta = data
+            monitor_enabled = bool(data['enabled'])
+            monitor_records.clear()
+            monitor_state.clear()
+        elif data['action'] == 'MONITOR_BATCH':
+            if not monitor_meta or data.get('run_id') != monitor_meta['run_id']:
+                return False
+            for record in data.get('records', []):
+                monitor_records.append(record)
+                if record.get('kind') in ('state', 'health'):
+                    key = (record['kind'], record.get('observer'), record.get('source'), record.get('host'))
+                    monitor_state[key] = record
+        return True
 
 
 @app.route('/health')
@@ -171,6 +336,11 @@ def receive_event():
     # parse request JSON body into a Python dict/list (or None if missing).
     data = request.json
 
+    if isinstance(data, dict) and data.get('action', '').startswith('MONITOR_'):
+        if cache_monitor_event(data):
+            socketio.emit('network_event', data)
+        return {'status': 'success'}, 200
+
     if isinstance(data, dict):
         if data.get('action') == 'RESET':
             event_history.clear()
@@ -197,4 +367,3 @@ if __name__ == '__main__':
     # - port=5000 is the externally mapped visualizer port.
     # - allow_unsafe_werkzeug=True permits Werkzeug in this non-production setup.
     socketio.run(app, host='0.0.0.0', port=5000, allow_unsafe_werkzeug=True)
-    

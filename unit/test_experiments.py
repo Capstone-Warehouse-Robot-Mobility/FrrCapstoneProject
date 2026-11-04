@@ -1,0 +1,150 @@
+"""Regression checks for protocol decoding, uncertainty and experiment isolation."""
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bgp_decode import decode_update
+from bgp_capture import TcpBgpStream
+from bmp_stream import decode_bmp
+from experiment import Experiment, run_schedule
+from experiment_results import Assessment, CsvOutputs
+from benchmark_topology import leaves_for, router_config
+
+
+def update(operation='advertise', sequence=7, ips=True):
+    nlri = bytes.fromhex('00010a00000103e8') + b'\x00'*10 + b'\x00'*4
+    nlri += b'\x30' + bytes.fromhex('020000000001') + (b'\x20\x2d\x00\x01\x01' if ips else b'\x00') + b'\x00\x03\xe8'
+    route = bytes([2, len(nlri)]) + nlri
+    attr = b'\x80\x10\x08\x06\x00\x00\x00' + sequence.to_bytes(4, 'big')
+    mp = b'\x00\x19\x46' + (b'\x04\x0a\x00\x00\x01\x00' if operation == 'advertise' else b'') + route
+    attr += bytes([128, 14 if operation == 'advertise' else 15, len(mp)]) + mp
+    body = b'\x00\x00' + len(attr).to_bytes(2, 'big') + attr
+    return b'\xff'*16 + struct.pack('!HB', len(body)+19, 2) + body
+
+
+class ProtocolTests(unittest.TestCase):
+    def test_mac_ip_and_mac_only_updates(self):
+        for ips in (True, False):
+            r = decode_update(update(ips=ips))[0]
+            self.assertEqual(r['mac'], '02:00:00:00:00:01')
+            self.assertEqual(r['ip'], '45.0.1.1' if ips else None)
+            self.assertEqual(r['vni'], 1000)
+            self.assertEqual(r['mobility_sequence'], 7)
+            self.assertEqual(r['next_hop'], '10.0.0.1')
+        withdrawn = decode_update(update('withdraw'))[0]
+        self.assertEqual(withdrawn['operation'], 'withdraw')
+        self.assertNotIn('mobility_sequence', withdrawn)
+
+    def test_bmp_timestamp_and_view(self):
+        header = struct.pack('!BB8s16sI4sII', 3, 0, b'\x00'*8, b'\x00'*16, 65000, b'\x0a\x00\x00\x01', 100, 0)
+        r = decode_bmp(0, header + update())[0]
+        self.assertEqual(r['view'], 'loc-rib')
+        self.assertEqual(r['source_timestamp'], 100)
+        self.assertEqual(r['timestamp_precision_seconds'], 1)
+
+    def test_bmp_peer_down_is_not_a_collection_gap(self):
+        event = decode_bmp(2, b'\x00' * 42)[0]
+        self.assertEqual(event['status'], 'peer_down')
+        self.assertNotEqual(event['status'], 'gap')
+
+    def test_tcp_split_multiple_pdus_retransmit_and_out_of_order(self):
+        stream = TcpBgpStream()
+        data = update() + update('withdraw')
+        self.assertEqual(stream.feed(99, b'', syn=True), [])
+        self.assertEqual(stream.feed(130, data[30:]), [])
+        self.assertEqual(stream.feed(100, data[:30]), [update(), update('withdraw')])
+        self.assertEqual(stream.feed(100, data), [])
+        self.assertEqual(stream.gaps, 0)
+
+    def test_truncation_is_error_not_empty_healthy_result(self):
+        with self.assertRaises(ValueError):
+            decode_update(update()[:-1])
+        with self.assertRaises(ValueError):
+            decode_bmp(0, b'bad')
+
+
+class AssessmentTests(unittest.TestCase):
+    def setUp(self):
+        self.meta = dict(run_id='0123456789ab', observers=['leaf1','leaf2'], vteps={'leaf2':'10.0.0.2'},
+                         experiment={'deadline':2, 'cycles':1, 'interval':10})
+        self.a = Assessment(self.meta)
+        self.event('move', 1, host='robot1', move_id=1, phase='started', new_leaf='leaf2')
+        self.event('move', 2, host='robot1', move_id=1, phase='announcement_started')
+
+    def event(self, kind, elapsed, **fields):
+        self.a.ingest(dict(kind=kind, elapsed=elapsed, monotonic=elapsed, **fields))
+
+    def sample(self, elapsed, correct, start=None):
+        self.event('state', elapsed, sample_started_elapsed=start or elapsed, source='mac',
+                   host='robot1', observer='leaf1', state=dict(availability='available', type='remote',
+                   remoteVtep='10.0.0.2' if correct else '10.0.0.1'))
+
+    def first_row(self):
+        return next(self.a.rows())
+
+    def test_correct_after_deadline_is_uncertain_without_late_wrong_sample(self):
+        self.sample(5, True)
+        self.assertEqual(self.first_row()['outcome'], 'deadline_between_samples')
+        self.assertIsNone(self.a.summary()['late_fraction'])
+
+    def test_incorrect_after_deadline_proves_late(self):
+        self.sample(5, False)
+        self.sample(6, True)
+        self.assertEqual(self.first_row()['outcome'], 'late')
+        self.assertEqual(self.first_row()['lower_ms'], 3000)
+        self.assertEqual(self.first_row()['upper_ms'], 4000)
+
+    def test_sample_started_before_stimulus_cannot_prove_response(self):
+        self.sample(3, True, start=1.5)
+        self.assertEqual(self.first_row()['outcome'], 'not_observed')
+
+    def test_gap_and_superseding_move_are_not_failures(self):
+        self.event('health', 3, status='gap')
+        self.sample(5, True)
+        self.assertEqual(self.first_row()['outcome'], 'observation_gap')
+        self.event('move', 6, host='robot1', move_id=2, phase='started', new_leaf='leaf1')
+        self.assertTrue(self.a.moves[(1,'robot1')]['superseded'])
+
+    def test_csv_retains_unknown_and_actual_state_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = CsvOutputs(directory)
+            output.write(dict(kind='state', source='mac', state={'localSequence':7,'isDuplicate':True}))
+            output.close()
+            import csv
+            with open(Path(directory)/'mac_dad.csv') as stream:
+                row = next(csv.DictReader(stream))
+            self.assertEqual(row['localSequence'], '7')
+            self.assertEqual(row['isDuplicate'], 'True')
+            self.assertEqual(row['remoteSequence'], '')
+
+
+class ExperimentTests(unittest.TestCase):
+    def test_validate_numbers_and_limits(self):
+        for bad in ({'interval':float('nan')}, {'robots':True}, {'robots':0},
+                    {'active':9}, {'profile':'debug'}, {'capture':'yes'}, {'unknown':3}):
+            with self.assertRaises((ValueError, TypeError)):
+                Experiment.parse(bad)
+
+    def test_schedule_rate_and_seed(self):
+        e = Experiment.parse(dict(robots=4, active=4, interval=8, cycles=2))
+        events = list(e.schedule(['a','b','c','d']))
+        self.assertEqual([time for time, _ in events], [0,2,4,6,8,10,12,14])
+        self.assertEqual(events, list(e.schedule(['d','c','b','a'])))
+
+    def test_topology_population_and_no_debug(self):
+        settings = Experiment.parse(dict(robots=32, active=8, leaves=6))
+        leaves = leaves_for(settings)
+        self.assertEqual(sum(len(s['hosts']) for s in leaves.values()), 33)
+        macs = [a[1] for s in leaves.values() for a in s['hosts'].values()]
+        self.assertEqual(len(macs), len(set(macs)))
+        config = router_config('leaf1', leaves, {'spine1':'10.0.0.101'}, bmp=True)
+        self.assertIn('bmp monitor l2vpn evpn loc-rib', config)
+        self.assertNotIn('debug', config)
+
+
+if __name__ == '__main__':
+    unittest.main()
