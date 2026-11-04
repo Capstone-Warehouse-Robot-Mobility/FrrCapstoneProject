@@ -65,6 +65,7 @@ from lib.topolog import logger
 from move_hosts import in_parallel, move_hosts_to_next_leaf, _move_port
 from evpn_monitor import EvpnMonitor
 from experiment import Experiment, run_schedule
+from move_readiness import wait_for_access_port
 from benchmark_topology import leaves_for, router_config
 from bgp_capture import Capture, analyze_captures
 
@@ -910,10 +911,17 @@ def _run_experiment(tgen, placement):
             _move_port(tgen, host, old, new, MOBILE_L2BR)
             placement[host] = new
             observe(host, 'attached')
+            wait_for_access_port(tgen.net[new], host, MOBILE_L2BR)
             observe(host, 'announcement_started')
             proc = tgen.net[host].popen([sys.executable, str(Path(CWD) / 'announce.py'), hosts[host]['mac'], hosts[host]['ip'], MOBILE_GW])
-            if proc.wait(timeout=5):
-                raise RuntimeError('ARP announcement failed')
+            try:
+                code = proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                raise RuntimeError('Learning stimulus timed out')
+            if code:
+                raise RuntimeError('Learning stimulus unconfirmed: gateway did not acknowledge ARP')
             observe(host, 'announcement_finished')
         except Exception as error:
             observe(host, 'failed', str(error))

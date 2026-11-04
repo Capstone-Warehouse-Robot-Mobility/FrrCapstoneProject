@@ -73,38 +73,44 @@ class AssessmentTests(unittest.TestCase):
                          experiment={'deadline':2, 'cycles':1, 'interval':10})
         self.a = Assessment(self.meta)
         self.event('move', 1, host='robot1', move_id=1, phase='started', new_leaf='leaf2')
+        self.event('move', 1.5, host='robot1', move_id=1, phase='attached', new_leaf='leaf2')
         self.event('move', 2, host='robot1', move_id=1, phase='announcement_started')
 
     def event(self, kind, elapsed, **fields):
         self.a.ingest(dict(kind=kind, elapsed=elapsed, monotonic=elapsed, **fields))
 
-    def sample(self, elapsed, correct, start=None):
-        self.event('state', elapsed, sample_started_elapsed=start or elapsed, source='mac',
-                   host='robot1', observer='leaf1', state=dict(availability='available', type='remote',
-                   remoteVtep='10.0.0.2' if correct else '10.0.0.1'))
+    def advertise(self, elapsed, next_hop='10.0.0.2', host='robot1', observer='leaf1'):
+        self.event('rt2', elapsed, source='bmp', operation='advertise', host=host,
+                   observer=observer, next_hop=next_hop, mac='02:00:00:00:00:01', ip='45.0.1.1')
 
     def first_row(self):
         return next(self.a.rows())
 
-    def test_correct_after_deadline_is_uncertain_without_late_wrong_sample(self):
-        self.sample(5, True)
-        self.assertEqual(self.first_row()['outcome'], 'deadline_between_samples')
-        self.assertIsNone(self.a.summary()['late_fraction'])
+    def test_bmp_arrival_within_deadline_is_on_time(self):
+        self.advertise(3)
+        self.assertEqual(self.first_row()['outcome'], 'within_deadline')
+        self.assertEqual(self.first_row()['bmp_ms'], 1500)
 
-    def test_incorrect_after_deadline_proves_late(self):
-        self.sample(5, False)
-        self.sample(6, True)
+    def test_bmp_arrival_after_deadline_is_late(self):
+        self.advertise(5)
         self.assertEqual(self.first_row()['outcome'], 'late')
-        self.assertEqual(self.first_row()['lower_ms'], 3000)
-        self.assertEqual(self.first_row()['upper_ms'], 4000)
+        self.assertEqual(self.first_row()['bmp_ms'], 3500)
 
-    def test_sample_started_before_stimulus_cannot_prove_response(self):
-        self.sample(3, True, start=1.5)
+    def test_bmp_before_move_start_is_ignored(self):
+        self.advertise(0.5)
         self.assertEqual(self.first_row()['outcome'], 'not_observed')
+
+    def test_wrong_next_hop_is_ignored(self):
+        self.advertise(3, next_hop='10.0.0.1')
+        self.assertEqual(self.first_row()['outcome'], 'not_observed')
+
+    def test_source_leaf_is_not_a_remote_observer(self):
+        self.advertise(3, observer='leaf2')
+        self.assertEqual([row['observer'] for row in self.a.rows()], ['leaf1'])
 
     def test_gap_and_superseding_move_are_not_failures(self):
         self.event('health', 3, status='gap')
-        self.sample(5, True)
+        self.advertise(5)
         self.assertEqual(self.first_row()['outcome'], 'observation_gap')
         self.event('move', 6, host='robot1', move_id=2, phase='started', new_leaf='leaf1')
         self.assertTrue(self.a.moves[(1,'robot1')]['superseded'])

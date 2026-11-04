@@ -1,13 +1,16 @@
-"""Evidence-based assessment of sampled FRR state, plus CSV export.
+"""Control-plane assessment from BMP BGP RIB events, plus CSV export.
 
-A first correct sample is an upper bound on response time. A previous incorrect
-sample supplies the lower bound. Crossing a deadline between samples is unknown,
-not a failure. BMP and FDB are deliberately not substituted for Zebra MAC state.
+BMP advertises a robot's RT-2 route when a leaf's Loc-RIB installs it. The first
+correct BMP advertisement after a move is an upper bound on BGP RIB convergence.
+vtysh state sampling and kernel FDB are not used for the convergence verdict.
 """
 import csv
 import json
 import math
 from pathlib import Path
+
+
+BMP_LOOKBACK_SECONDS = 0.25
 
 
 def percentile(values, fraction=.95):
@@ -19,6 +22,7 @@ class Assessment:
     def __init__(self, meta):
         self.meta = meta
         self.moves = {}
+        self.by_host = {}
         self.current = {}
         self.alerts = {}
         self.gaps = 0
@@ -38,12 +42,8 @@ class Assessment:
             self.ended = True
         if kind == 'move':
             self._move(r)
-        if kind == 'state' and r.get('source') in ('mac', 'ip'):
-            state = r.get('state', {})
-            if state.get('isDuplicate') is True:
-                self._dad(r)
-            if r.get('source') == 'mac':
-                self._state(r)
+        if kind == 'rt2' and r.get('source') == 'bmp':
+            self._bmp(r)
         if kind == 'dad_event':
             self._dad(r)
 
@@ -66,12 +66,13 @@ class Assessment:
                 old['superseded'] = True
             scheduled = r.get('scheduled_monotonic')
             move = dict(move_id=r.get('move_id'), host=r['host'], old_leaf=r.get('old_leaf'),
-                        new_leaf=r.get('new_leaf'), started=r['elapsed'], stimulus=None,
+                        new_leaf=r.get('new_leaf'), started=r['elapsed'], stimulus=None, attached=None,
                         scheduling_delay_ms=max(0, (r['monotonic']-scheduled)*1000) if scheduled else None,
-                        skipped=phase == 'skipped', failed=False, gap=False, superseded=False, samples={})
+                        skipped=phase == 'skipped', failed=False, gap=False, superseded=False, bmp={})
             self.moves[key] = move
             if phase == 'started':
                 self.current[r['host']] = move
+                self.by_host.setdefault(r['host'], []).append(move)
             else:
                 self.alerts['generator'] = dict(level='warning', message='The generator missed scheduled moves; requested load was not achieved.')
         move = self.moves.get(key)
@@ -79,65 +80,60 @@ class Assessment:
             return
         if phase == 'announcement_started':
             move['stimulus'] = r['elapsed']
+        if phase == 'attached':
+            move['attached'] = r['elapsed']
         if phase == 'failed':
             move['failed'] = True
 
-    def _state(self, r):
-        move = self.current.get(r.get('host'))
-        if not move or move['stimulus'] is None:
+    def _bmp(self, r):
+        if r.get('operation') != 'advertise':
             return
-        start = r.get('sample_started_elapsed', r['elapsed'])
-        if start < move['stimulus']:
+        elapsed = r['elapsed']
+        candidates = [move for move in self.by_host.get(r.get('host'), [])
+                      if move['started'] - BMP_LOOKBACK_SECONDS <= elapsed]
+        if not candidates:
             return
-        state = r.get('state', {})
-        if state.get('availability') != 'available':
-            return
+        move = max(candidates, key=lambda candidate: candidate['started'])
         expected = self.meta.get('vteps', {}).get(move['new_leaf'])
-        correct = (state.get('type') == 'local' if r['observer'] == move['new_leaf'] else
-                   state.get('type') == 'remote' and state.get('remoteVtep') == expected)
-        sample = move['samples'].setdefault(r['observer'], dict(lower_ms=0, upper_ms=None, returned=False))
-        if correct and sample['upper_ms'] is None:
-            sample['upper_ms'] = max(0, (r['elapsed']-move['stimulus'])*1000)
-        elif not correct:
-            if sample['upper_ms'] is not None:
-                sample['returned'] = True
-                self.alerts['return/' + r['host'] + '/' + r['observer']] = dict(
-                    level='warning', message=f"{r['observer']} reported a different location after matching {r['host']}, without another scheduled move.")
-            else:
-                sample['lower_ms'] = max(sample['lower_ms'], (start-move['stimulus'])*1000)
+        if not expected or r.get('next_hop') != expected:
+            return
+        if r['observer'] == move['new_leaf']:
+            return
+        if move['bmp'].get(r['observer']) is None:
+            move['bmp'][r['observer']] = elapsed
 
     def rows(self):
         deadline = self.meta.get('experiment', {}).get('deadline', 2) * 1000
         for move in self.moves.values():
             for observer in self.meta['observers']:
-                sample = move['samples'].get(observer, {})
-                lower, upper = sample.get('lower_ms'), sample.get('upper_ms')
+                if observer == move['new_leaf']:
+                    continue
+                bmp_elapsed = move['bmp'].get(observer)
+                bmp_ms = (max(0, (bmp_elapsed - move['attached']) * 1000)
+                          if bmp_elapsed is not None and move.get('attached') is not None else None)
                 if move['skipped'] or move['failed']:
                     outcome = 'generator_miss'
                 elif move['gap']:
                     outcome = 'observation_gap'
-                elif lower is not None and lower > deadline:
-                    outcome = 'late'
-                elif upper is not None and upper <= deadline:
+                elif bmp_ms is None:
+                    outcome = 'not_observed'
+                elif bmp_ms <= deadline:
                     outcome = 'within_deadline'
-                elif upper is not None:
-                    outcome = 'deadline_between_samples'
                 else:
-                    outcome = 'superseded_unobserved' if move['superseded'] else 'not_observed'
+                    outcome = 'late'
                 yield dict(run_id=self.meta['run_id'], move_id=move['move_id'], host=move['host'],
                            observer=observer, old_leaf=move['old_leaf'], new_leaf=move['new_leaf'],
-                           stimulus_elapsed=move['stimulus'], lower_ms=lower, upper_ms=upper,
-                           outcome=outcome, scheduling_delay_ms=move['scheduling_delay_ms'],
-                           unexpected_return=sample.get('returned', False))
+                           stimulus_elapsed=move['stimulus'], bmp_ms=bmp_ms,
+                           outcome=outcome, scheduling_delay_ms=move['scheduling_delay_ms'])
 
     def summary(self):
         counts, upper = {}, []
         for row in self.rows():
             counts[row['outcome']] = counts.get(row['outcome'], 0) + 1
-            if row['outcome'] not in ('observation_gap', 'generator_miss') and row['upper_ms'] is not None:
-                upper.append(row['upper_ms'])
+            if row['outcome'] not in ('observation_gap', 'generator_miss') and row['bmp_ms'] is not None:
+                upper.append(row['bmp_ms'])
         known = counts.get('within_deadline', 0) + counts.get('late', 0)
-        unknown = sum(counts.values()) - known - counts.get('generator_miss', 0)
+        unknown = counts.get('not_observed', 0) + counts.get('observation_gap', 0)
         moved = [m for m in self.moves.values() if m['stimulus'] is not None]
         settings = self.meta.get('experiment', {})
         duration = settings.get('cycles', 0) * settings.get('interval', 0)
@@ -145,9 +141,9 @@ class Assessment:
             duration = max(duration, max(m['stimulus'] for m in moved)-min(m['started'] for m in self.moves.values()))
         alerts = list(self.alerts.values())[-50:]
         if counts.get('late'):
-            alerts.insert(0, dict(level='problem', message=f"{counts['late']} leaf/move observations prove state was late beyond the configured deadline."))
+            alerts.insert(0, dict(level='problem', message=f"{counts['late']} leaf/move observations prove BGP RIB convergence was late beyond the configured deadline."))
         if unknown:
-            alerts.append(dict(level='unknown', message=f'{unknown} leaf/move outcomes cannot be classified at the available sampling resolution.'))
+            alerts.append(dict(level='unknown', message=f'{unknown} leaf/move outcomes cannot be classified from BMP BGP RIB evidence.'))
         return dict(run_id=self.meta['run_id'], experiment=settings, ended=self.ended,
                     started_utc=self.meta.get('started_utc'), output=self.meta.get('output'),
                     build=self.meta.get('build'), counts=counts, known=known, unknown=unknown,
@@ -211,7 +207,7 @@ def save_results(directory, assessment, final=False):
     temporary.replace(directory / 'results.json')
     if final:
         fields = ['run_id', 'move_id', 'host', 'observer', 'old_leaf', 'new_leaf',
-                  'stimulus_elapsed', 'lower_ms', 'upper_ms', 'outcome', 'scheduling_delay_ms', 'unexpected_return']
+                  'stimulus_elapsed', 'bmp_ms', 'outcome', 'scheduling_delay_ms']
         with (directory / 'results.csv').open('w', newline='') as stream:
             writer = csv.DictWriter(stream, fields)
             writer.writeheader()

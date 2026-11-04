@@ -115,7 +115,7 @@ function renderSelected() {
     if(!derived.length)text('div','No issue has been established from the available observations. Check coverage and timing resolution.',$('alerts'),'alert');
     $('cards').replaceChildren();
     [[fmt(run.actual_moves_per_second),'Actual moves/s'],[fmt(run.capture?.propagation_p95_ms),'RT-2 propagation p95 (ms)'],
-     [fmt(run.sampled_response_p95_upper_ms),'Sampled response p95 upper bound (ms)'],[run.generator_misses,'Generator misses'],
+     [fmt(run.sampled_response_p95_upper_ms),'BMP response p95 upper bound (ms)'],[run.generator_misses,'Generator misses'],
      [run.unknown,'Unclassified leaf/move outcomes']].forEach(([v,l])=>{const c=text('div','',$('cards'),'card');text('strong',v,c);text('span',l,c);});
     const host=meta.hosts.find(h=>h.host===$('tracked').value);
     const events=snapshot.records.filter(r=>r.host===host?.host || r.mac===host?.mac || r.kind==='health');

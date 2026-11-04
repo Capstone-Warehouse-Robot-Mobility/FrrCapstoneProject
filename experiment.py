@@ -1,8 +1,9 @@
-"""Validated experiment settings and an open-loop mobility scheduler.
+"""Validated experiment settings and a backpressure mobility scheduler.
 
-Each robot has at most one outstanding operation. An overdue/busy operation is
-reported as a generator miss, never silently queued or counted as a router
-failure. The schedule is independent of routing convergence.
+Each robot has at most one outstanding operation. The scheduler waits for a
+free worker instead of dropping a scheduled move, so all requested moves run
+and the achieved rate reflects generator capacity rather than silent misses.
+The schedule is independent of routing convergence.
 """
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass
@@ -65,20 +66,20 @@ class Experiment:
 
 
 def run_schedule(settings, hosts, move, record, clock=time.monotonic, sleep=time.sleep):
-    """Run blocking move(host, id, scheduled_time) calls on bounded workers."""
+    """Run blocking move(host, id, scheduled_time) calls with bounded workers."""
     start = clock()
     busy = {}
     futures = []
-    workers = min(16, settings.active)
+    workers = min(settings.active, 64)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for move_id, (offset, host) in enumerate(settings.schedule(hosts), 1):
             scheduled = start + offset
             sleep(max(0, scheduled - clock()))
             busy = {h: f for h, f in busy.items() if not f.done()}
             fields = dict(host=host, move_id=move_id, scheduled_monotonic=scheduled)
-            if host in busy or len(busy) >= workers:
-                record('move', phase='skipped', reason='Generator busy', **fields)
-                continue
+            while host in busy or len(busy) >= workers:
+                sleep(.001)
+                busy = {h: f for h, f in busy.items() if not f.done()}
             future = pool.submit(move, host, move_id, scheduled)
             busy[host] = future
             futures.append(future)

@@ -14,6 +14,9 @@ from bgp_decode import decode_update, route_key
 from experiment_results import percentile
 
 
+WINDOW_LOOKBACK_SECONDS = 0.25
+
+
 class TcpBgpStream:
     def __init__(self):
         self.next_seq = None
@@ -175,16 +178,23 @@ def analyze_captures(directory, meta, errors=()):
         writer.writeheader()
         writer.writerows(records)
     moves = []
+    attached_by_id = {}
     with (directory / 'observations.jsonl').open() as stream:
         for line in stream:
             r = json.loads(line)
-            if r['kind'] == 'move' and r.get('phase') == 'announcement_started':
+            if r['kind'] != 'move':
+                continue
+            if r.get('phase') == 'attached':
+                attached_by_id[r['move_id']] = r['elapsed']
+            elif r.get('phase') == 'announcement_started':
                 moves.append(r)
+    for move in moves:
+        move['attached'] = attached_by_id.get(move['move_id'], move['elapsed'])
     results = []
     for index, move in enumerate(moves):
-        begin = meta['started_utc'] + move['elapsed']
+        begin = meta['started_utc'] + move['attached'] - WINDOW_LOOKBACK_SECONDS
         later = [m for m in moves[index+1:] if m['host'] == move['host']]
-        end = meta['started_utc'] + later[0]['elapsed'] if later else float('inf')
+        end = meta['started_utc'] + later[0]['attached'] if later else float('inf')
         ads = [r for r in records if begin <= r['source_timestamp'] < end and
                r['operation'] == 'advertise' and r.get('mac') == move['mac'] and r.get('ip') == move['ip']]
         for observer in meta['observers']:

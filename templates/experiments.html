@@ -16,13 +16,13 @@
 <label>Recovery observation (seconds) <input name="recovery" type="number" min="1" max="3600" value="30" required></label>
 <label>Pattern <select name="pattern"><option value="staggered">Staggered</option><option value="burst">Simultaneous bursts</option></select></label>
 <label>Reproducible seed <input name="seed" type="number" min="0" value="1" required></label>
-<label>Collection profile <select name="profile"><option value="full">BMP + FDB + sampled state</option><option value="reference">Reference: resources only</option><option value="bmp">BMP + resources</option><option value="fdb">FDB + resources</option><option value="state">Sampled state + resources</option></select></label>
+<label>Collection profile <select name="profile"><option value="full">BMP + resources</option><option value="reference">Reference: resources only</option><option value="bmp">BMP + resources</option><option value="fdb">FDB + resources</option><option value="state">Sampled state + resources</option></select></label>
 <label><input name="capture" type="checkbox" checked> Capture BGP for timing after the run</label>
 <button id="start" type="submit">Start experiment</button></form>
 <p id="load"></p><p id="request-status" role="status">Each experiment creates a fresh topology. Movement never waits for convergence.</p></section>
 <section><h2>Where does the problem start?</h2>
 <p>Select a point or run below. Each point is one experiment. Compare matching topology, pattern, build and collection profile; repeat near a suspected limit.</p>
-<label>Show <select id="metric"><option value="propagation">RT-2 propagation p95 (ms)</option><option value="late">Proven late state (%) of classifiable observations</option><option value="dad">MAC/IP entities flagged by DAD</option><option value="sample">Sampled state response p95 upper bound (ms)</option></select></label>
+<label>Show <select id="metric"><option value="propagation">RT-2 propagation p95 (ms)</option><option value="late">Proven late state (%) of classifiable observations</option><option value="dad">MAC/IP entities flagged by DAD</option><option value="sample">BMP response p95 upper bound (ms)</option></select></label>
 <div id="scale" class="svg-chart" role="img" aria-label="Scale comparison"></div>
 <p id="scale-note"></p>
 <div id="scale-legend" class="legend" aria-hidden="true">

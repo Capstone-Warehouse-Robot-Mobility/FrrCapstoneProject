@@ -69,7 +69,7 @@ class EvpnMonitor:
         self.experiment = experiment
         self.profile = experiment.profile if experiment else 'full'
         self.collect_fdb = self.profile in ('fdb', 'full')
-        self.collect_state = self.profile in ('state', 'full')
+        self.collect_state = False
         self.collect_bmp = self.profile in ('bmp', 'full')
         hosts = {host: dict(host=host, ip=addr[0].split('/')[0], mac=addr[1], vni=spec['l2vni'])
                  for spec in leaves.values() for host, addr in spec['hosts'].items()}
@@ -92,11 +92,11 @@ class EvpnMonitor:
         self.meta = dict(run_id=self.run_id, hosts=self.hosts, observers=self.observers,
                          started_monotonic=self.started, started_utc=time.time(),
                          schema_version=2, output=str(self.path), interval_seconds=5,
-                         commands_per_second=2, enabled=self.enabled,
+                         commands_per_second=0, enabled=self.enabled,
                          kernel=os.uname().release, experiment=experiment.as_dict() if experiment else {},
                          profile=self.profile, build=build, coverage_build='--enable-gcov' in build,
                          vteps={n: s['lo'] for n, s in leaves.items()}, bmp_observers=self.bmp_observers,
-                         state_coverage='Rotating targeted samples; short transitions can be missed',
+                         state_coverage='BMP Loc-RIB events for the verdict; vtysh state sampling disabled; kernel FDB collected as a secondary signal',
                          bmp_timestamp_precision_seconds=1, overhead_qualified=False)
         (self.path / 'run.json').write_text(json.dumps(self.meta, indent=2))
         self.queue = queue.Queue(maxsize=8192)
@@ -341,7 +341,7 @@ class EvpnMonitor:
                 self._control()
                 if self.enabled != was_enabled:
                     self.record('health', status='collecting' if self.enabled else 'paused',
-                                detail='FDB and FRR monitoring ' + ('enabled' if self.enabled else 'disabled'))
+                                detail='FRR telemetry and FDB monitoring ' + ('enabled' if self.enabled else 'disabled'))
                     was_enabled = self.enabled
                 if not self.enabled:
                     if self.children:
