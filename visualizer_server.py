@@ -12,6 +12,7 @@ from flask import Flask, render_template, request, send_file
 from flask_socketio import SocketIO, emit
 import logging
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -20,6 +21,7 @@ from pathlib import Path
 import re
 from collections import deque
 from experiment import Experiment
+from bmp_report import render_html
 
 # suppress standard Werkzeug request logs to focus on mobility/debug messages
 log = logging.getLogger('werkzeug')
@@ -166,6 +168,20 @@ def experiment_download(run_id, filename):
     return send_file(path, as_attachment=True, download_name=run_id + '-' + filename)
 
 
+@app.route('/experiments/<run_id>/bmp')
+def experiment_bmp_report(run_id):
+    """Serve the self-contained BMP convergence graph for a completed run."""
+    directory = run_directory(run_id)
+    if directory is None:
+        return {'error': 'Run not found'}, 404
+    try:
+        return render_html(directory), 200, {'Content-Type': 'text/html; charset=utf-8'}
+    except FileNotFoundError:
+        return {'error': 'Run artifacts are not ready yet'}, 409
+    except (OSError, ValueError):
+        return {'error': 'BMP report is not readable'}, 500
+
+
 @socketio.on('connect')
 def replay_history():
     for event in event_history:
@@ -235,6 +251,147 @@ def cache_monitor_event(data):
 def health():
     """Basic liveness endpoint used by optional test-side startup checks."""
     return {"status": "ok"}, 200
+
+
+# Container resource health, read from cgroup v2 and /proc inside the container.
+CGROUP = '/sys/fs/cgroup'
+LAB_ROUTERS = 7  # leaf1..leaf5 plus spine1 and spine2
+HEALTH_LIMITS = {'cpu': (70, 90), 'memory': (75, 90), 'cpu_pressure': (20, 50), 'disk': (85, 95)}
+_cpu_last = None  # (usage_usec, monotonic) from the previous reading
+_health_cache = (0.0, None)
+health_lock = threading.Lock()
+
+
+def _read(path):
+    with open(path) as stream:
+        return stream.read().strip()
+
+
+def _cpu_count():
+    """CPUs the container may use: its cpu.max quota, else every CPU it can see."""
+    try:
+        quota, period = _read(CGROUP + '/cpu.max').split()
+        if quota != 'max':
+            return int(quota) / int(period)
+    except (OSError, ValueError):
+        pass
+    return os.cpu_count() or 1
+
+
+def _cpu_percent():
+    """Container CPU use since the previous reading, as % of the CPUs it may use."""
+    global _cpu_last
+    usage = int(_read(CGROUP + '/cpu.stat').split('\n')[0].split()[1])
+    now = time.monotonic()
+    last, _cpu_last = _cpu_last, (usage, now)
+    if not last or now <= last[1]:
+        return None
+    return round(100 * (usage - last[0]) / 1e6 / (now - last[1]) / _cpu_count(), 1)
+
+
+def _memory():
+    """Return (used bytes, limit bytes): the cgroup limit, else the machine's RAM."""
+    used = int(_read(CGROUP + '/memory.current'))
+    limit = _read(CGROUP + '/memory.max')
+    if limit == 'max':
+        meminfo = dict(line.split(':', 1) for line in _read('/proc/meminfo').splitlines())
+        limit = int(meminfo['MemTotal'].split()[0]) * 1024
+    return used, int(limit)
+
+
+def _cpu_pressure():
+    """% of the last 10 s in which some task waited for a CPU (cgroup PSI)."""
+    some = _read(CGROUP + '/cpu.pressure').splitlines()[0]
+    return float(dict(f.split('=') for f in some.split()[1:])['avg10'])
+
+
+def _process_counts(names):
+    counts = dict.fromkeys(names, 0)
+    for pid in os.listdir('/proc'):
+        if pid.isdigit():
+            try:
+                name = _read('/proc/{}/comm'.format(pid))
+            except OSError:
+                continue
+            if name in counts:
+                counts[name] += 1
+    return counts
+
+
+def _level(metric, value):
+    if value is None:
+        return 'unknown'
+    warning, critical = HEALTH_LIMITS[metric]
+    return 'critical' if value >= critical else 'warning' if value >= warning else 'ok'
+
+
+def container_health():
+    """Return CPU, memory, CPU pressure, load, disk and FRR daemon counts.
+
+    A reading is reused for 1 s so several browsers polling do not skew the CPU
+    measurement, which is taken between consecutive readings.
+    """
+    global _health_cache
+    with health_lock:
+        cached_at, cached = _health_cache
+        if cached and time.monotonic() - cached_at < 1:
+            return cached
+        result = {'checks': {}}
+
+        def check(name, func):
+            try:
+                result['checks'][name] = func()
+            except (OSError, ValueError, KeyError, IndexError) as error:
+                result['checks'][name] = {'level': 'unknown', 'detail': str(error)}
+
+        def cpu():
+            value = _cpu_percent()
+            return {'value': value, 'unit': '%', 'level': _level('cpu', value),
+                    'detail': 'of {:g} CPUs'.format(_cpu_count())}
+
+        def memory():
+            used, limit = _memory()
+            value = round(100 * used / limit, 1)
+            return {'value': value, 'unit': '%', 'level': _level('memory', value),
+                    'detail': '{:.1f} of {:.1f} GiB'.format(used / 2**30, limit / 2**30)}
+
+        def pressure():
+            value = _cpu_pressure()
+            return {'value': value, 'unit': '%', 'level': _level('cpu_pressure', value),
+                    'detail': 'time tasks waited for CPU (10 s)'}
+
+        def load():
+            one = float(_read('/proc/loadavg').split()[0])
+            value = round(one / (os.cpu_count() or 1), 2)
+            return {'value': value, 'unit': 'per CPU', 'level': 'ok' if value < 1 else 'warning',
+                    'detail': '1-min load {:.2f}'.format(one)}
+
+        def disk():
+            usage = shutil.disk_usage('/')
+            value = round(100 * usage.used / usage.total, 1)
+            return {'value': value, 'unit': '%', 'level': _level('disk', value),
+                    'detail': '{:.0f} GiB free'.format(usage.free / 2**30)}
+
+        def daemons():
+            counts = _process_counts(('zebra', 'bgpd'))
+            running = test_is_running()
+            short = running and min(counts.values()) < LAB_ROUTERS
+            return {'value': counts['bgpd'], 'unit': 'bgpd', 'level': 'critical' if short else 'ok',
+                    'detail': 'zebra {zebra}, bgpd {bgpd}; test {state}'.format(
+                        state='running' if running else 'idle', **counts)}
+
+        for name, func in (('cpu', cpu), ('memory', memory), ('cpu_pressure', pressure),
+                           ('load', load), ('disk', disk), ('frr_daemons', daemons)):
+            check(name, func)
+        order = ['ok', 'unknown', 'warning', 'critical']
+        result['level'] = max((c['level'] for c in result['checks'].values()), key=order.index)
+        _health_cache = (time.monotonic(), result)
+        return result
+
+
+@app.route('/container-health')
+def container_health_route():
+    return container_health(), 200
 
 def parse_move_request(body):
     """Return the validated move settings, or None if any are missing or out of range."""

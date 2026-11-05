@@ -266,9 +266,7 @@ class EvpnMonitor:
                 host = self.by_mac.get(event.get('mac')) or self.by_ip.get(event.get('ip'))
                 if host:
                     event['host'] = host['host']
-                if event.get('source') == 'bmp' and event.get('source_timestamp') is not None:
-                    event['delivery_lag_ms'] = round(
-                        ((stamp - self.started) - (event['source_timestamp'] - self.started_utc)) * 1000)
+                duplicate = False
                 if event.get('source') == 'bmp':
                     with self.lock:
                         if kind == 'health':
@@ -279,10 +277,21 @@ class EvpnMonitor:
                                 self.bmp_routes[observer] = {}
                         elif kind == 'rt2':
                             table = self.bmp_routes.setdefault(observer, {})
+                            key = route_key(event)
                             if event['operation'] == 'withdraw':
-                                table.pop(route_key(event), None)
+                                table.pop(key, None)
                             else:
-                                table[route_key(event)] = event
+                                previous = table.get(key)
+                                duplicate = (previous is not None
+                                             and previous.get('next_hop') == event.get('next_hop')
+                                             and previous.get('mobility_sequence') == event.get('mobility_sequence'))
+                                if not duplicate:
+                                    table[key] = event
+                                if observer in self.bmp_ready and event.get('source_timestamp') is not None:
+                                    event['delivery_lag_ms'] = round(
+                                        ((stamp - self.started) - (event['source_timestamp'] - self.started_utc)) * 1000)
+                    if duplicate:
+                        continue
                 self.record(kind, monotonic=stamp, **event)
             except (ValueError, KeyError) as error:
                 self.record('health', source='bmp', observer=observer, status='gap', detail=str(error))

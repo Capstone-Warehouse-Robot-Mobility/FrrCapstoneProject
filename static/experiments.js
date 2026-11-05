@@ -78,6 +78,7 @@ function renderRuns() {
     runs.forEach(r=>{
         const tr=text('tr','',$('runs')); const cell=text('td','',tr);
         const button=text('button',r.run_id,cell); button.addEventListener('click',()=>choose(r.run_id));
+        if(r.ended){ const graph=text('a','BMP graph',cell); graph.href=`/experiments/${r.run_id}/bmp`; graph.target='_blank'; graph.className='bmp-link'; }
         [ `${r.experiment.robots ?? '—'} / ${r.experiment.leaves ?? '—'}`,fmt(r.actual_moves_per_second),r.experiment.profile || 'legacy',
           `${r.counts?.within_deadline || 0} / ${r.counts?.late || 0} / ${r.unknown || 0}`,r.collection_gaps || 0,r.generator_misses || 0,r.dad_entities,
           r.ended ? (r.capture ? 'Finished + packet timing' : 'Movement finished') : 'Collecting'].forEach(v=>text('td',v,tr));
@@ -150,6 +151,7 @@ function renderSelected() {
         if(name==='results.csv'&&!run.ended)return;
         const a=text('a',name,$('downloads'));a.href=`/experiments/${selected}/download/${name}`;
     });
+    if(run.ended){ const graph=text('a','BMP graph',$('downloads'));graph.href=`/experiments/${selected}/bmp`;graph.target='_blank'; }
 }
 async function renderOverhead() {
     const target=$('overhead'); if(!target)return;

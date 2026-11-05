@@ -67,6 +67,26 @@
         #config-panel pre { flex: 1; overflow: auto; margin: 10px 0 0; font-size: 12px; white-space: pre; }
         #config-close { background: none; border: 1px solid #666; color: white; cursor: pointer; border-radius: 4px; }
 
+        #health-panel {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid #333;
+            font-size: 12px;
+            line-height: 1.5;
+            max-width: 200px;
+        }
+        #health-panel .health-title { display: flex; justify-content: space-between; align-items: center; }
+        .health-badge { font-size: 11px; padding: 0 6px; border-radius: 8px; background: #444; color: #ddd; }
+        .health-row { display: flex; justify-content: space-between; gap: 8px; }
+        .health-row span:last-child { text-align: right; }
+        .health-ok { color: #39d353; }
+        .health-warning { color: #ffbc60; }
+        .health-critical { color: #ff5a66; }
+        .health-unknown { color: #999; }
+        .health-badge.health-ok { background: rgba(57, 211, 83, 0.18); }
+        .health-badge.health-warning { background: rgba(255, 188, 96, 0.2); }
+        .health-badge.health-critical { background: rgba(255, 90, 102, 0.22); }
+
         /* the route chart embeds this page as a small live topology window. */
         body.embedded #overlay { display: none; }
     </style>
@@ -94,6 +114,11 @@
             <div class="move-setting"><label for="move-interval">Interval (s)</label><input type="number" id="move-interval" min="0" max="3600" step="0.5" value="5"></div>
             <button id="move-hosts">BBM</button>
             <div id="mobility-status">Ready to start a test</div>
+        </div>
+
+        <div id="health-panel" aria-live="polite">
+            <div class="health-title"><strong>Container Health</strong><span id="health-badge" class="health-badge">&hellip;</span></div>
+            <div id="health-rows"><div class="health-unknown">Checking&hellip;</div></div>
         </div>
     </div>
 
@@ -726,6 +751,51 @@
                 );
             }
         });
+
+        // Container health: polled from the visualizer, which runs in the container.
+        var HEALTH_LABELS = { cpu: 'CPU', memory: 'Memory', cpu_pressure: 'CPU wait',
+                              load: 'Load', disk: 'Disk', frr_daemons: 'FRR daemons' };
+        function showHealth(health) {
+            var badge = document.getElementById('health-badge');
+            var rows = document.getElementById('health-rows');
+            if (!health) {
+                badge.className = 'health-badge health-critical';
+                badge.textContent = 'unreachable';
+                rows.innerHTML = '<div class="health-critical">Visualizer not responding</div>';
+                return;
+            }
+            badge.className = 'health-badge health-' + health.level;
+            badge.textContent = health.level;
+            rows.innerHTML = '';
+            Object.keys(HEALTH_LABELS).forEach(function(name) {
+                var check = health.checks[name];
+                if (!check) {
+                    return;
+                }
+                var row = document.createElement('div');
+                row.className = 'health-row';
+                row.title = check.detail || '';
+                var label = document.createElement('span');
+                label.textContent = HEALTH_LABELS[name];
+                var value = document.createElement('span');
+                value.className = 'health-' + check.level;
+                value.textContent = check.value == null ? '\u2013'
+                    : check.value + (check.unit === '%' ? '%' : ' ' + check.unit);
+                row.appendChild(label);
+                row.appendChild(value);
+                rows.appendChild(row);
+            });
+        }
+        function pollHealth() {
+            fetch('/container-health', { cache: 'no-store' })
+                .then(function(r) { return r.ok ? r.json() : null; })
+                .then(showHealth)
+                .catch(function() { showHealth(null); });
+        }
+        if (!embedded) {
+            pollHealth();
+            setInterval(pollHealth, 2000);
+        }
     </script>
 </body>
 </html>

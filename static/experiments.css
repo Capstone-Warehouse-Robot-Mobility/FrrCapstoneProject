@@ -24,3 +24,6 @@ button:disabled { opacity: .55; cursor: wait; }
 .delta-na { color: #5b7387; }
 #overhead table { margin-top: 8px; }
 #overhead th, #overhead td { white-space: nowrap; }
+
+.bmp-link { color: #39d0ff; text-decoration: none; margin-left: 8px; font-size: .8rem; }
+.bmp-link:hover { text-decoration: underline; }
