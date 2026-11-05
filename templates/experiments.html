@@ -46,5 +46,6 @@
 <p>Symbols show observations: white = move, blue = BMP RT-2 route, orange = DAD, purple = supporting FDB event. Hover for details. The convergence verdict uses BMP only; FDB and DAD are secondary. Gaps between samples are not assumed healthy.</p>
 <div class="scroll"><table><thead><tr><th>Leaf</th><th>MAC/IP state</th><th>Location</th><th>Local / remote sequence</th><th>DAD count / flag</th><th>Sample time</th></tr></thead><tbody id="state-rows"></tbody></table></div>
 <p id="policy"></p><div id="downloads" class="downloads"></div></section>
+<section id="bmp-section" hidden><h2>BMP convergence graph</h2><div id="bmp-bar"><span>Latest completed run</span><a id="bmp-open" class="bmp-link" target="_blank" rel="noopener">Open full page</a></div><iframe id="bmp-frame" title="BMP convergence graph"></iframe></section>
 <p class="note">No FRR debug logging. The verdict is BMP Loc-RIB receipt only; vtysh state sampling is disabled and kernel FDB is collected as a secondary signal. Monitoring overhead must be qualified with repeated reference/profile comparisons. This page does not infer message loss or a root cause from a missing observation.</p>
 </main><script src="{{ url_for('static', filename='experiments.js') }}"></script></body></html>

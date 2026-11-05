@@ -1,7 +1,7 @@
 /* Cached artifacts only: this UI never queries a router. SVG needs no CDN. */
 'use strict';
 const $ = id => document.getElementById(id);
-let runs = [], selected = null, snapshot = null, loading = false;
+let runs = [], selected = null, snapshot = null, loading = false, lastEnded = new Set();
 const fmt = (value, digits=2) => Number.isFinite(value) ? value.toFixed(digits) : 'Unknown';
 function text(tag, value, parent, className) {
     const node = document.createElement(tag); node.textContent = value;
@@ -152,6 +152,15 @@ function renderSelected() {
         const a=text('a',name,$('downloads'));a.href=`/experiments/${selected}/download/${name}`;
     });
     if(run.ended){ const graph=text('a','BMP graph',$('downloads'));graph.href=`/experiments/${selected}/bmp`;graph.target='_blank'; }
+    const bmpSection=$('bmp-section'), bmpFrame=$('bmp-frame'), bmpOpen=$('bmp-open');
+    if(run.ended){
+        const url=`/experiments/${selected}/bmp`;
+        if(bmpFrame.dataset.run!==selected){ bmpFrame.src=url; bmpFrame.dataset.run=selected; }
+        bmpOpen.href=url;
+        bmpSection.hidden=false;
+    } else {
+        bmpSection.hidden=true;
+    }
 }
 async function renderOverhead() {
     const target=$('overhead'); if(!target)return;
@@ -202,6 +211,10 @@ async function refresh() {
         const response=await fetch('/experiments/runs');if(!response.ok)throw new Error('Run list unavailable');
         const value=await response.json();runs=value.runs;$('start').disabled=value.running;
         if(value.exit_code && !value.running)$('request-status').textContent='The lab test failed. Inspect /tmp/visualizer_test.log; any saved observations remain available.';
+        const nowEnded=new Set(runs.filter(r=>r.ended).map(r=>r.run_id));
+        const newlyEnded=runs.filter(r=>r.ended&&!lastEnded.has(r.run_id));
+        if(newlyEnded.length&&(!selected||runs.find(r=>r.run_id===selected)?.ended===false)){selected=newlyEnded[0].run_id;snapshot=null;}
+        lastEnded=nowEnded;
         renderRuns(); renderOverhead(); if(!selected && runs.length)selected=runs[0].run_id;
         if(!snapshot || !runs.find(r=>r.run_id===selected)?.ended)await loadSnapshot();else renderSelected();
     } catch(error) {$('request-status').textContent=error.message;} finally {loading=false;}
