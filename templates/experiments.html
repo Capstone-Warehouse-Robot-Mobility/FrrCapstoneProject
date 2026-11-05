@@ -1,51 +1,27 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EVPN control-plane experiments</title><link rel="stylesheet" href="{{ url_for('static', filename='mac_dad.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='experiments.css') }}"></head>
-<body><main>
-<header><div><h1>Control-plane experiments</h1><p>Find when routing state stops keeping up with robot movement.</p></div>
-<nav><a href="/">Topology</a><a href="/mac-dad">Detailed MAC &amp; DAD</a></nav></header>
-<section><h2>Run a controlled workload</h2>
-<form id="settings" class="settings">
-<label>Total robots <input name="robots" type="number" min="1" max="4096" value="8" required></label>
-<label>Moving robots <input name="active" type="number" min="1" max="4096" value="8" required></label>
-<label>Mobile leaves <input name="leaves" type="number" min="2" max="16" value="4" required></label>
-<label>Moves per robot <input name="cycles" type="number" min="1" max="1000" value="5" required></label>
-<label>Seconds between a robot’s moves <input name="interval" type="number" min="0.1" max="3600" step="0.1" value="10" required></label>
-<label>State deadline (seconds) <input name="deadline" type="number" min="0.01" max="3600" step="0.01" value="2" required></label>
-<label>Recovery observation (seconds) <input name="recovery" type="number" min="1" max="3600" value="30" required></label>
-<label>Pattern <select name="pattern"><option value="burst">Simultaneous bursts</option><option value="staggered">Staggered</option></select></label>
-<label>Reproducible seed <input name="seed" type="number" min="0" value="1" required></label>
-<label>Collection profile <select name="profile"><option value="full">BMP + FDB (verdict: BMP)</option><option value="reference">Reference: resources only</option><option value="bmp">BMP only</option><option value="fdb">FDB secondary + resources</option><option value="state">State sampling (disabled) + resources</option></select></label>
-<label><input name="capture" type="checkbox" checked> Capture BGP for timing after the run</label>
-<button id="start" type="submit">Start experiment</button></form>
-<p id="load"></p><p id="request-status" role="status">Each experiment creates a fresh topology. Movement never waits for convergence.</p></section>
-<section><h2>Where does the problem start?</h2>
-<p>Select a point or run below. Each point is one experiment. Compare matching topology, pattern, build and collection profile; repeat near a suspected limit.</p>
-<label>Show <select id="metric"><option value="propagation">RT-2 propagation p95 (ms)</option><option value="late">Proven late state (%) of classifiable observations</option><option value="dad">MAC/IP entities flagged by DAD</option><option value="sample">BMP response p95 upper bound (ms)</option></select></label>
-<div id="scale" class="svg-chart" role="img" aria-label="Scale comparison"></div>
-<p id="scale-note"></p>
-<div id="scale-legend" class="legend" aria-hidden="true">
-<span><svg width="14" height="14" viewBox="0 0 14 14"><rect x="2" y="2" width="10" height="10" fill="#39d0ff" stroke="#fff"/></svg> measured (no established issue)</span>
-<span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="#ff657a" stroke="#fff"/></svg> proven late state</span>
-<span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="#ffbc60" stroke="#fff"/></svg> DAD flagged</span>
-<span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="#8798a8" stroke="#fff"/></svg> collection gap</span>
-<span class="shape"><svg width="14" height="14" viewBox="0 0 14 14"><rect x="2" y="2" width="10" height="10" fill="#bed2e6" stroke="#fff"/></svg> reference</span>
-<span class="shape"><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="#bed2e6" stroke="#fff"/></svg> full</span>
-<span class="shape"><svg width="14" height="14" viewBox="0 0 14 14"><polygon points="7,2 12,12 2,12" fill="#bed2e6" stroke="#fff"/></svg> fdb</span>
-<span class="shape"><svg width="14" height="14" viewBox="0 0 14 14"><polygon points="7,2 12,7 7,12 2,7" fill="#bed2e6" stroke="#fff"/></svg> state</span>
-<span class="shape"><svg width="14" height="14" viewBox="0 0 14 14"><polygon points="7,1 12,4 12,10 7,13 2,10 2,4" fill="#bed2e6" stroke="#fff"/></svg> bmp</span>
+<title>Mobility Lab · Control plane</title><link rel="stylesheet" href="{{ url_for('static', filename='experiments.css') }}"></head>
+<body>
+<aside class="sidebar"><a class="brand" href="/experiments"><span class="brand-icon">▦</span> MOBILITY LAB</a><div class="nav-label">WORKSPACE</div><a class="nav-item active" href="/experiments">◈ <span>Control plane</span></a><a class="nav-item" href="/">◇ <span>Classic topology</span></a><a class="nav-item" href="/mac-dad">≋ <span>Detailed diagnostics</span></a><div class="sidebar-bottom"><span class="small-dot"></span> FRR / EVPN<br><small>Robot mobility experiments</small></div></aside>
+<main>
+<header><div><div class="eyebrow">EXPERIMENT WORKSPACE</div><h1>Control-plane performance<span class="title-dot">.</span></h1><p>Move the robots. See how quickly their routes reach the other leaves.</p></div><span id="connection" class="status-pill">Connecting</span></header>
+<div class="toolbar"><div class="run-picker"><label for="run-select">Experiment</label><select id="run-select" aria-label="Select experiment"><option>No experiments yet</option></select></div><span id="run-description" class="muted">Start a run to collect measurements.</span><a id="export" class="text-link" hidden>Download results ↗</a></div>
+<div id="notice" class="notice" role="status" hidden></div>
+<div class="workspace">
+<div class="results-column">
+<div class="stats"><article><span>MEDIAN ROUTE DELAY</span><strong id="median">—</strong><small>Local → remote BMP receipt</small></article><article class="accent-stat"><span>P95 ROUTE DELAY <i title="95% of measured remote observations are at or below this delay.">ⓘ</i></span><strong id="p95">—</strong><small>95% of observed samples</small></article><article><span>OBSERVATIONS MEASURED</span><strong id="coverage">—</strong><small id="coverage-note">Missing timings stay unknown</small></article></div>
+<section class="panel chart-panel"><div class="panel-heading"><div><h2>Route propagation</h2><p>Lower is faster. Each point is a remote leaf observing a robot’s new route.</p></div><span class="unit-tag">MILLISECONDS</span></div><div id="chart" class="chart" role="img" aria-label="Control-plane route delay by robot move"></div><div class="chart-footer"><div id="chart-legend" class="legend"></div><span id="chart-count" class="muted">Awaiting route observations</span></div><details class="measurement-note"><summary>What does this measure?</summary><p>Time from the new leaf’s BMP route receipt to each remote leaf’s matching BMP receipt. This excludes movement and ARP preparation, but includes differences in observer delivery. It is an observation of the control plane, not a pure internal BGP timer or a forwarding measurement. Unavailable and negative timing differences are excluded and counted as unknown.</p><p id="attachment-note"></p></details></section>
+<section class="panel topology-panel"><div class="panel-heading"><div><h2>Robot movement</h2><p id="topology-subtitle">Actual attachment events from the selected experiment.</p></div><span id="view-mode" class="mode-tag">REPLAY</span></div><div class="playback"><button id="play" class="button secondary" type="button">▶ Play replay</button><input id="scrub" type="range" min="0" max="1" step="0.01" value="0" aria-label="Movement replay position"><span id="clock" class="clock">0.0 s</span><select id="speed" aria-label="Replay speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></div><div id="topology" class="topology" role="img" aria-label="Robot attachments to fabric leaves"></div><div class="topology-footer"><div class="legend"><span><i class="dot cyan"></i>Attached</span><span><i class="dot amber"></i>Moving / disconnected</span><span><i class="dot green"></i>Remote routes observed</span></div><span id="move-progress" class="muted">No moves yet</span></div><div id="movement-feed" class="movement-feed" aria-live="off"></div></section>
 </div>
-<div class="scroll"><table><thead><tr><th>Run</th><th>Robots / leaves</th><th>Actual moves/s</th><th>Profile</th><th>BMP: on time / late / unknown</th><th>Gaps</th><th>Gen misses</th><th>DAD</th><th>Status</th></tr></thead><tbody id="runs"></tbody></table></div></section>
-<section><h2>Monitoring overhead vs reference</h2>
-<p>Same workload, repeated; the delta is the measured cost each collection profile adds on top of the capture-only reference. Green means no measurable cost; red means the profile increased load, RSS or collection gaps.</p>
-<div id="overhead" role="status"></div></section>
-<section><h2 id="selected-title">Choose a run</h2><p id="coverage"></p><div id="alerts" role="status"></div>
-<div id="cards" class="cards"></div><label>Robot <select id="tracked"></select></label>
-<div id="timeline-chart" class="svg-chart" role="img" aria-label="Aligned experiment timeline"></div>
-<p>Symbols show observations: white = move, blue = BMP RT-2 route, orange = DAD, purple = supporting FDB event. Hover for details. The convergence verdict uses BMP only; FDB and DAD are secondary. Gaps between samples are not assumed healthy.</p>
-<div class="scroll"><table><thead><tr><th>Leaf</th><th>MAC/IP state</th><th>Location</th><th>Local / remote sequence</th><th>DAD count / flag</th><th>Sample time</th></tr></thead><tbody id="state-rows"></tbody></table></div>
-<p id="policy"></p><div id="downloads" class="downloads"></div></section>
-<section id="bmp-section" hidden><h2>BMP convergence graph</h2><div id="bmp-bar"><span>Latest completed run</span><a id="bmp-open" class="bmp-link" target="_blank" rel="noopener">Open full page</a></div><iframe id="bmp-frame" title="BMP convergence graph"></iframe></section>
-<p class="note">No FRR debug logging. The verdict is BMP Loc-RIB receipt only; vtysh state sampling is disabled and kernel FDB is collected as a secondary signal. Monitoring overhead must be qualified with repeated reference/profile comparisons. This page does not infer message loss or a root cause from a missing observation.</p>
+<aside class="controls panel"><div class="panel-heading"><div><div class="eyebrow">MOVEMENT CONTROLS</div><h2>Set the workload</h2></div><span class="control-icon">↗</span></div><form id="settings">
+<div class="field-pair"><label>Total robots<input name="robots" type="number" min="1" max="4096" value="8" required></label><label>Moving robots<input name="active" type="number" min="1" max="4096" value="8" required></label></div>
+<label>Leaf switches<input name="leaves" type="number" min="2" max="16" value="4" required></label>
+<label>Movement pattern<select name="pattern"><option value="burst">All moving robots together</option><option value="staggered">Spread moves across the interval</option></select></label>
+<label>Seconds between moves<input name="interval" type="number" min="0.1" max="3600" step="0.1" value="1" required></label>
+<label>Moves per robot<input name="cycles" type="number" min="1" max="1000" value="4" required><small class="field-help">Each move sends all selected robots to the next leaf.</small></label>
+<div class="load-preview"><span>REQUESTED WORKLOAD</span><strong id="load">8 robots together, every 1 s</strong><small id="load-detail">32 total moves · 8 moves/s requested</small></div>
+<details class="advanced"><summary>Advanced settings</summary><label>Attachment deadline (s)<input name="deadline" type="number" min="0.01" max="3600" step="0.01" value="2" required></label><label>Final observation time (s)<input name="recovery" type="number" min="1" max="3600" value="10" required></label><label>Random seed<input name="seed" type="number" min="0" value="1" required></label><label class="check"><input name="capture" type="checkbox">Also capture BGP packets</label></details>
+<button id="start" type="submit" class="button primary">Start movement run <span>↗</span></button><button id="stop" type="button" class="button stop" disabled>Stop run</button><p id="request-status" role="status" class="control-note">Creates a fresh fabric, then moves the robots. Initial setup usually takes 3–4 minutes.</p></form>
+<div class="run-health"><div class="eyebrow">WORKLOAD DELIVERY</div><div><span>Requested</span><strong id="requested-rate">—</strong></div><div><span>Achieved</span><strong id="actual-rate">—</strong></div><div><span>Completed moves</span><strong id="completed">—</strong></div><p id="delivery-note">Requested and achieved rates are shown separately.</p></div>
+</aside></div><footer>Measurements come from saved experiment events. Robot motion shows attachment, not proof of forwarding recovery.</footer>
 </main><script src="{{ url_for('static', filename='experiments.js') }}"></script></body></html>

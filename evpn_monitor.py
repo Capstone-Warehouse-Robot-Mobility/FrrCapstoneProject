@@ -71,8 +71,8 @@ class EvpnMonitor:
         self.collect_fdb = self.profile in ('fdb', 'full')
         self.collect_state = False
         self.collect_bmp = self.profile in ('bmp', 'full')
-        hosts = {host: dict(host=host, ip=addr[0].split('/')[0], mac=addr[1], vni=spec['l2vni'])
-                 for spec in leaves.values() for host, addr in spec['hosts'].items()}
+        hosts = {host: dict(host=host, ip=addr[0].split('/')[0], mac=addr[1], vni=spec['l2vni'], home_leaf=leaf)
+                 for leaf, spec in leaves.items() for host, addr in spec['hosts'].items()}
         names = os.environ.get("EVPN_MONITOR_HOSTS", ','.join(h for h in hosts if h != 'controller')).split(',')
         observers = os.environ.get("EVPN_MONITOR_LEAVES", ','.join(n for n, s in leaves.items() if s['l2vni'] == 1000)).split(',')
         self.hosts = [hosts[name.strip()] for name in names]

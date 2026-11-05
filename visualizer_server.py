@@ -19,9 +19,11 @@ import time
 import json
 from pathlib import Path
 import re
+import signal
 from collections import deque
 from experiment import Experiment
 from bmp_report import render_html
+from performance_view import PerformanceStore
 
 # suppress standard Werkzeug request logs to focus on mobility/debug messages
 log = logging.getLogger('werkzeug')
@@ -62,17 +64,30 @@ TEST_HOLD_MARGIN_SECONDS = 30
 MOVE_HOLD_MARGIN_SECONDS = 5
 experiment_process = None
 experiment_lock = threading.Lock()
+experiment_started_utc = None
+experiment_settings = None
+experiment_stopping = False
+performance_store = PerformanceStore()
 
 
 def run_root():
     return Path(os.environ.get('EVPN_MONITOR_OUTPUT', '/tmp/capstone-monitor')).resolve()
 
 
+def archive_roots():
+    extra = os.environ.get('EVPN_MONITOR_ARCHIVES',
+        '/tmp/capstone-burst:/tmp/capstone-prewired:/tmp/capstone-lightweight:/tmp/capstone-sweep')
+    return list(dict.fromkeys([run_root()] + [Path(p).resolve() for p in extra.split(':') if p]))
+
+
 def run_directory(run_id):
     if not re.fullmatch(r'[0-9a-f]{12}', run_id):
         return None
-    path = run_root() / run_id
-    return path if path.resolve().parent == run_root() and path.is_dir() else None
+    for root in archive_roots():
+        path = root / run_id
+        if path.resolve().parent == root and path.is_dir():
+            return path
+    return None
 
 
 @app.route('/experiments')
@@ -82,7 +97,7 @@ def experiments_page():
 
 @app.route('/experiments/run', methods=['POST'])
 def experiment_run():
-    global experiment_process
+    global experiment_process, experiment_started_utc, experiment_settings, experiment_stopping
     try:
         settings = Experiment.parse(request.get_json(silent=True))
     except (ValueError, TypeError) as error:
@@ -96,7 +111,10 @@ def experiment_run():
         with open(TEST_LOG, 'w') as stream:
             experiment_process = subprocess.Popen(['sudo', '-n', '-E', 'pytest', '-s', TEST_FILE],
                 cwd=os.path.dirname(TEST_DIR), env=env, stdin=subprocess.DEVNULL,
-                stdout=stream, stderr=subprocess.STDOUT)
+                stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+        experiment_started_utc = time.time()
+        experiment_settings = settings.as_dict()
+        experiment_stopping = False
     return {'status': 'starting', 'settings': settings.as_dict()}, 202
 
 
@@ -114,18 +132,57 @@ def experiment_summary():
 
 @app.route('/experiments/runs')
 def experiment_runs():
-    runs = []
-    # Completed runs survive server restarts; browsers never query FRR.
-    if run_root().exists():
-        paths = sorted(run_root().glob('*/results.json'), key=lambda p: p.stat().st_mtime, reverse=True)[:100]
-        for path in paths:
-            try:
-                runs.append(json.loads(path.read_text()))
-            except (OSError, ValueError):
+    runs = {}
+    for root in archive_roots():
+        if not root.exists():
+            continue
+        for path in root.glob('*/results.json'):
+            if path.resolve().parent.parent != root:
                 continue
-    running = bool(experiment_process and experiment_process.poll() is None)
-    return {'runs': runs, 'running': running,
-            'exit_code': experiment_process.returncode if experiment_process else None}
+            try:
+                run = json.loads(path.read_text())
+                runs.setdefault(run['run_id'], run)
+            except (OSError, ValueError, KeyError):
+                continue
+    managed = bool(experiment_process and experiment_process.poll() is None)
+    running = managed or test_is_running()
+    ordered = sorted(runs.values(), key=lambda r: r.get('started_utc') or 0, reverse=True)[:100]
+    return dict(runs=ordered, running=running, managed=managed,
+                stopping=experiment_stopping and managed, stopped=experiment_stopping and not managed,
+                started_utc=experiment_started_utc, settings=experiment_settings,
+                exit_code=experiment_process.returncode if experiment_process else None)
+
+
+@app.route('/experiments/stop', methods=['POST'])
+def experiment_stop():
+    global experiment_stopping
+    with experiment_lock:
+        if not experiment_process or experiment_process.poll() is not None:
+            return {'error': 'There is no dashboard-owned experiment to stop.'}, 409
+        pid = experiment_process.pid
+        if os.getpgid(pid) != pid:
+            return {'error': 'This run was started by an older server. Stop it in its terminal.'}, 409
+        if not experiment_stopping:
+            if os.geteuid() == 0:
+                os.killpg(pid, signal.SIGINT)
+            else:
+                result = subprocess.run(['sudo', '-n', '/bin/kill', '-INT', '--', '-' + str(pid)],
+                                        capture_output=True, text=True)
+                if result.returncode:
+                    return {'error': 'Could not stop the lab: ' + result.stderr.strip()}, 500
+            experiment_stopping = True
+    return {'status': 'stopping'}, 202
+
+
+@app.route('/experiments/<run_id>/performance')
+def experiment_performance(run_id):
+    directory = run_directory(run_id)
+    if directory is None:
+        return {'error': 'Run not found'}, 404
+    try:
+        return performance_store.read(directory)
+    except (OSError, ValueError, KeyError, TypeError):
+        return {'error': 'Measurements are not ready yet'}, 409
 
 
 @app.route('/experiments/<run_id>/snapshot')

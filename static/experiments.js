@@ -1,222 +1,113 @@
-/* Cached artifacts only: this UI never queries a router. SVG needs no CDN. */
+/* Artifact-only dashboard. Animation follows recorded attachments, never a simulation. */
 'use strict';
 const $ = id => document.getElementById(id);
-let runs = [], selected = null, snapshot = null, loading = false, lastEnded = new Set();
-const fmt = (value, digits=2) => Number.isFinite(value) ? value.toFixed(digits) : 'Unknown';
-function text(tag, value, parent, className) {
-    const node = document.createElement(tag); node.textContent = value;
-    if (className) node.className = className;
-    if (parent) parent.append(node); return node;
-}
-function svgNode(tag, attrs, parent, label) {
-    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    Object.entries(attrs).forEach(([k,v]) => node.setAttribute(k, v));
-    if (label !== undefined) node.textContent = label;
-    parent.append(node); return node;
-}
-function chart(target, height) {
-    target.replaceChildren(); return svgNode('svg', {viewBox: `0 0 1000 ${height}`}, target);
-}
-function settings() {
-    const data = Object.fromEntries(new FormData($('settings')));
-    ['robots','active','leaves','cycles','interval','deadline','recovery','seed'].forEach(k => data[k] = Number(data[k]));
-    data.capture = $('settings').elements.capture.checked; return data;
-}
-function workload() {
-    const s = settings(); $('load').textContent = `Requested average: ${fmt(s.active/s.interval)} moves/second; ${s.active*s.cycles} scheduled moves. Deadline: ${s.deadline}s after the learning stimulus starts.`;
-}
-$('settings').addEventListener('input', workload); workload();
-$('settings').addEventListener('submit', async event => {
-    event.preventDefault(); $('start').disabled = true;
+const COLORS = ['#1496ab', '#596dcc', '#bb789b', '#d39334', '#4a9a70', '#9864bc', '#568db3', '#8a9462'];
+const state = {runs: [], selected: null, data: null, running: false, managed: false,
+    loading: false, playing: false, time: 0, lastFrame: 0, followNew: false, baseline: new Set(),
+    nodes: new Map(), movesByHost: new Map(), chartKey: '', topologyKey: ''};
+const finite = x => typeof x === 'number' && Number.isFinite(x);
+const fmt = (x, n=1) => finite(x) ? x.toFixed(n) : '—';
+const natural = (a,b) => a.localeCompare(b, undefined, {numeric:true});
+function el(tag, text, parent, cls) {const n=document.createElement(tag); if(text!==undefined)n.textContent=text; if(cls)n.className=cls; if(parent)parent.append(n); return n;}
+function svg(tag, attrs, parent, label) {const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(label!==undefined)n.textContent=label;parent.append(n);return n;}
+async function api(url, options) {const r=await fetch(url,{cache:'no-store',...options});const body=await r.json();if(!r.ok)throw new Error(body.error||`Request failed (${r.status})`);return body;}
+function post(url,body) {return api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
+function settings() {const f=$('settings').elements;const s={profile:'bmp',mobility:'prewired',pattern:f.pattern.value,capture:f.capture.checked};for(const k of ['robots','active','leaves','cycles','interval','deadline','recovery','seed'])s[k]=Number(f[k].value);return s;}
+function workload() {const s=settings();$('settings').elements.active.setCustomValidity(s.active>s.robots?'Moving robots cannot exceed total robots.':'');$('load').textContent=s.pattern==='burst'?`${s.active} robots together, every ${fmt(s.interval)} s`:`${s.active} robots staggered across ${fmt(s.interval)} s`;$('load-detail').textContent=`${s.cycles} moves per robot · ${s.active*s.cycles} total moves · ${fmt(s.active/s.interval)} moves/s requested`;const labels=$('settings').querySelectorAll('label');for(const label of labels)if(label.contains($('settings').elements.interval))label.firstChild.textContent=s.pattern==='burst'?'Seconds between moves':'Seconds between each robot’s moves';}
+$('settings').addEventListener('input',workload);workload();
+$('settings').addEventListener('submit',async e=>{e.preventDefault();$('start').disabled=true;state.followNew=true;state.baseline=new Set(state.runs.map(r=>r.run_id));try{await post('/experiments/run',settings());$('request-status').textContent='Building the fabric. Routers and links usually need 3–4 minutes before movement begins.';await refreshRuns();}catch(error){state.followNew=false;$('request-status').textContent=error.message;$('start').disabled=false;}});
+$('stop').addEventListener('click',async()=>{$('stop').disabled=true;try{await post('/experiments/stop',{});$('request-status').textContent='Stopping movement and cleaning up the fabric. Saved measurements remain available.';await refreshRuns();}catch(error){$('request-status').textContent=error.message;}});
+$('run-select').addEventListener('change',()=>{state.followNew=false;choose($('run-select').value);});
+function choose(id) {state.selected=id;state.data=null;state.playing=false;state.chartKey='';state.topologyKey='';state.nodes.clear();$('run-select').value=id;loadPerformance();}
+async function refreshRuns() {
     try {
-        const response = await fetch('/experiments/run', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(settings())});
-        const body = await response.json(); if (!response.ok) throw new Error(body.error);
-        $('request-status').textContent = 'Starting topology. The new run will appear below; packet timing is decoded after teardown.';
-    } catch(error) { $('request-status').textContent = error.message; $('start').disabled = false; }
-});
-function metric(run) {
-    return {propagation: run.capture?.propagation_p95_ms, late: run.late_fraction == null ? null : 100*run.late_fraction,
-        dad: run.dad_entities, sample: run.sampled_response_p95_upper_ms}[$('metric').value];
+        const body=await api('/experiments/runs');state.running=body.running;state.managed=body.managed;state.runs=body.runs;
+        $('start').disabled=body.running;$('stop').disabled=!body.managed||body.stopping;
+        $('connection').textContent=body.stopping?'Stopping run':body.running?'● Lab running':'● Lab ready';$('connection').className='status-pill'+(body.running?' live':'');
+        const select=$('run-select');select.replaceChildren();
+        if(!body.runs.length)el('option','No experiments yet',select);
+        for(const run of body.runs){const s=run.experiment||{};const date=run.started_utc?new Date(run.started_utc*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'';const o=el('option',`${date} · ${s.robots??'?'} robots · ${s.pattern==='burst'?'burst':s.pattern||'legacy'} · ${run.run_id.slice(0,6)}`,select);o.value=run.run_id;}
+        const fresh=body.runs.find(r=>!state.baseline.has(r.run_id));
+        const current=body.runs.find(r=>!r.ended && r.started_utc>=(body.started_utc||Infinity)-1);
+        const next=state.followNew&&fresh?fresh.run_id:!state.selected?(current||body.runs[0])?.run_id:null;
+        if(next&&next!==state.selected){state.followNew=false;choose(next);}else if(state.selected)select.value=state.selected;
+        if(body.running&&!state.data?.moves.length){$('request-status').textContent=body.stopping?'Stopping and cleaning up the fabric.':'Building the fabric and waiting for initial routes. Movement appears here once the workload begins.';}
+        if(!body.running&&body.exit_code && !body.stopping && !body.stopped)$('request-status').textContent='The lab test exited with an error. Saved measurements are still available; see /tmp/visualizer_test.log.';
+    } catch(error){$('connection').textContent='Connection unavailable';$('connection').className='status-pill error';$('request-status').textContent=error.message;}
 }
-const SHAPES = {reference:'square', full:'circle', fdb:'triangle', state:'diamond', bmp:'hex'};
-function pointShape(parent, run, cx, cy, r, fill, title) {
-    const shape = SHAPES[run.experiment?.profile] || 'circle';
-    let node;
-    if (shape === 'square') node = svgNode('rect', {x:cx-r, y:cy-r, width:2*r, height:2*r, fill, stroke:'#fff'}, parent);
-    else if (shape === 'triangle') node = svgNode('polygon', {points:`${cx},${cy-r} ${cx+r},${cy+r} ${cx-r},${cy+r}`, fill, stroke:'#fff'}, parent);
-    else if (shape === 'diamond') node = svgNode('polygon', {points:`${cx},${cy-r} ${cx+r},${cy} ${cx},${cy+r} ${cx-r},${cy}`, fill, stroke:'#fff'}, parent);
-    else if (shape === 'hex') node = svgNode('polygon', {points:`${cx},${cy-r} ${cx+r*.87},${cy-r*.5} ${cx+r*.87},${cy+r*.5} ${cx},${cy+r} ${cx-r*.87},${cy+r*.5} ${cx-r*.87},${cy-r*.5}`, fill, stroke:'#fff'}, parent);
-    else node = svgNode('circle', {cx, cy, r, fill, stroke:'#fff'}, parent);
-    node.setAttribute('tabindex','0'); node.setAttribute('role','button');
-    svgNode('title', {}, node, title);
-    node.addEventListener('click', ()=>choose(run.run_id));
-    node.addEventListener('keydown', e=>{if(e.key==='Enter')choose(run.run_id);});
-    return node;
+async function loadPerformance() {
+    if(!state.selected||state.loading)return;state.loading=true;const id=state.selected;
+    try{const data=await api(`/experiments/${id}/performance`);if(id!==state.selected)return;const first=!state.data;state.data=data;
+        if(first)state.time=data.ended?data.start:data.elapsed;
+        if(!data.ended)state.time=data.elapsed;
+        state.movesByHost=new Map();for(const m of data.moves){if(!state.movesByHost.has(m.host))state.movesByHost.set(m.host,[]);state.movesByHost.get(m.host).push(m);}
+        renderSummary();drawChart();buildTopology();drawTopology();
+    }catch(error){if(id===state.selected){$('notice').hidden=false;$('notice').textContent=error.message;}}
+    finally{state.loading=false;}
 }
-function drawScale() {
-    const svg = chart($('scale'), 300);
-    const valid = runs.filter(r => Number.isFinite(r.actual_moves_per_second) && Number.isFinite(metric(r)));
-    const xmax = Math.max(1, ...valid.map(r=>r.actual_moves_per_second)), ymax = Math.max(1, ...valid.map(metric));
-    svgNode('path', {d:'M80 20 V245 H960', stroke:'#57728d', fill:'none'}, svg);
-    for(let i=0;i<=4;i++) {
-        const x=80+880*i/4, y=245-205*i/4;
-        svgNode('text', {x,y:265,'text-anchor':'middle'}, svg, fmt(xmax*i/4,1));
-        svgNode('text', {x:70,y:y+4,'text-anchor':'end'}, svg, fmt(ymax*i/4,1));
-        svgNode('line',{x1:80,y1:y,x2:960,y2:y,stroke:'#233b50'},svg);
-    }
-    svgNode('text',{x:520,y:292,'text-anchor':'middle'},svg,'Actual robot moves / second');
-    valid.forEach(run => {
-        const cx=80+880*run.actual_moves_per_second/xmax, cy=245-205*metric(run)/ymax;
-        const r=run.run_id===selected?9:6;
-        const fill=run.collection_gaps?'#8798a8':run.counts?.late?'#ff657a':run.dad_entities?'#ffbc60':'#39d0ff';
-        pointShape(svg, run, cx, cy, r, fill, `${run.run_id}: ${run.experiment.robots} robots, ${run.experiment.leaves} leaves; ${fmt(metric(run))}`);
-    });
-    $('scale-note').textContent = `${valid.length} measurable points. ${runs.length-valid.length} runs lack this metric. Blue means a measured point, not a declaration of health. Robot count is shown in the table and point details.`;
+function stat(id,value){const target=$(id);target.replaceChildren();target.append(document.createTextNode(finite(value)?Math.round(value).toLocaleString():'—'));if(finite(value))el('em','ms',target);}
+function renderSummary(){const d=state.data,m=d.metric,s=d.settings,r=d.summary;
+    stat('median',m.median_ms);stat('p95',m.p95_ms);$('coverage').textContent=`${m.measured} / ${m.expected}`;$('coverage-note').textContent=m.expected?`${m.unavailable} ${d.ended?'unavailable':'awaiting or unavailable'} timings`:'Awaiting robot moves';
+    $('run-description').textContent=`${s.robots??d.hosts.length} robots · ${s.leaves??d.observers.length} leaves · ${s.pattern==='burst'?'simultaneous bursts':'staggered moves'} · ${d.ended?'finished':d.phase}`;
+    $('export').hidden=false;$('export').href=`/experiments/${d.run_id}/download/${d.ended?'results.csv':'observations.jsonl'}`;
+    $('requested-rate').textContent=`${fmt(s.active/s.interval)} moves/s`;$('actual-rate').textContent=r.completed_moves?`${fmt(r.actual_moves_per_second)} moves/s`:'Awaiting moves';$('completed').textContent=`${r.completed_moves??0} / ${(s.active||0)*(s.cycles||0)}`;
+    $('delivery-note').textContent='Achieved rate includes move preparation and completion. It is separate from the route-delay chart.';
+    const notices=[];if(m.unavailable&&d.ended)notices.push(`${m.unavailable} of ${m.expected} local-to-remote route timings are unavailable; the chart shows measured samples only.`);
+    if(r.collection_gaps)notices.push(`${r.collection_gaps} collection gaps were recorded.`);
+    if(r.generator_misses)notices.push(`${r.generator_misses} robot moves failed or were skipped.`);
+    if(d.invalid_records)notices.push(`${d.invalid_records} unreadable journal records.`);
+    if(d.ended&&finite(r.actual_moves_per_second)&&r.actual_moves_per_second<s.active/s.interval*.95)notices.push(`Requested load was not sustained: ${fmt(r.actual_moves_per_second)} of ${fmt(s.active/s.interval)} moves/s achieved.`);
+    $('notice').hidden=!notices.length;$('notice').textContent=notices.join(' ');
+    $('attachment-note').textContent=`The separate attachment-based assessment uses a ${s.deadline??2} s deadline. It recorded ${r.counts?.within_deadline||0} on time, ${r.counts?.late||0} late and ${r.unknown||0} unknown remote observations. That deadline is not applied to the local-to-remote chart.`;
+    const live=!d.ended; $('view-mode').textContent=live?'LIVE EVENTS':'RECORDED REPLAY';$('view-mode').className='mode-tag'+(live?' live':'');
+    $('play').disabled=live||!d.moves.length;$('scrub').disabled=live||!d.moves.length;$('speed').disabled=live;
+    $('topology-subtitle').textContent=live?'Live attachment events. Animation follows the received measurements.':'Replay the recorded robot attachments. This does not move robots in the lab.';
+    if(!state.running||d.moves.length){$('request-status').textContent=live?d.phase==='recovery'?'Movement finished. Observing final route updates.':d.moves.length?'Robots are moving. The chart updates as remote routes are observed.':'Waiting for the workload to begin.':d.phase==='interrupted'?'Run ended early. Replay shows the recorded portion of the movement.':'Run finished. Change the workload to start another run, or replay the recorded movement.';}
+    updatePlayLabel();
 }
-function renderRuns() {
-    $('runs').replaceChildren();
-    runs.forEach(r=>{
-        const tr=text('tr','',$('runs')); const cell=text('td','',tr);
-        const button=text('button',r.run_id,cell); button.addEventListener('click',()=>choose(r.run_id));
-        if(r.ended){ const graph=text('a','BMP graph',cell); graph.href=`/experiments/${r.run_id}/bmp`; graph.target='_blank'; graph.className='bmp-link'; }
-        [ `${r.experiment.robots ?? '—'} / ${r.experiment.leaves ?? '—'}`,fmt(r.actual_moves_per_second),r.experiment.profile || 'legacy',
-          `${r.counts?.within_deadline || 0} / ${r.counts?.late || 0} / ${r.unknown || 0}`,r.collection_gaps || 0,r.generator_misses || 0,r.dad_entities,
-          r.ended ? (r.capture ? 'Finished + packet timing' : 'Movement finished') : 'Collecting'].forEach(v=>text('td',v,tr));
-    }); drawScale();
+function drawChart(){const d=state.data;const key=`${d.run_id}:${d.moves.length}:${d.metric.measured}:${d.ended}`;if(key===state.chartKey)return;state.chartKey=key;const target=$('chart');target.replaceChildren();$('chart-legend').replaceChildren();
+    d.observers.forEach((leaf,i)=>{const item=el('span','',$('chart-legend'));const dot=el('i','',item,'dot');dot.style.background=COLORS[i%COLORS.length];item.append(document.createTextNode(leaf));});
+    if(!d.metric.measured){const empty=el('div','',target,'chart-empty');el('strong',d.moves.length?'Waiting for matching route observations':'Route measurements will appear here',empty);el('span',d.moves.length?'Both local and remote BMP receipts are needed.':'Start a run, or select a saved experiment.',empty);$('chart-count').textContent='No measured samples';return;}
+    const w=900,h=295,l=61,right=27,top=22,bottom=48,maxId=Math.max(1,...d.moves.map(m=>m.move_id));const maxValue=Math.max(10,d.metric.maximum_ms*1.16);const power=10**Math.floor(Math.log10(maxValue/4));const unit=[1,2,5,10].find(n=>n*power>=maxValue/4)*power;const ymax=unit*4;
+    const x=n=>l+(w-l-right)*(n-1)/Math.max(1,maxId-1),y=n=>h-bottom-(h-top-bottom)*n/ymax;
+    const root=svg('svg',{viewBox:`0 0 ${w} ${h}`,role:'presentation'},target);
+    for(let i=0;i<=4;i++){const yy=y(unit*i);svg('line',{x1:l,y1:yy,x2:w-right,y2:yy,stroke:'#e9eef4','stroke-dasharray':i?'3 5':''},root);svg('text',{x:l-11,y:yy+4,'text-anchor':'end'},root,Math.round(unit*i));const value=Math.round(1+(maxId-1)*i/4);svg('text',{x:x(value),y:h-bottom+22,'text-anchor':'middle'},root,value);}
+    svg('text',{x:l,y:12,fill:'#8090a6'},root,'ms');svg('text',{x:w/2,y:h-4,'text-anchor':'middle'},root,'Robot move');
+    if(finite(d.metric.p95_ms)){const yy=y(d.metric.p95_ms);svg('line',{x1:l,y1:yy,x2:w-right,y2:yy,stroke:'#adc5cf','stroke-dasharray':'5 5'},root);svg('text',{x:w-right,y:Math.max(12,yy-6),'text-anchor':'end'},root,`P95 ${Math.round(d.metric.p95_ms)} ms`);}
+    for(let i=0;i<d.observers.length;i++){const leaf=d.observers[i],color=COLORS[i%COLORS.length];let path='',open=false;
+        for(const move of d.moves){const r=move.remote.find(r=>r.observer===leaf);if(!finite(r?.delay_ms)){open=false;continue;}path+=`${open?' L':' M'}${x(move.move_id)} ${y(r.delay_ms)}`;open=true;}
+        svg('path',{d:path,fill:'none',stroke:color,'stroke-width':1,opacity:.2},root);
+        for(const move of d.moves){const r=move.remote.find(r=>r.observer===leaf);if(!finite(r?.delay_ms))continue;const label=`Move ${move.move_id} · ${move.host} · ${move.new_leaf} → ${leaf}: ${Math.round(r.delay_ms)} ms`;const point=svg('circle',{cx:x(move.move_id),cy:y(r.delay_ms),r:3.8,fill:color,opacity:.85,stroke:'white','stroke-width':1,tabindex:0,class:'point','aria-label':label},root);svg('title',{},point,label);}}
+    $('chart-count').textContent=`${d.metric.measured} measured · ${d.metric.unavailable} ${d.ended?'unavailable':'pending / unavailable'}`;
 }
-async function choose(id) {
-    selected=id; snapshot=null; drawScale(); await loadSnapshot();
+function buildTopology(){const d=state.data;const key=d.run_id+':'+d.hosts.length;if(state.topologyKey===key)return;state.topologyKey=key;state.nodes.clear();const target=$('topology');target.replaceChildren();const leaves=d.observers,n=leaves.length,w=Math.max(700,n*190),cols=4,rows=Math.max(2,Math.ceil(d.hosts.length/Math.max(1,n)/cols)),height=Math.max(290,177+rows*39);state.layout={leaves,w,height,cols};
+    const root=svg('svg',{viewBox:`0 0 ${w} ${height}`,role:'presentation'},target);state.robotLayer=root;
+    svg('line',{x1:35,y1:42,x2:w-35,y2:42,stroke:'#dce6ee','stroke-width':2},root);svg('rect',{x:w/2-48,y:26,width:96,height:30,rx:8,fill:'#edf2f7',stroke:'#d7e2ec'},root);svg('text',{x:w/2,y:46,'text-anchor':'middle',fill:'#7d8fa5','font-size':10},root,'EVPN fabric');
+    leaves.forEach((leaf,i)=>{const cx=(i+.5)*w/n;svg('line',{x1:cx,y1:43,x2:cx,y2:86,stroke:'#dce6ee','stroke-width':1.5},root);svg('rect',{x:i*w/n+10,y:85,width:w/n-20,height:height-111,rx:11,fill:'#fafcfe',stroke:'#e5edf4'},root);svg('rect',{x:cx-42,y:73,width:84,height:29,rx:7,fill:'#f0f6fa',stroke:'#d8e6ee'},root);svg('text',{x:cx,y:92,'text-anchor':'middle',fill:'#536c86','font-size':11,'font-weight':650},root,leaf);});
+    for(const host of [...d.hosts].sort((a,b)=>natural(a.host,b.host))){const group=svg('g',{class:'robot','data-host':host.host},root);const title=svg('title',{},group,host.host);const circle=svg('circle',{cx:0,cy:0,r:13,fill:'#169bb2',stroke:'white','stroke-width':3},group);svg('text',{x:0,y:3,'text-anchor':'middle'},group,host.host.replace(/^robot/,''));state.nodes.set(host.host,{group,circle,title});}
 }
-async function loadSnapshot() {
-    if(!selected)return;
-    const id=selected;
-    const response=await fetch(`/experiments/${id}/snapshot`); if(!response.ok)return;
-    const value=await response.json(); if(selected!==id)return;
-    const old=$('tracked').value; snapshot=value;
-    $('tracked').replaceChildren(); value.meta.hosts.forEach(h=>{const o=text('option',`${h.host} · ${h.mac}`,$('tracked'));o.value=h.host;});
-    if(value.meta.hosts.some(h=>h.host===old))$('tracked').value=old;
-    renderSelected();
-}
-function renderSelected() {
-    if(!snapshot)return;
-    const run=runs.find(r=>r.run_id===selected); if(!run)return;
-    const meta=snapshot.meta;
-    $('selected-title').textContent=`Run ${selected}`;
-    $('coverage').textContent=`${meta.hosts.length} event-tracked robots; ${meta.observers.join(', ')}. ${meta.state_coverage || 'FRR state is sampled'}. BMP describes BGP state; it can combine intermediate changes.`;
-    $('alerts').replaceChildren();
-    const derived = [];
-    if(meta.coverage_build)derived.push(['Code-coverage build: use this run for validation, not a production capacity claim.','warning']);
-    if(run.collection_gaps)derived.push([`${run.collection_gaps} collection gap(s): timing across those windows is unknown, not healthy.`,'unknown']);
-    if(run.generator_misses)derived.push([`${run.generator_misses} scheduled move(s) were missed by the generator; requested load was not achieved.`,'warning']);
-    if(run.counts?.late)derived.push([`${run.counts.late} leaf/move observation(s) prove state was late beyond the configured deadline.`,'problem']);
-    if(run.dad_entities)derived.push([`${run.dad_entities} MAC/IP entit(ies) were flagged by DAD.`,'warning']);
-    if(run.capture?.errors?.length)derived.push([run.capture.errors.join('; '),'unknown']);
-    (run.alerts||[]).forEach(a=>derived.push([a.message,a.level]));
-    derived.forEach(([message,level])=>text('div',message,$('alerts'),`alert ${level}`));
-    if(!derived.length)text('div','No issue has been established from the available observations. Check coverage and timing resolution.',$('alerts'),'alert');
-    $('cards').replaceChildren();
-    [[fmt(run.actual_moves_per_second),'Actual moves/s'],[fmt(run.capture?.propagation_p95_ms),'RT-2 propagation p95 (ms)'],
-     [fmt(run.sampled_response_p95_upper_ms),'BMP response p95 upper bound (ms)'],[run.generator_misses,'Generator misses'],
-     [run.unknown,'Unclassified leaf/move outcomes']].forEach(([v,l])=>{const c=text('div','',$('cards'),'card');text('strong',v,c);text('span',l,c);});
-    const host=meta.hosts.find(h=>h.host===$('tracked').value);
-    const events=snapshot.records.filter(r=>r.host===host?.host || r.mac===host?.mac || r.kind==='health');
-    const lanes=['Move',...meta.observers,...(meta.bmp_observers||[]).filter(n=>!meta.observers.includes(n))];
-    const svg=chart($('timeline-chart'),80+lanes.length*42);
-    const end=Math.max(1,...events.map(r=>r.elapsed)), start=Math.max(0,end-300);
-    lanes.forEach((name,index)=>{
-        const y=30+index*42; svgNode('text',{x:100,y:y+4,'text-anchor':'end'},svg,name);
-        svgNode('line',{x1:115,y1:y,x2:975,y2:y,stroke:'#31465a'},svg);
-    });
-    const colors={move:'#fff',rt2:'#39d0ff',state:'#06d6a0',dad_event:'#ffbc60',fdb:'#b695ff'};
-    events.filter(r=>r.elapsed>=start && colors[r.kind]).slice(-1500).forEach(r=>{
-        const lane=r.kind==='move'?0:lanes.indexOf(r.observer); if(lane<0)return;
-        const x=115+860*(r.elapsed-start)/Math.max(1,end-start),y=30+lane*42;
-        const state=r.state || {};
-        const dot=svgNode('circle',{cx:x,cy:y,r:4,fill:state.isDuplicate?'#ffbc60':colors[r.kind]},svg);
-        svgNode('title',{},dot,`${fmt(r.elapsed,3)}s · ${r.kind} · ${r.phase||r.operation||r.source||''} · ${r.new_leaf||state.remoteVtep||state.type||r.next_hop||r.remote_vtep||''}`);
-    });
-    svgNode('text',{x:115,y:65+lanes.length*42},svg,`${fmt(start,1)}s`);
-    svgNode('text',{x:975,y:65+lanes.length*42,'text-anchor':'end'},svg,`${fmt(end,1)}s since collection started`);
-    $('state-rows').replaceChildren();
-    snapshot.state.filter(r=>r.kind==='state' && r.host===host?.host).forEach(r=>{
-        const s=r.state||{},tr=text('tr','',$('state-rows'));
-        [r.observer,r.source,s.availability==='available'?`${s.type}: ${s.remoteVtep||s.intf||'—'}`:'Unknown',
-         `${s.localSequence??'—'} / ${s.remoteSequence??'—'}`,`${s.detectionCount??'—'} / ${s.isDuplicate===true?'Flagged':s.isDuplicate===false?'Not flagged':'Unknown'}`,
-         `${fmt(r.elapsed,2)}s`].forEach(v=>text('td',v,tr));
-    });
-    $('policy').textContent=snapshot.state.filter(r=>r.source==='dad').map(r=>`${r.observer}: DAD ${r.state.isDuplicateAddrDetection?'enabled':'disabled/unknown'}; threshold ${r.state.maxMoves??'?'} / ${r.state.detectionTime??'?'}s; freeze ${r.state.isDetectionFreeze===true?'enabled':r.state.isDetectionFreeze===false?'disabled':'unknown'}`).join(' | ');
-    $('downloads').replaceChildren();
-    ['moves.csv','rt2.csv','mac_dad.csv','fdb.csv','resources.csv','health.csv','results.csv','packet_rt2.csv','propagation.csv','run.json'].forEach(name=>{
-        if(['packet_rt2.csv','propagation.csv'].includes(name)&&!run.capture)return;
-        if(name==='results.csv'&&!run.ended)return;
-        const a=text('a',name,$('downloads'));a.href=`/experiments/${selected}/download/${name}`;
-    });
-    if(run.ended){ const graph=text('a','BMP graph',$('downloads'));graph.href=`/experiments/${selected}/bmp`;graph.target='_blank'; }
-    const bmpSection=$('bmp-section'), bmpFrame=$('bmp-frame'), bmpOpen=$('bmp-open');
-    if(run.ended){
-        const url=`/experiments/${selected}/bmp`;
-        if(bmpFrame.dataset.run!==selected){ bmpFrame.src=url; bmpFrame.dataset.run=selected; }
-        bmpOpen.href=url;
-        bmpSection.hidden=false;
-    } else {
-        bmpSection.hidden=true;
-    }
-}
-async function renderOverhead() {
-    const target=$('overhead'); if(!target)return;
-    let summary;
-    try {
-        const response=await fetch('/experiments/summary'); if(!response.ok)throw new Error();
-        summary=await response.json();
-    } catch(_) { target.textContent='No sweep summary yet. Run a reference profile plus at least one monitored profile at the same workload.'; return; }
-    const rows=[];
-    for(const key of Object.keys(summary)) {
-        if(key==='generated_at'||key==='run_root')continue;
-        const group=summary[key], w=group.workload;
-        if(!group.reference)continue;
-        const label=`${w.robots} robots · ${w.leaves} leaves · ${w.interval}s · ${w.cycles} cycles`;
-        for(const prof of group.profiles) {
-            if(prof.profile==='reference')continue;
-            rows.push({label, profile:prof.profile, repeats:prof.repeats, delta:prof.delta||{}, base:prof});
+function drawTopology(){const d=state.data;if(!d||!state.layout)return;const t=state.time,{leaves,w,cols}=state.layout;const states=[];
+    for(const host of d.hosts){let current=null;for(const move of state.movesByHost.get(host.host)||[]){if((move.phases.started??Infinity)<=t)current=move;}
+        let leaf=host.home_leaf,status='Attached',moving=false,progress=0,oldLeaf=leaf,newLeaf=leaf;
+        if(current){const p=current.phases;oldLeaf=current.old_leaf;newLeaf=current.new_leaf;leaf=oldLeaf;
+            if(finite(p.failed)&&p.failed<=t)status='Move failed';
+            else if(finite(p.attached)&&p.attached<=t){leaf=newLeaf;const observed=current.remote.filter(r=>r.received!==null&&r.received<=t).length;status=current.remote.length&&observed===current.remote.length?'Routes observed':'Attached · awaiting remote routes';}
+            else if(finite(p.detached)&&p.detached<=t){moving=true;status='Moving · disconnected';progress=finite(p.attached)?Math.min(1,(t-p.detached)/Math.max(.001,p.attached-p.detached)):.5;}
+            else status='Preparing move';
         }
+        states.push({host:host.host,leaf,status,moving,progress,oldLeaf,newLeaf,current});
     }
-    target.replaceChildren();
-    if(!rows.length){target.textContent='Run at least one reference profile plus one monitored profile at the same workload.';return;}
-    const wrap=text('div','',target); wrap.className='scroll';
-    const tbl=document.createElement('table'); wrap.append(tbl);
-    const thead=document.createElement('thead'); const htr=text('tr','',thead); tbl.append(thead);
-    ['Workload','Profile','Reps','Δ bgpd CPU','Δ zebra CPU','Δ collector CPU','Δ bgpd RSS','Δ zebra RSS','Δ RT-2 p95','Δ gaps'].forEach(h=>text('th',h,htr));
-    const tbody=document.createElement('tbody'); tbl.append(tbody);
-    const deltas=[['bgpd_cpu','%',1],['zebra_cpu','%',1],['collector_cpu','%',1],['bgpd_rss',' MB',1048576],['zebra_rss',' MB',1048576],['propagation_p95_ms',' ms',1],['gaps','',1]];
-    rows.forEach(row=>{
-        const tr=text('tr','',tbody); const cell=text('td','',tr); text('strong',row.label,cell);
-        text('td',row.profile,tr); text('td',row.repeats,tr);
-        deltas.forEach(([field,unit,scale])=>{
-            const raw=row.delta[field];
-            const v=raw==null?null:raw/scale;
-            const label=v==null?'n/a':`${v>0?'+':''}${fmt(v)}${unit}`;
-            const td=text('td',label,tr);
-            if(v==null)td.className='delta-na';
-            else if(field==='gaps')td.className=v>0?'delta-bad':'delta-good';
-            else if(field==='propagation_p95_ms')td.className=v>0?'delta-warn':v<0?'delta-good':'delta-ok';
-            else td.className=v>0.01?'delta-warn':v<-0.01?'delta-good':'delta-ok';
-        });
-    });
+    const assignments=new Map();for(const leaf of leaves)assignments.set(leaf,states.filter(s=>!s.moving&&s.leaf===leaf).sort((a,b)=>natural(a.host,b.host)));
+    function position(leaf,host){const index=leaves.indexOf(leaf);if(index<0)return [w/2,260];const members=assignments.get(leaf)||[];let rank=members.findIndex(s=>s.host===host);if(rank<0)rank=[...d.hosts].sort((a,b)=>natural(a.host,b.host)).findIndex(h=>h.host===host)%Math.max(1,Math.ceil(d.hosts.length/leaves.length));const count=Math.min(cols,Math.max(1,members.length));const width=w/leaves.length;return [(index+.5)*width+(rank%count-(count-1)/2)*34,134+Math.floor(rank/count)*37];}
+    for(const s of states){const node=state.nodes.get(s.host);let [x,y]=position(s.leaf,s.host);if(s.moving){const a=position(s.oldLeaf,s.host),b=position(s.newLeaf,s.host);x=a[0]+(b[0]-a[0])*s.progress;y=a[1]+(b[1]-a[1])*s.progress-35*Math.sin(Math.PI*s.progress);}
+        node.group.style.transform=`translate(${x}px, ${y}px)`;node.circle.setAttribute('fill',s.moving||s.status==='Move failed'?'#d69a35':s.status==='Routes observed'?'#25a184':'#169bb2');node.title.textContent=`${s.host} · ${s.moving?'between leaves':s.leaf||'initial attachment unavailable'} · ${s.status}`;node.group.setAttribute('aria-label',node.title.textContent);
+    }
+    $('clock').textContent=`${fmt(Math.max(0,t-d.start))} s`;$('scrub').max=Math.max(.01,d.end-d.start);$('scrub').value=Math.max(0,Math.min(d.end-d.start,t-d.start));
+    const completed=d.moves.filter(m=>finite(m.phases.announcement_finished)&&m.phases.announcement_finished<=t).length;$('move-progress').textContent=`${completed} / ${d.moves.length} recorded moves completed`;
+    const latest=d.moves.filter(m=>(m.phases.started??Infinity)<=t).slice(-3);$('movement-feed').replaceChildren();if(!latest.length)el('span',d.moves.length?'Ready to replay. Press play to follow the recorded moves.':'Waiting for movement events.',$('movement-feed'));for(const m of latest)el('span',`${m.host}: ${m.old_leaf} → ${m.new_leaf}`,$('movement-feed'),'feed-item');
 }
-$('metric').addEventListener('change',drawScale);
-$('tracked').addEventListener('change',renderSelected);
-async function refresh() {
-    if(loading)return; loading=true;
-    try {
-        const response=await fetch('/experiments/runs');if(!response.ok)throw new Error('Run list unavailable');
-        const value=await response.json();runs=value.runs;$('start').disabled=value.running;
-        if(value.exit_code && !value.running)$('request-status').textContent='The lab test failed. Inspect /tmp/visualizer_test.log; any saved observations remain available.';
-        const nowEnded=new Set(runs.filter(r=>r.ended).map(r=>r.run_id));
-        const newlyEnded=runs.filter(r=>r.ended&&!lastEnded.has(r.run_id));
-        if(newlyEnded.length&&(!selected||runs.find(r=>r.run_id===selected)?.ended===false)){selected=newlyEnded[0].run_id;snapshot=null;}
-        lastEnded=nowEnded;
-        renderRuns(); renderOverhead(); if(!selected && runs.length)selected=runs[0].run_id;
-        if(!snapshot || !runs.find(r=>r.run_id===selected)?.ended)await loadSnapshot();else renderSelected();
-    } catch(error) {$('request-status').textContent=error.message;} finally {loading=false;}
-}
-refresh();setInterval(refresh,3000);
+function updatePlayLabel(){$('play').textContent=state.playing?'Ⅱ Pause replay':'▶ Play replay';$('topology').classList.toggle('replaying',state.playing);}
+$('play').addEventListener('click',()=>{if(!state.data?.ended)return;if(state.time>=state.data.end-.01)state.time=state.data.start;state.playing=!state.playing;state.lastFrame=0;updatePlayLabel();});
+$('scrub').addEventListener('input',()=>{if(!state.data)return;state.playing=false;state.time=state.data.start+Number($('scrub').value);updatePlayLabel();drawTopology();});
+let lastDraw=0;function frame(now){if(state.playing&&state.data?.ended){if(state.lastFrame)state.time=Math.min(state.data.end,state.time+(now-state.lastFrame)/1000*Number($('speed').value));state.lastFrame=now;if(now-lastDraw>40){drawTopology();lastDraw=now;}if(state.time>=state.data.end){state.playing=false;updatePlayLabel();}}requestAnimationFrame(frame);}requestAnimationFrame(frame);
+refreshRuns();setInterval(refreshRuns,2000);setInterval(()=>{if(state.selected&&(!state.data||!state.data.ended))loadPerformance();},800);
