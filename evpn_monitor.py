@@ -63,13 +63,33 @@ def selected_entry(raw, key):
     return dict(entry, availability="available")
 
 
+def selected_bgp(raw):
+    """Extract the per-VNI overall best path, never an arbitrary candidate."""
+    paths = []
+    def walk(value):
+        if isinstance(value, list):
+            for item in value: walk(item)
+        elif isinstance(value, dict):
+            best = value.get('bestpath')
+            if best is True or isinstance(best, dict) and best.get('overall') is True:
+                paths.append(value)
+            else:
+                for item in value.values(): walk(item)
+    walk(raw.get('paths', []))
+    if len(paths) != 1:
+        return dict(availability='unknown')
+    path = paths[0]
+    return dict(availability='available', local=path.get('sourced') is True,
+                nexthops=[n.get('ip') for n in path.get('nexthops', [])])
+
+
 class EvpnMonitor:
     def __init__(self, tgen, leaves, post, url, experiment=None, spines=None):
         self.tgen, self.post, self.url = tgen, post, url
         self.experiment = experiment
         self.profile = experiment.profile if experiment else 'full'
         self.collect_fdb = self.profile in ('fdb', 'full')
-        self.collect_state = False
+        self.collect_state = self.profile in ('state', 'full')
         self.collect_bmp = self.profile in ('bmp', 'full')
         hosts = {host: dict(host=host, ip=addr[0].split('/')[0], mac=addr[1], vni=spec['l2vni'], home_leaf=leaf)
                  for leaf, spec in leaves.items() for host, addr in spec['hosts'].items()}
@@ -93,7 +113,8 @@ class EvpnMonitor:
         self.meta = dict(run_id=self.run_id, hosts=self.hosts, observers=self.observers,
                          started_monotonic=self.started, started_utc=self.started_utc,
                          schema_version=2, output=str(self.path), interval_seconds=5,
-                         commands_per_second=0, enabled=self.enabled,
+                         commands_per_second=2 if self.collect_state else 0,
+                         log_utc_offset_seconds=datetime.now().astimezone().utcoffset().total_seconds(), enabled=self.enabled,
                          kernel=os.uname().release, experiment=experiment.as_dict() if experiment else {},
                          profile=self.profile, build=build, coverage_build='--enable-gcov' in build,
                          vteps={n: s['lo'] for n, s in leaves.items()}, bmp_observers=self.bmp_observers,
@@ -210,6 +231,7 @@ class EvpnMonitor:
                 event.pop('utc', None)
                 if kind == 'fdb':
                     event['observer'] = observer
+                    event['pipeline_lag_ms'] = max(0, (time.monotonic() - stamp) * 1000)
                     with self.lock:
                         returned = self.history.update(event)
                     self.record('fdb', monotonic=stamp, **event,
@@ -264,6 +286,7 @@ class EvpnMonitor:
                 stamp = event.pop('received_monotonic', event.pop('monotonic', time.monotonic()))
                 event.pop('monotonic', None)
                 event['observer'] = observer
+                event['pipeline_lag_ms'] = max(0, (time.monotonic() - stamp) * 1000)
                 host = self.by_mac.get(event.get('mac')) or self.by_ip.get(event.get('ip'))
                 if host:
                     event['host'] = host['host']
@@ -291,8 +314,7 @@ class EvpnMonitor:
                                 if observer in self.bmp_ready and event.get('source_timestamp') is not None:
                                     event['delivery_lag_ms'] = round(
                                         ((stamp - self.started) - (event['source_timestamp'] - self.started_utc)) * 1000)
-                    if duplicate:
-                        continue
+                    # Preserve received records for auditable RT-2 activity counts.
                 self.record(kind, monotonic=stamp, **event)
             except (ValueError, KeyError) as error:
                 self.record('health', source='bmp', observer=observer, status='gap', detail=str(error))
@@ -313,7 +335,7 @@ class EvpnMonitor:
             return None
         started = time.monotonic()
         process = self.tgen.net[observer].popen(
-            ['vtysh', '-d', 'zebra', '-c', command], stdout=subprocess.PIPE,
+            ['vtysh', '-d', 'bgpd' if command.startswith('show bgp ') else 'zebra', '-c', command], stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True)
         try:
             output, error = process.communicate(timeout=2)
@@ -387,7 +409,7 @@ class EvpnMonitor:
                     for leaf in self.observers:
                         for host in sampled_hosts:
                             jobs += [(leaf, 'mac', host, 'show evpn mac vni {} mac {} json'.format(host['vni'], host['mac'])),
-                                     (leaf, 'ip', host, 'show evpn arp-cache vni {} ip {} json'.format(host['vni'], host['ip']))]
+                                     (leaf, 'bestpath', host, 'show bgp l2vpn evpn route vni {} mac {} ip {} json'.format(host['vni'], host['mac'], host['ip']))]
                 for leaf, source, host, command in jobs:
                     self._control()
                     if self.stop_event.is_set() or not self.enabled:
@@ -400,7 +422,7 @@ class EvpnMonitor:
                         raw = self._query(leaf, command)
                         if raw is None:
                             break
-                        state = selected_entry(raw, host['mac'] if source == 'mac' else host['ip']) if host else raw
+                        state = selected_bgp(raw) if source == 'bestpath' else selected_entry(raw, host['mac']) if host else raw
                         self.record('state', **fields, raw=raw, state=state, sample_started_elapsed=began)
                     except Exception as error:
                         self.record('state', **fields, state={'availability': 'error'}, error=str(error))
@@ -442,6 +464,11 @@ class EvpnMonitor:
     def stop(self):
         self.stop_event.set()
         self.worker.join(timeout=15)
+        import shutil
+        for leaf in self.observers:
+            log = Path(self.tgen.gears[leaf].gearlogdir) / 'bgpd.log'
+            if log.is_file():
+                shutil.copyfile(log, self.path / (leaf + '.bgpd.log'))
         self.record('health', status='ended', detail='Run finished')
         self.writer_stop.set()
         self.writer.join(timeout=15)

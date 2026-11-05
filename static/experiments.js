@@ -10,9 +10,9 @@ const fmt = (x, n=1) => finite(x) ? x.toFixed(n) : '—';
 const natural = (a,b) => a.localeCompare(b, undefined, {numeric:true});
 function el(tag, text, parent, cls) {const n=document.createElement(tag); if(text!==undefined)n.textContent=text; if(cls)n.className=cls; if(parent)parent.append(n); return n;}
 function svg(tag, attrs, parent, label) {const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(label!==undefined)n.textContent=label;parent.append(n);return n;}
-async function api(url, options) {const r=await fetch(url,{cache:'no-store',...options});const body=await r.json();if(!r.ok)throw new Error(body.error||`Request failed (${r.status})`);return body;}
+async function api(url, options) {const r=await fetch(url,{cache:'no-store',...options});const text=await r.text();let body=null;try{body=text?JSON.parse(text):null;}catch(error){throw new Error(`Server returned a non-JSON response (HTTP ${r.status}) for ${url}. The dashboard may be down or the request failed.`);}if(!r.ok)throw new Error((body&&body.error)||`Request failed (${r.status})`);return body;}
 function post(url,body) {return api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
-function settings() {const f=$('settings').elements;const s={profile:'bmp',mobility:'prewired',pattern:f.pattern.value,capture:f.capture.checked};for(const k of ['robots','active','leaves','cycles','interval','deadline','recovery','seed'])s[k]=Number(f[k].value);return s;}
+function settings() {const f=$('settings').elements;const s={profile:f.validate_state.checked?'full':'bmp',mobility:'prewired',pattern:f.pattern.value,capture:f.capture.checked};for(const k of ['robots','active','leaves','cycles','interval','deadline','recovery','seed','route_budget_ms'])s[k]=Number(f[k].value);return s;}
 function workload() {const s=settings();$('settings').elements.active.setCustomValidity(s.active>s.robots?'Moving robots cannot exceed total robots.':'');$('load').textContent=s.pattern==='burst'?`${s.active} robots together, every ${fmt(s.interval)} s`:`${s.active} robots staggered across ${fmt(s.interval)} s`;$('load-detail').textContent=`${s.cycles} moves per robot · ${s.active*s.cycles} total moves · ${fmt(s.active/s.interval)} moves/s requested`;const labels=$('settings').querySelectorAll('label');for(const label of labels)if(label.contains($('settings').elements.interval))label.firstChild.textContent=s.pattern==='burst'?'Seconds between moves':'Seconds between each robot’s moves';}
 $('settings').addEventListener('input',workload);workload();
 $('settings').addEventListener('submit',async e=>{e.preventDefault();$('start').disabled=true;state.followNew=true;state.baseline=new Set(state.runs.map(r=>r.run_id));try{await post('/experiments/run',settings());$('request-status').textContent='Building the fabric. Routers and links usually need 3–4 minutes before movement begins.';await refreshRuns();}catch(error){state.followNew=false;$('request-status').textContent=error.message;$('start').disabled=false;}});
@@ -49,7 +49,7 @@ function stat(id,value){const target=$(id);target.replaceChildren();target.appen
 function renderSummary(){const d=state.data,m=d.metric,s=d.settings,r=d.summary;
     stat('median',m.median_ms);stat('p95',m.p95_ms);$('coverage').textContent=`${m.measured} / ${m.expected}`;$('coverage-note').textContent=m.expected?`${m.unavailable} ${d.ended?'unavailable':'awaiting or unavailable'} timings`:'Awaiting robot moves';
     $('run-description').textContent=`${s.robots??d.hosts.length} robots · ${s.leaves??d.observers.length} leaves · ${s.pattern==='burst'?'simultaneous bursts':'staggered moves'} · ${d.ended?'finished':d.phase}`;
-    $('export').hidden=false;$('export').href=`/experiments/${d.run_id}/download/${d.ended?'results.csv':'observations.jsonl'}`;
+    $('export').hidden=false;$('export').href=`/experiments/${d.run_id}/performance`;
     $('requested-rate').textContent=`${fmt(s.active/s.interval)} moves/s`;$('actual-rate').textContent=r.completed_moves?`${fmt(r.actual_moves_per_second)} moves/s`:'Awaiting moves';$('completed').textContent=`${r.completed_moves??0} / ${(s.active||0)*(s.cycles||0)}`;
     $('delivery-note').textContent='Achieved rate includes move preparation and completion. It is separate from the route-delay chart.';
     const notices=[];if(m.unavailable&&d.ended)notices.push(`${m.unavailable} of ${m.expected} local-to-remote route timings are unavailable; the chart shows measured samples only.`);
@@ -63,9 +63,11 @@ function renderSummary(){const d=state.data,m=d.metric,s=d.settings,r=d.summary;
     $('play').disabled=live||!d.moves.length;$('scrub').disabled=live||!d.moves.length;$('speed').disabled=live;
     $('topology-subtitle').textContent=live?'Live attachment events. Animation follows the received measurements.':'Replay the recorded robot attachments. This does not move robots in the lab.';
     if(!state.running||d.moves.length){$('request-status').textContent=live?d.phase==='recovery'?'Movement finished. Observing final route updates.':d.moves.length?'Robots are moving. The chart updates as remote routes are observed.':'Waiting for the workload to begin.':d.phase==='interrupted'?'Run ended early. Replay shows the recorded portion of the movement.':'Run finished. Change the workload to start another run, or replay the recorded movement.';}
+    renderBreakdown();
+    renderDiagnostics();
     updatePlayLabel();
 }
-function drawChart(){const d=state.data;const key=`${d.run_id}:${d.moves.length}:${d.metric.measured}:${d.ended}`;if(key===state.chartKey)return;state.chartKey=key;const target=$('chart');target.replaceChildren();$('chart-legend').replaceChildren();
+function drawChart(){const d=state.data;const key=`${d.run_id}:${d.elapsed}:${d.metric.measured}:${d.ended}`;if(key===state.chartKey)return;state.chartKey=key;const target=$('chart');target.replaceChildren();$('chart-legend').replaceChildren();
     d.observers.forEach((leaf,i)=>{const item=el('span','',$('chart-legend'));const dot=el('i','',item,'dot');dot.style.background=COLORS[i%COLORS.length];item.append(document.createTextNode(leaf));});
     if(!d.metric.measured){const empty=el('div','',target,'chart-empty');el('strong',d.moves.length?'Waiting for matching route observations':'Route measurements will appear here',empty);el('span',d.moves.length?'Both local and remote BMP receipts are needed.':'Start a run, or select a saved experiment.',empty);$('chart-count').textContent='No measured samples';return;}
     const w=900,h=295,l=61,right=27,top=22,bottom=48,maxId=Math.max(1,...d.moves.map(m=>m.move_id));const maxValue=Math.max(10,d.metric.maximum_ms*1.16);const power=10**Math.floor(Math.log10(maxValue/4));const unit=[1,2,5,10].find(n=>n*power>=maxValue/4)*power;const ymax=unit*4;
@@ -77,7 +79,7 @@ function drawChart(){const d=state.data;const key=`${d.run_id}:${d.moves.length}
     for(let i=0;i<d.observers.length;i++){const leaf=d.observers[i],color=COLORS[i%COLORS.length];let path='',open=false;
         for(const move of d.moves){const r=move.remote.find(r=>r.observer===leaf);if(!finite(r?.delay_ms)){open=false;continue;}path+=`${open?' L':' M'}${x(move.move_id)} ${y(r.delay_ms)}`;open=true;}
         svg('path',{d:path,fill:'none',stroke:color,'stroke-width':1,opacity:.2},root);
-        for(const move of d.moves){const r=move.remote.find(r=>r.observer===leaf);if(!finite(r?.delay_ms))continue;const label=`Move ${move.move_id} · ${move.host} · ${move.new_leaf} → ${leaf}: ${Math.round(r.delay_ms)} ms`;const point=svg('circle',{cx:x(move.move_id),cy:y(r.delay_ms),r:3.8,fill:color,opacity:.85,stroke:'white','stroke-width':1,tabindex:0,class:'point','aria-label':label},root);svg('title',{},point,label);}}
+        for(const move of d.moves){const r=move.remote.find(r=>r.observer===leaf);if(!finite(r?.delay_ms))continue;const label=`Move ${move.move_id} · ${move.host} · moved to ${move.new_leaf}; ${leaf} observed route: ${Math.round(r.delay_ms)} ms`;const point=svg('circle',{cx:x(move.move_id),cy:y(r.delay_ms),r:3.8,fill:color,opacity:.85,stroke:'white','stroke-width':1,tabindex:0,class:'point','aria-label':label},root);svg('title',{},point,label);}}
     $('chart-count').textContent=`${d.metric.measured} measured · ${d.metric.unavailable} ${d.ended?'unavailable':'pending / unavailable'}`;
 }
 function buildTopology(){const d=state.data;const key=d.run_id+':'+d.hosts.length;if(state.topologyKey===key)return;state.topologyKey=key;state.nodes.clear();const target=$('topology');target.replaceChildren();const leaves=d.observers,n=leaves.length,w=Math.max(700,n*190),cols=4,rows=Math.max(2,Math.ceil(d.hosts.length/Math.max(1,n)/cols)),height=Math.max(290,177+rows*39);state.layout={leaves,w,height,cols};
@@ -111,3 +113,30 @@ $('play').addEventListener('click',()=>{if(!state.data?.ended)return;if(state.ti
 $('scrub').addEventListener('input',()=>{if(!state.data)return;state.playing=false;state.time=state.data.start+Number($('scrub').value);updatePlayLabel();drawTopology();});
 let lastDraw=0;function frame(now){if(state.playing&&state.data?.ended){if(state.lastFrame)state.time=Math.min(state.data.end,state.time+(now-state.lastFrame)/1000*Number($('speed').value));state.lastFrame=now;if(now-lastDraw>40){drawTopology();lastDraw=now;}if(state.time>=state.data.end){state.playing=false;updatePlayLabel();}}requestAnimationFrame(frame);}requestAnimationFrame(frame);
 refreshRuns();setInterval(refreshRuns,2000);setInterval(()=>{if(state.selected&&(!state.data||!state.data.ended))loadPerformance();},800);
+
+function renderBreakdown(){
+ const d=state.data;if(!d.overhead||!d.control_plane)return;
+ const g=d.overhead.generator||{},o=d.overhead.observer||{},c=d.control_plane||{};
+ stat('ov-sched',g.scheduling_p95_ms);
+ const achieved=finite(g.achieved_moves_per_second), requested=finite(g.requested_moves_per_second);
+ $('ov-rate').textContent=achieved||requested?`${fmt(g.achieved_moves_per_second,2)} / ${fmt(g.requested_moves_per_second,2)} moves/s`:'—';
+ stat('ov-pipeline',o.pipeline_p95_ms);
+ stat('ov-delivery',o.bmp_delivery_lag_p95_ms);
+ stat('cp-propagate',c.propagation_p95_ms);
+ stat('cp-install',c.install_p95_ms);
+ stat('cp-converge',c.convergence_p95_ms);
+ const notes=[];
+ if(finite(g.scheduling_p95_ms)&&g.scheduling_p95_ms>100)notes.push(`generator scheduling P95 ${fmt(g.scheduling_p95_ms)} ms`);
+ if(finite(o.pipeline_p95_ms)&&o.pipeline_p95_ms>20)notes.push(`collector pipeline P95 ${fmt(o.pipeline_p95_ms)} ms`);
+ $('breakdown-note').textContent=notes.length?'Overhead flags: '+notes.join('; ')+'. Compare control-plane numbers only under equal workload and profile.':'Separating harness and observer overhead from the control-plane signal. Compare runs under equal workload and profile.';
+}
+function renderDiagnostics(){
+ const d=state.data,q=d.diagnostics;if(!q)return;
+ const c=q.convergence,f=q.full_convergence;
+ $('route-verdict').textContent=q.target.exceeded?`Observed route delay exceeded ${q.target.ms} ms on ${q.target.exceeded}/${q.target.measured} measured leaf/move pairs.`:`No measured route delay exceeded ${q.target.ms} ms. ${q.target.unknown} timings remain unknown.`;
+ $('convergence-summary').textContent=`All-leaf RIB evidence: ${c.measured}/${c.expected} moves · P95 ${fmt(c.p95_ms)} ms. Full state checked: ${f.measured}/${f.expected} · P95 upper bound ${fmt(f.p95_ms)} ms.`;
+ $('threshold-summary').textContent='Remote observations within: '+q.thresholds.map(t=>`${t.ms} ms: ${t.count}/${t.expected}`).join(' · ')+'. Missing timings remain in the denominator.';
+ $('measurement-quality').textContent=`Collector pipeline P95: ${fmt(q.pipeline_p95_ms)} ms (excludes bgpd export delay). ${q.log_check.reason} Comparisons require the same collection profile and achieved workload. All-leaf RIB timing includes attachment and learning; full state checks also include polling delay.`;
+ const body=$('route-details').querySelector('tbody');body.replaceChildren();
+ for(const m of q.moves){const tr=el('tr',undefined,body);for(const value of [`${m.move_id} / ${m.host}`,`${m.advertisements} / ${m.withdrawals}`,m.sequences.join(', ')||'—',`${m.sequence_regressions} / ${m.path_reversals}`,fmt(m.scheduling_delay_ms),fmt(m.attachment_ms),fmt(m.propagation_p95_ms),fmt(m.install_p95_ms),fmt(m.convergence_ms),fmt(m.full_convergence_upper_ms)])el('td',value,tr);}
+}

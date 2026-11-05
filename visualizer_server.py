@@ -108,6 +108,12 @@ def experiment_run():
         env = dict(os.environ, CAPSTONE_EXPERIMENT=json.dumps(settings.as_dict()),
                    MOBILITY_HOLD_SECONDS='0', ENABLE_LIVE_ROUTE_GRAPH='false')
         # The topology is intentionally created afresh for every scale point.
+        # Recreate the log so the current user owns it; fs.protected_regular
+        # denies O_CREAT truncation of another user's file in sticky /tmp.
+        try:
+            os.remove(TEST_LOG)
+        except FileNotFoundError:
+            pass
         with open(TEST_LOG, 'w') as stream:
             experiment_process = subprocess.Popen(['sudo', '-n', '-E', 'pytest', '-s', TEST_FILE],
                 cwd=os.path.dirname(TEST_DIR), env=env, stdin=subprocess.DEVNULL,
@@ -213,7 +219,7 @@ def experiment_snapshot(run_id):
 
 @app.route('/experiments/<run_id>/download/<filename>')
 def experiment_download(run_id, filename):
-    allowed = {'run.json', 'results.json', 'observations.jsonl', 'moves.csv', 'rt2.csv',
+    allowed = {'control_plane.json', 'run.json', 'results.json', 'observations.jsonl', 'moves.csv', 'rt2.csv',
                'mac_dad.csv', 'fdb.csv', 'resources.csv', 'health.csv', 'results.csv',
                'packet_rt2.csv', 'propagation.csv', 'capture_points.json'}
     directory = run_directory(run_id)
@@ -492,6 +498,10 @@ def start_test(move):
     )
     env = dict(os.environ, MOBILITY_RUN_ONCE="true", MOBILITY_HOLD_SECONDS=str(hold))
 
+    try:
+        os.remove(TEST_LOG)
+    except FileNotFoundError:
+        pass
     with open(TEST_LOG, "w") as log:
         process = subprocess.Popen(
             ["sudo", "-E", "pytest", "-s", TEST_FILE],

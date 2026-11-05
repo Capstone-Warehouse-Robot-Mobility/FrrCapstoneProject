@@ -24,6 +24,7 @@ class Experiment:
     pattern: str = "burst"
     deadline: float = 2.0
     recovery: float = 15.0
+    route_budget_ms: float = 250.0
     seed: int = 1
     profile: str = "full"
     capture: bool = True
@@ -43,7 +44,7 @@ class Experiment:
             if type(v) is not int or not low <= v <= high:
                 raise ValueError(f"{name} must be an integer between {low} and {high}")
         for name, low, high in (("interval", .1, 3600), ("deadline", .01, 3600),
-                                ("recovery", 1, 3600)):
+                                ("recovery", 1, 3600), ("route_budget_ms", .1, 3600000)):
             v = getattr(result, name)
             if type(v) not in (float, int) or not math.isfinite(v) or not low <= v <= high:
                 raise ValueError(f"{name} must be between {low} and {high} seconds")
@@ -106,23 +107,36 @@ def run_schedule(settings, hosts, move, record, clock=time.monotonic, sleep=time
         if errors:
             raise errors[0]
         return start
-    busy = {}
-    futures = []
+    # Keep one ready event per host; busy hosts cannot block ready hosts.
+    from collections import deque
+    import heapq
+    per_host = {}
+    for move_id, (offset, host) in enumerate(settings.schedule(hosts), 1):
+        per_host.setdefault(host, deque()).append((start + offset, move_id, host))
+    ready = [events.popleft() for events in per_host.values()]
+    heapq.heapify(ready)
+    busy, errors = {}, []
     workers = min(settings.active, 64)
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for move_id, (offset, host) in enumerate(settings.schedule(hosts), 1):
-            scheduled = start + offset
-            sleep(max(0, scheduled - clock()))
-            busy = {h: f for h, f in busy.items() if not f.done()}
-            while host in busy or len(busy) >= workers:
-                pending = [busy[host]] if host in busy else list(busy.values())
-                wait(pending, return_when=FIRST_COMPLETED)
-                busy = {h: f for h, f in busy.items() if not f.done()}
-            future = pool.submit(move, host, move_id, scheduled)
-            busy[host] = future
-            futures.append(future)
-        wait(futures)
-        # Surface infrastructure errors after allowing in-flight operations to finish.
-        for future in futures:
-            future.result()
+        while ready or busy:
+            for future in list(busy):
+                if future.done():
+                    host = busy.pop(future)
+                    try:
+                        future.result()
+                    except Exception as error:
+                        errors.append(error)
+                    if per_host[host]: heapq.heappush(ready, per_host[host].popleft())
+            if ready and len(busy) < workers:
+                due, move_id, host = ready[0]
+                delay = max(0, due-clock())
+                if delay:
+                    if busy: wait(busy, timeout=delay, return_when=FIRST_COMPLETED)
+                    else: sleep(delay)
+                    continue
+                heapq.heappop(ready)
+                busy[pool.submit(move, host, move_id, due)] = host
+            elif busy:
+                wait(busy, return_when=FIRST_COMPLETED)
+        if errors: raise errors[0]
     return start

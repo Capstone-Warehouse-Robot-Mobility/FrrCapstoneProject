@@ -195,7 +195,7 @@ class Assessment:
 COMMON = ['run_id', 'sequence', 'elapsed', 'utc', 'observer', 'source', 'host', 'mac', 'ip', 'vni']
 FIELDS = {
     'moves': COMMON + ['move_id', 'phase', 'old_leaf', 'new_leaf', 'scheduled_monotonic', 'monotonic', 'error', 'reason'],
-    'rt2': COMMON + ['operation', 'view', 'rd', 'esi', 'ethernet_tag', 'next_hop', 'mobility_sequence', 'source_timestamp', 'delivery_lag_ms', 'timestamp_precision_seconds', 'epoch', 'interface', 'direction'],
+    'rt2': COMMON + ['operation', 'view', 'rd', 'esi', 'ethernet_tag', 'next_hop', 'mobility_sequence', 'source_timestamp', 'delivery_lag_ms', 'timestamp_precision_seconds', 'pipeline_lag_ms', 'epoch', 'interface', 'direction'],
     'mac_dad': COMMON + ['sample_started_elapsed', 'availability', 'type', 'remoteVtep', 'intf', 'localSequence', 'remoteSequence', 'detectionCount', 'isDuplicate', 'isDuplicateAddrDetection', 'maxMoves', 'detectionTime', 'isDetectionFreeze', 'detectionFreezeTime', 'message'],
     'fdb': COMMON + ['operation', 'baseline', 'interface', 'ifindex', 'master', 'vlan', 'remote_vtep', 'flags', 'state', 'returned'],
     'resources': COMMON + ['process', 'pid', 'cpu_percent', 'rss_bytes', 'query_ms', 'queue_depth', 'host_cpu_percent', 'host_steal_percent'],
@@ -240,6 +240,14 @@ def save_results(directory, assessment, final=False):
     temporary.write_text(json.dumps(assessment.summary(), indent=2))
     temporary.replace(directory / 'results.json')
     if final:
+        from control_plane import analyze
+        journal = directory / 'observations.jsonl'
+        if journal.exists():
+            records = [json.loads(line) for line in journal.read_text().splitlines() if line.strip()]
+            from log_crosscheck import crosscheck
+            diagnostics = analyze(assessment.meta, records)
+            diagnostics['log_check'] = crosscheck(directory, assessment.meta, diagnostics['moves'])
+            (directory / 'control_plane.json').write_text(json.dumps(diagnostics, indent=2))
         fields = ['run_id', 'move_id', 'host', 'observer', 'old_leaf', 'new_leaf',
                   'stimulus_elapsed', 'bmp_ms', 'outcome', 'scheduling_delay_ms',
                   'stimulus_sent_elapsed', 'attach_to_stimulus_ms',

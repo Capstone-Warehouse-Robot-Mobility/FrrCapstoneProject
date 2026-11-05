@@ -8,6 +8,8 @@ import threading
 from collections import OrderedDict
 
 from experiment_results import Assessment, percentile
+from control_plane import analyze
+from log_crosscheck import crosscheck
 
 
 class PerformanceStore:
@@ -26,7 +28,7 @@ class PerformanceStore:
             entry = self.runs.get(key)
             if entry is None or entry['identity'] != identity or stat.st_size < entry['offset']:
                 entry = dict(identity=identity, offset=0, assessment=Assessment(meta),
-                             phases={}, phase='building', invalid=0, closed=False)
+                             records=[], phases={}, phase='building', invalid=0, closed=False)
                 self.runs[key] = entry
             self.runs.move_to_end(key)
             while len(self.runs) > 4:
@@ -49,9 +51,32 @@ class PerformanceStore:
                         if record.get('kind') == 'experiment':
                             entry['phase'] = record.get('phase', entry['phase'])
                         entry['assessment'].ingest(record)
+                        entry['records'].append(record)
                     except (ValueError, KeyError, TypeError):
                         entry['invalid'] += 1
-            return build_view(meta, entry)
+            view = build_view(meta, entry)
+            if entry.get('diagnostic_offset') != entry['offset']:
+                entry['diagnostics'] = analyze(meta, entry['records'])
+                entry['diagnostic_offset'] = entry['offset']
+            diagnostics = entry['diagnostics']
+            diagnostics['log_check'] = crosscheck(directory, meta, diagnostics['moves'])
+            view['diagnostics'] = diagnostics
+            view['stages'] = diagnostics.get('stages', {})
+            view['overhead'] = diagnostics.get('overhead', {})
+            view['control_plane'] = diagnostics.get('control_plane', {})
+            indexed = {(m['move_id'], m['host']): m for m in diagnostics['moves']}
+            for move in view['moves']:
+                match = indexed.get((move['move_id'], move['host']))
+                if not match:
+                    continue
+                move['remote'] = match.get('remote', move.get('remote', []))
+                for field in ('scheduling_delay_ms', 'attachment_ms', 'announcement_ms',
+                              'local_export_ms', 'propagation_p95_ms', 'install_p95_ms',
+                              'convergence_ms'):
+                    move[field] = match.get(field)
+            if all(h.get('mac') and h.get('ip') for h in meta['hosts']):
+                view['metric'] = diagnostics['metric']
+            return view
 
 
 def build_view(meta, entry):
