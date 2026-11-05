@@ -47,3 +47,9 @@ def router_config(name, leaves, spines, bmp=False):
                   ' address-family l2vpn evpn', f'  rd {lo}:500', '  route-target import 500:500',
                   '  route-target export 500:500', '  advertise ipv4 unicast', ' exit-address-family', '!']
     return '\n'.join(lines) + '\n'
+
+
+def mobile_homes(leaves):
+    """Original attachment for each robot sharing the mobile L2VNI."""
+    return {host: leaf for leaf, spec in leaves.items() if spec['l2vni'] == 1000
+            for host in spec['hosts']}

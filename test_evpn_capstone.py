@@ -62,11 +62,12 @@ sys.path.append(CWD)
 from lib import topotest
 from lib.topogen import Topogen, get_topogen
 from lib.topolog import logger
-from move_hosts import in_parallel, move_hosts_to_next_leaf, _move_port
+from move_hosts import in_parallel, move_hosts_to_next_leaf
 from evpn_monitor import EvpnMonitor
 from experiment import Experiment, run_schedule
-from move_readiness import wait_for_access_port
-from benchmark_topology import leaves_for, router_config
+from mobility_io import MobilityIO
+from announce import announce
+from benchmark_topology import leaves_for, router_config, mobile_homes
 from bgp_capture import Capture, analyze_captures
 
 EXPERIMENT = Experiment.parse(json.loads(os.environ['CAPSTONE_EXPERIMENT'])) if os.environ.get('CAPSTONE_EXPERIMENT') else None
@@ -316,12 +317,17 @@ def build_topo(tgen):
         for host in spec["hosts"]:
             ip = spec["hosts"][host][0]
             tgen.add_host(host, ip, "via {}".format(spec["gw"]))
-            tgen.add_link(
-                tgen.gears[host],
-                tgen.gears[leaf],
-                "eth0",
-                "eth-{}".format(host),
-            )
+            if EXPERIMENT and EXPERIMENT.mobility == 'prewired' and spec['l2vni'] == 1000:
+                # One isolated access bridge per robot; eth0 never changes.
+                access = 'acc' + host.removeprefix('robot')
+                switch = tgen.add_switch(access)
+                tgen.add_link(tgen.gears[host], switch, 'eth0', access + '-h')
+                for target, target_spec in LEAVES.items():
+                    if target_spec['l2vni'] == 1000:
+                        tgen.add_link(switch, tgen.gears[target],
+                                      access + '-l' + target.removeprefix('leaf'), 'eth-' + host)
+            else:
+                tgen.add_link(tgen.gears[host], tgen.gears[leaf], 'eth0', 'eth-' + host)
 
 
 def _setup_leaf_dataplane(tgen, leaf, spec):
@@ -363,11 +369,16 @@ ip link set vni{l2vni} up
         )
     )
 
-    for host in spec["hosts"]:
-        node.cmd_raises(
-            "ip link set eth-{host} master {l2br}; "
-            "ip link set eth-{host} up".format(host=host, l2br=l2br)
-        )
+    homes = mobile_homes(LEAVES)
+    prewired = EXPERIMENT and EXPERIMENT.mobility == 'prewired' and spec['l2vni'] == 1000
+    access_hosts = homes if prewired else spec['hosts']
+    commands = []
+    for host in access_hosts:
+        commands.append(f'ip link set dev eth-{host} master {l2br}')
+        state = 'up' if not prewired or homes[host] == leaf else 'down'
+        commands.append(f'ip link set dev eth-{host} {state}')
+    if commands:
+        node.cmd_raises('\n'.join(commands))
 
 
 def setup_module(mod):
@@ -375,6 +386,13 @@ def setup_module(mod):
     global _monitor
     tgen = Topogen(build_topo, mod.__name__)
     tgen.start_topology()
+
+    if EXPERIMENT and EXPERIMENT.mobility == 'prewired':
+        # Disable every path before joining any leaf bridge, preventing overlap
+        # even during setup. Only original attachments are enabled below.
+        for leaf in _mobile_leaves():
+            commands = [f'ip link set dev eth-{host} down' for host in mobile_homes(LEAVES)]
+            tgen.net[leaf].cmd_raises('\n'.join(commands))
 
     # Program the VXLAN/bridge/SVI dataplane on every leaf before FRR starts.
     for leaf, spec in LEAVES.items():
@@ -900,38 +918,48 @@ def _run_experiment(tgen, placement):
             time.sleep(.2)
         if not required <= _monitor.bmp_ready:
             _monitor.record('health', source='bmp', status='gap', detail='BMP baseline not ready before workload')
-    _monitor.record('experiment', phase='started', settings=EXPERIMENT.as_dict())
+    # Open sockets outside the timed workload; only active robots need ARP sockets.
+    active = {host for _, host in EXPERIMENT.schedule(placement)}
+    io = MobilityIO(tgen, {h: hosts[h] for h in active}, ring, MOBILE_L2BR,
+                    mode=EXPERIMENT.mobility, placement=placement)
+    failures = []
 
     def move(host, move_id, scheduled):
         old = placement[host]
         new = ring[(ring.index(old) + 1) % len(ring)]
-        observe = _monitor.move_callback({host: (old, new)}, move_id, scheduled)
+        record_move = _monitor.move_callback({host: (old, new)}, move_id, scheduled)
+        def observe(host, phase, error=None, monotonic=None):
+            if ((EXPERIMENT.mobility == 'namespace' and phase == 'detached')
+                    or phase == 'attached'):
+                # Track the endpoint after a successful transfer/activation.
+                placement[host] = new
+            record_move(host, phase, error, monotonic)
         observe(host, 'started')
         try:
-            _move_port(tgen, host, old, new, MOBILE_L2BR)
+            io.move(host, old, new, observe)
             placement[host] = new
-            observe(host, 'attached')
-            wait_for_access_port(tgen.net[new], host, MOBILE_L2BR)
             observe(host, 'announcement_started')
-            proc = tgen.net[host].popen([sys.executable, str(Path(CWD) / 'announce.py'), hosts[host]['mac'], hosts[host]['ip'], MOBILE_GW])
-            try:
-                code = proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-                raise RuntimeError('Learning stimulus timed out')
-            if code:
-                raise RuntimeError('Learning stimulus unconfirmed: gateway did not acknowledge ARP')
+            announce(hosts[host]['mac'], hosts[host]['ip'], MOBILE_GW,
+                     sock=io.arp[host],
+                     on_send=lambda stamp: observe(host, 'stimulus_sent', monotonic=stamp))
             observe(host, 'announcement_finished')
         except Exception as error:
             observe(host, 'failed', str(error))
+            failures.append((move_id, host, str(error)))
             # Preserve the run and remaining evidence instead of stopping at the
             # first generator failure. These are not control-plane failures.
 
-    run_schedule(EXPERIMENT, placement, move, _monitor.record)
+    try:
+        _monitor.record('experiment', phase='started', settings=EXPERIMENT.as_dict(),
+                        generator=io.generator)
+        run_schedule(EXPERIMENT, placement, move, _monitor.record)
+    finally:
+        io.close()
     _monitor.record('experiment', phase='recovery', seconds=EXPERIMENT.recovery)
     time.sleep(EXPERIMENT.recovery)
     _monitor.record('experiment', phase='ended')
+    if failures:
+        raise RuntimeError(f'{len(failures)} generator moves failed; first failures: {failures[:3]}')
 
 
 if __name__ == "__main__":

@@ -152,11 +152,12 @@ class EvpnMonitor:
             move_id = self.move_number
         tracked = {h['host']: h for h in self.hosts}
 
-        def callback(host, phase, error=None):
+        def callback(host, phase, error=None, monotonic=None):
             if host in tracked:
                 old, new = moves[host]
                 self.record('move', **tracked[host], move_id=move_id, phase=phase,
-                            old_leaf=old, new_leaf=new, error=error, scheduled_monotonic=scheduled)
+                            old_leaf=old, new_leaf=new, error=error, scheduled_monotonic=scheduled,
+                            **({"monotonic": monotonic} if monotonic is not None else {}))
         return callback
 
     def route_sample(self, event):

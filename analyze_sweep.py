@@ -84,6 +84,7 @@ def load_run(directory):
             robots=settings.get('robots'), active=settings.get('active'),
             leaves=settings.get('leaves'), cycles=settings.get('cycles'),
             interval=settings.get('interval'), pattern=settings.get('pattern'),
+            mobility=settings.get('mobility', 'legacy'),
         ),
         seed=settings.get('seed'),
         response_p95_upper_ms=summary.get('sampled_response_p95_upper_ms'),
@@ -120,7 +121,7 @@ def load_runs(root):
 
 def _key(stats):
     workload = stats['workload']
-    return tuple(workload[k] for k in ('robots', 'active', 'leaves', 'cycles', 'interval', 'pattern'))
+    return tuple(workload[k] for k in ('robots', 'active', 'leaves', 'cycles', 'interval', 'pattern', 'mobility'))
 
 
 def aggregate(runs):
@@ -157,8 +158,10 @@ def compare(groups):
             gaps=_mean_field(reference, 'collection_gaps'),
             repeats=len(reference),
         )
-        workload = dict(zip(('robots', 'active', 'leaves', 'cycles', 'interval', 'pattern'), key))
+        workload = dict(zip(('robots', 'active', 'leaves', 'cycles', 'interval', 'pattern', 'mobility'), key))
         label = 'r{robots}_a{active}_l{leaves}_c{cycles}_i{interval}_{pattern}'.format(**workload)
+        if workload['mobility'] != 'legacy':
+            label += '_' + workload['mobility']
         rows = []
         for profile, runs in sorted(profiles.items()):
             base = dict(
@@ -206,7 +209,7 @@ def write_summary(root, comparison):
             for field, value in profile['delta'].items():
                 row['d_' + field] = value
             rows.append(row)
-    fields = ['robots', 'active', 'leaves', 'cycles', 'interval', 'pattern', 'profile',
+    fields = ['robots', 'active', 'leaves', 'cycles', 'interval', 'pattern', 'mobility', 'profile',
               'repeats', 'response_p95_upper_ms', 'd_response_p95_upper_ms', 'late_fraction',
               'actual_moves_per_second', 'propagation_p95_ms', 'bgpd_cpu', 'd_bgpd_cpu',
               'zebra_cpu', 'd_zebra_cpu', 'collector_cpu', 'd_collector_cpu', 'bgpd_rss',

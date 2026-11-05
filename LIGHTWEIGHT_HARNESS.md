@@ -1,0 +1,124 @@
+# Lightweight mobility harness
+
+The timed experiment now uses pre-opened Linux sockets instead of per-move
+`ip`, `nsenter`, and Python processes. A short-lived helper opens each socket
+inside its namespace before the workload; descriptor transfer keeps its namespace
+association in the parent. No helper remains running per robot and no worker
+thread changes network namespaces. No new Python dependencies are needed.
+
+Experiments default to `mobility: "prewired"`. Each robot has one isolated
+Linux access bridge connected to its stable eth0 and a pre-created veth path to
+each mobile leaf. All leaf endpoints are disabled before bridge setup; only the
+original attachment is enabled. Controller connectivity is unchanged.
+
+During a move, the old leaf endpoint is disabled through acknowledged Netlink,
+then read back to confirm IFF_UP is clear. Only then is the new endpoint enabled.
+This keeps break-before-make and leaves the robot disconnected if activation
+fails. Readiness and matching gateway ARP confirmation remain required. There
+are no per-move subprocesses, namespace migrations, or FRR configuration changes.
+Interface indexes are cached outside the measured workload.
+
+`mobility: "namespace"` retains the migration implementation for comparisons.
+The sweep CLI accepts `--mobility prewired|namespace`; sweep aggregation keeps
+these methods separate. Both methods use actual learning traffic and ordinary
+FRR EVPN processing. Attachment timing is recorded after new-link activation;
+`stimulus_sent` records the first successful ARP send syscall completion.
+
+Each leaf's request socket is locked only for one kernel request/reply exchange.
+The scheduler permits only one outstanding operation per robot and waits for
+worker completion instead of repeatedly polling every millisecond.
+
+New journal phases: detached, access_ready, stimulus_sent. stimulus_sent is the
+monotonic time immediately after the first successful socket.send; it is a
+userspace send timestamp, not a hardware packet-transmission timestamp. Retries
+remain part of that same stimulus. Old pending ARP replies are drained first.
+
+Results retain bmp_ms measured from attachment and add:
+- attach_to_stimulus_ms: preparation after attaching.
+- stimulus_to_bmp_ms: learning plus control-plane and collection delay. Empty
+  if the first matching route was observed before the explicit stimulus.
+- local_to_remote_bmp_ms: difference between local and remote BMP receipt,
+  not a pure internal BGP timer. Can be negative if collection order differs.
+
+The achieved-rate duration now includes the final announcement completion.
+A warning marks runs below 95% of requested rate. Do not infer control-plane
+capacity from an undelivered workload, or pure collection latency from BMP's
+one-second-resolution source timestamps.
+
+## Follow-up investigation (2026-11-05)
+
+Run 2b221ca6728e completed 32/32 moves at 5.06/s against a requested 8/s.
+The analyzer formerly chose the newest move before checking its destination;
+updates received after the next move started were discarded. Destination-aware
+association restores 15 observations from the unchanged journal. Reanalysis:
+93 within deadline, 3 not observed, no late observations, attachment-to-BMP
+p95 741 ms. All three unknowns belong to move 18 (robot5). Their absence in the
+journal does not prove a BGP failure: transient state, BMP compression, and
+collection/matching limitations still need to be separated. Repeated visits to
+the same VTEP cannot be perfectly disambiguated without route-generation data.
+The original derived results are backed up beside the corrected lab results.
+
+An isolated two-namespace probe, without FRR or BMP, measured roughly 16–22
+namespace migrations/s with one worker and 16–17/s with eight workers. Increasing
+concurrency did not improve aggregate capacity. An isolated port down/up probe
+measured about 310 pairs/s (median 2.13 ms); this was not an end-to-end robot or
+EVPN benchmark. Probe source is /tmp/probe-mobility-cost.py in the workspace and
+lab container. Temporary namespaces and sockets were removed after each probe.
+
+Recommended next prototype: pre-create access links to leaves and switch the
+active connection by disabling the old link, confirming completion, and enabling
+the new one. Preserve one active connection, a stable robot MAC/IP, gateway ARP
+confirmation, and break-before-make. This changes the access topology and must be
+validated against the existing migration path for equivalent EVPN learning,
+withdrawals and mobility sequences before using it for capacity claims. Port
+switching microbenchmarks alone do not demonstrate sustained 128 moves/s.
+
+## Prewired validation (2026-11-05)
+
+The proposed access-link prototype is implemented and is now the default.
+Both validation runs used eight robots, four mobile leaves, staggered moves,
+one-second intervals, BMP-only monitoring, capture off and a two-second deadline.
+
+| Run | Cycles | Completed | Completed/s | On time | Late | Unknown | BMP p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| a3dd79ef5e35 | 4 | 32/32 | 6.70 | 96 | 0 | 0 | 857 |
+| 250330ceab38 | 16 | 128/128 | 6.96 | 381 | 0 | 3 | 1013 |
+
+Both live suites passed all nine tests, with zero generator failures or recorded
+collection gaps. Short-run move phases preserve old-down before new-up on every
+move; source and remote BMP observations include real mobility sequence changes.
+The sustained run had scheduling p95 2037 ms, so the requested 8/s was not fully
+sustained. The three unobserved outcomes remain unknown, not successful or late.
+These runs validate the implementation but do not demonstrate 128 moves/s or
+complete behavioral equivalence in every transient case. Raw runs are stored in
+the lab under /tmp/capstone-prewired/<run_id>.
+
+## Default movement pattern
+
+The default is now `pattern: "burst"` in the backend, sweep CLI and experiments
+page. All active robots receive the same scheduled time in each cycle (for
+eight active robots at a one-second interval: eight at t=0, eight at t=1, etc.).
+Different robots execute on separate workers, with one in-flight move per robot.
+These are simultaneous requests, not a real-time guarantee that every Linux
+interface changes at precisely the same instant. Actual start-time spread must
+be checked in the journal. `pattern: "staggered"` remains available explicitly.
+The earlier prewired validation runs above used staggered requests.
+
+Burst launch now uses a worker barrier: every active robot's worker must be ready
+before the group is released. A burst uses one worker per active robot. The next
+burst waits for the previous group's movement/ARP work to complete, while still
+using absolute requested cycle times to report scheduling delay. It does not
+wait for BGP convergence. Staggered mode retains its bounded worker dispatcher.
+The first burst run f8d9a9bd5e5a predated this coordinated launch: despite shared
+scheduled times, its actual start spreads were 23, 237, 339 and 986 ms. Its 96/96
+on-time BMP observations do not establish precisely coordinated burst behavior.
+
+Coordinated burst validation fcae048a17fa: 32/32 moves completed, 96/96 remote
+observations within the attachment deadline, no generator failures or collection
+gaps. BMP attachment-to-receipt p95 was 1235 ms. Measured per-group worker start
+spreads were 39.7, 9.2, 191.9 and 70.2 ms despite the common release barrier;
+the barrier synchronizes release, not real-time CPU execution. Completed rate
+was 4.98/s against 8/s requested, with scheduling p95 1523 ms. This validates
+coordinated requests and ordinary EVPN observations at the delivered load, not
+sustained one-second burst delivery or 128 moves/s. Live pytest: 9 passed.
+Unit suite after burst changes: 42 passed, 3 skipped.

@@ -64,6 +64,18 @@ class AnalyzeSweepTests(unittest.TestCase):
         self.assertAlmostEqual(full['delta']['bgpd_cpu'], 0.9 - 0.5)
         self.assertAlmostEqual(full['delta']['response_p95_upper_ms'], 105.0 - 105.0)
 
+    def test_access_methods_are_never_averaged_together(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rid, method in [('aaaaaaaaaaaa', 'prewired'), ('bbbbbbbbbbbb', 'namespace')]:
+                write_run(root, rid, 'bmp', 100, .5, 0)
+                path = root / rid / 'run.json'
+                meta = json.loads(path.read_text())
+                meta['experiment']['mobility'] = method
+                path.write_text(json.dumps(meta))
+            comparison = analyzer.compare(analyzer.aggregate(analyzer.load_runs(root)))
+            self.assertEqual(len(comparison), 2)
+
     def test_write_summary_creates_json_and_csv(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

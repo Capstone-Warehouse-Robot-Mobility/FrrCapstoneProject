@@ -10,9 +10,6 @@ import math
 from pathlib import Path
 
 
-BMP_LOOKBACK_SECONDS = 0.25
-
-
 def percentile(values, fraction=.95):
     values = sorted(v for v in values if v is not None and math.isfinite(v))
     return values[max(0, math.ceil(len(values)*fraction)-1)] if values else None
@@ -28,6 +25,7 @@ class Assessment:
         self.gaps = 0
         self.dad = set()
         self.ended = False
+        self.generator = None
         self.last_time = 0
         self.delivery_lags = []
 
@@ -41,6 +39,8 @@ class Assessment:
             for move in self.current.values():
                 move['gap'] = True
             self.alerts['coverage'] = dict(level='unknown', message='Collection interrupted; affected timings are unknown.')
+        if kind == 'experiment' and r.get('phase') == 'started':
+            self.generator = r.get('generator')
         if kind == 'experiment' and r.get('phase') == 'ended':
             self.ended = True
         if kind == 'move':
@@ -72,6 +72,7 @@ class Assessment:
             scheduled = r.get('scheduled_monotonic')
             move = dict(move_id=r.get('move_id'), host=r['host'], old_leaf=r.get('old_leaf'),
                         new_leaf=r.get('new_leaf'), started=r['elapsed'], stimulus=None, attached=None,
+                        stimulus_sent=None, finished=None, local_bmp=None,
                         scheduling_delay_ms=max(0, (r['monotonic']-scheduled)*1000) if scheduled else None,
                         skipped=phase == 'skipped', failed=False, gap=False, superseded=False, bmp={})
             self.moves[key] = move
@@ -85,6 +86,10 @@ class Assessment:
             return
         if phase == 'announcement_started':
             move['stimulus'] = r['elapsed']
+        if phase == 'stimulus_sent':
+            move['stimulus_sent'] = r['elapsed']
+        if phase == 'announcement_finished':
+            move['finished'] = r['elapsed']
         if phase == 'attached':
             move['attached'] = r['elapsed']
         if phase == 'failed':
@@ -94,8 +99,13 @@ class Assessment:
         if r.get('operation') != 'advertise':
             return
         elapsed = r['elapsed']
+        # Collector receipt may follow the next move's start. Match destination
+        # before choosing the latest move, so that update still belongs to the
+        # previous move. A future start cannot own an earlier received event.
         candidates = [move for move in self.by_host.get(r.get('host'), [])
-                      if move['started'] - BMP_LOOKBACK_SECONDS <= elapsed]
+                      if move['started'] <= elapsed
+                      and self.meta.get('vteps', {}).get(move['new_leaf']) == r.get('next_hop')]
+
         if not candidates:
             return
         move = max(candidates, key=lambda candidate: candidate['started'])
@@ -103,6 +113,8 @@ class Assessment:
         if not expected or r.get('next_hop') != expected:
             return
         if r['observer'] == move['new_leaf']:
+            if move['local_bmp'] is None:
+                move['local_bmp'] = elapsed
             return
         if move['bmp'].get(r['observer']) is None:
             move['bmp'][r['observer']] = elapsed
@@ -129,6 +141,14 @@ class Assessment:
                 yield dict(run_id=self.meta['run_id'], move_id=move['move_id'], host=move['host'],
                            observer=observer, old_leaf=move['old_leaf'], new_leaf=move['new_leaf'],
                            stimulus_elapsed=move['stimulus'], bmp_ms=bmp_ms,
+                           stimulus_sent_elapsed=move['stimulus_sent'],
+                           attach_to_stimulus_ms=((move['stimulus_sent']-move['attached'])*1000
+                               if move['stimulus_sent'] is not None and move['attached'] is not None else None),
+                           stimulus_to_bmp_ms=((bmp_elapsed-move['stimulus_sent'])*1000
+                               if bmp_elapsed is not None and move['stimulus_sent'] is not None
+                               and bmp_elapsed >= move['stimulus_sent'] else None),
+                           local_to_remote_bmp_ms=((bmp_elapsed-move['local_bmp'])*1000
+                               if bmp_elapsed is not None and move['local_bmp'] is not None else None),
                            outcome=outcome, scheduling_delay_ms=move['scheduling_delay_ms'])
 
     def summary(self):
@@ -143,12 +163,18 @@ class Assessment:
         settings = self.meta.get('experiment', {})
         duration = settings.get('cycles', 0) * settings.get('interval', 0)
         if moved and duration:
-            duration = max(duration, max(m['stimulus'] for m in moved)-min(m['started'] for m in self.moves.values()))
+            duration = max(duration, max(m['finished'] if m['finished'] is not None else m['stimulus'] for m in moved)-min(m['started'] for m in self.moves.values()))
         alerts = list(self.alerts.values())[-50:]
         if counts.get('late'):
-            alerts.insert(0, dict(level='problem', message=f"{counts['late']} leaf/move observations prove BGP RIB convergence was late beyond the configured deadline."))
+            alerts.insert(0, dict(level='problem', message=f"{counts['late']} leaf/move BMP receipts exceeded the attachment deadline; this includes learning and observation delay."))
         if unknown:
             alerts.append(dict(level='unknown', message=f'{unknown} leaf/move outcomes cannot be classified from BMP BGP RIB evidence.'))
+        completed = sum(m['finished'] is not None for m in moved)
+        delivered = completed if self.generator in ('namespace_sockets_v1', 'prewired_links_v1') else len(moved)
+        achieved = delivered/duration if duration else None
+        requested = settings.get('active', 0)/settings['interval'] if settings.get('interval') else None
+        if self.ended and achieved is not None and requested and achieved < .95 * requested:
+            alerts.append(dict(level='warning', message='Generator did not sustain the requested move rate; do not interpret this as a control-plane capacity test.'))
         return dict(run_id=self.meta['run_id'], experiment=settings, ended=self.ended,
                     started_utc=self.meta.get('started_utc'), output=self.meta.get('output'),
                     build=self.meta.get('build'), counts=counts, known=known, unknown=unknown,
@@ -160,7 +186,8 @@ class Assessment:
                     scheduled_moves=len(self.moves), announced_moves=len(moved),
                     generator_misses=sum(m['skipped'] or m['failed'] for m in self.moves.values()),
                     scheduling_p95_ms=percentile([m['scheduling_delay_ms'] for m in self.moves.values()]),
-                    actual_moves_per_second=len(moved)/duration if duration else None,
+                    actual_moves_per_second=achieved, requested_moves_per_second=requested,
+                    completed_moves=completed, generator=self.generator,
                     dad_entities=len(self.dad), collection_gaps=self.gaps, alerts=alerts,
                     qualification='unqualified', last_elapsed=self.last_time)
 
@@ -214,7 +241,9 @@ def save_results(directory, assessment, final=False):
     temporary.replace(directory / 'results.json')
     if final:
         fields = ['run_id', 'move_id', 'host', 'observer', 'old_leaf', 'new_leaf',
-                  'stimulus_elapsed', 'bmp_ms', 'outcome', 'scheduling_delay_ms']
+                  'stimulus_elapsed', 'bmp_ms', 'outcome', 'scheduling_delay_ms',
+                  'stimulus_sent_elapsed', 'attach_to_stimulus_ms',
+                  'stimulus_to_bmp_ms', 'local_to_remote_bmp_ms']
         with (directory / 'results.csv').open('w', newline='') as stream:
             writer = csv.DictWriter(stream, fields)
             writer.writeheader()

@@ -46,6 +46,19 @@ class LearningStimulusTests(unittest.TestCase):
                 announce.announce(self.mac, self.ip, self.gateway)
         self.assertEqual(sock.send.call_count, 3)
 
+    def test_persistent_socket_drains_old_reply_and_timestamps_first_send(self):
+        sock = MagicMock()
+        # Discard a previous move's reply, then retry this move once.
+        sock.recv.side_effect = [self.reply(), BlockingIOError(), socket.timeout(), self.reply()]
+        sent = []
+        result = announce.announce(self.mac, self.ip, self.gateway, sock=sock,
+                                   on_send=sent.append)
+        self.assertEqual(result['attempts'], 2)
+        self.assertEqual(len(sent), 1)
+        self.assertLessEqual(sent[0], result['acknowledged_monotonic'])
+        sock.bind.assert_not_called()
+        sock.close.assert_not_called()
+
     def test_waits_for_bridge_forwarding_and_carrier(self):
         node = MagicMock()
         def link(state, flags):

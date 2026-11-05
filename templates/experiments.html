@@ -14,7 +14,7 @@
 <label>Seconds between a robot’s moves <input name="interval" type="number" min="0.1" max="3600" step="0.1" value="10" required></label>
 <label>State deadline (seconds) <input name="deadline" type="number" min="0.01" max="3600" step="0.01" value="2" required></label>
 <label>Recovery observation (seconds) <input name="recovery" type="number" min="1" max="3600" value="30" required></label>
-<label>Pattern <select name="pattern"><option value="staggered">Staggered</option><option value="burst">Simultaneous bursts</option></select></label>
+<label>Pattern <select name="pattern"><option value="burst">Simultaneous bursts</option><option value="staggered">Staggered</option></select></label>
 <label>Reproducible seed <input name="seed" type="number" min="0" value="1" required></label>
 <label>Collection profile <select name="profile"><option value="full">BMP + FDB (verdict: BMP)</option><option value="reference">Reference: resources only</option><option value="bmp">BMP only</option><option value="fdb">FDB secondary + resources</option><option value="state">State sampling (disabled) + resources</option></select></label>
 <label><input name="capture" type="checkbox" checked> Capture BGP for timing after the run</label>

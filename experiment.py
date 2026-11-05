@@ -5,10 +5,12 @@ free worker instead of dropping a scheduled move, so all requested moves run
 and the achieved rate reflects generator capacity rather than silent misses.
 The schedule is independent of routing convergence.
 """
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from dataclasses import asdict, dataclass
 import math
 import random
+import threading
+from itertools import islice
 import time
 
 
@@ -19,12 +21,13 @@ class Experiment:
     leaves: int = 4
     cycles: int = 5
     interval: float = 10.0
-    pattern: str = "staggered"
+    pattern: str = "burst"
     deadline: float = 2.0
     recovery: float = 15.0
     seed: int = 1
     profile: str = "full"
     capture: bool = True
+    mobility: str = "prewired"
 
     @classmethod
     def parse(cls, value):
@@ -50,6 +53,8 @@ class Experiment:
             raise ValueError("pattern must be staggered or burst")
         if result.profile not in ("reference", "bmp", "fdb", "state", "full"):
             raise ValueError("profile must be reference, bmp, fdb, state or full")
+        if result.mobility not in ("prewired", "namespace"):
+            raise ValueError("mobility must be prewired or namespace")
         if type(result.capture) is not bool:
             raise ValueError("capture must be a boolean")
         return result
@@ -68,6 +73,39 @@ class Experiment:
 def run_schedule(settings, hosts, move, record, clock=time.monotonic, sleep=time.sleep):
     """Run blocking move(host, id, scheduled_time) calls with bounded workers."""
     start = clock()
+    if settings.pattern == 'burst':
+        # A burst is a coordinated group, not sequential dispatch through busy
+        # hosts. Finish moving the previous group before reusing those robots.
+        # This does not wait for routing convergence.
+        events = iter(enumerate(settings.schedule(hosts), 1))
+        errors = []
+        with ThreadPoolExecutor(max_workers=settings.active) as pool:
+            while True:
+                group = list(islice(events, settings.active))
+                if not group:
+                    break
+                scheduled = start + group[0][1][0]
+                sleep(max(0, scheduled - clock()))
+                gate = threading.Barrier(len(group) + 1)
+                def launch(host, move_id, due, barrier):
+                    barrier.wait(timeout=15)
+                    return move(host, move_id, due)
+                futures = [pool.submit(launch, host, move_id, start + offset, gate)
+                           for move_id, (offset, host) in group]
+                try:
+                    gate.wait(timeout=15)
+                except threading.BrokenBarrierError:
+                    gate.abort()
+                    raise RuntimeError('Could not ready all workers for simultaneous burst')
+                wait(futures)
+                for future in futures:
+                    try:
+                        future.result()
+                    except Exception as error:
+                        errors.append(error)
+        if errors:
+            raise errors[0]
+        return start
     busy = {}
     futures = []
     workers = min(settings.active, 64)
@@ -76,9 +114,9 @@ def run_schedule(settings, hosts, move, record, clock=time.monotonic, sleep=time
             scheduled = start + offset
             sleep(max(0, scheduled - clock()))
             busy = {h: f for h, f in busy.items() if not f.done()}
-            fields = dict(host=host, move_id=move_id, scheduled_monotonic=scheduled)
             while host in busy or len(busy) >= workers:
-                sleep(.001)
+                pending = [busy[host]] if host in busy else list(busy.values())
+                wait(pending, return_when=FIRST_COMPLETED)
                 busy = {h: f for h, f in busy.items() if not f.done()}
             future = pool.submit(move, host, move_id, scheduled)
             busy[host] = future

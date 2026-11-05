@@ -4,6 +4,8 @@ from pathlib import Path
 import struct
 import sys
 import tempfile
+import threading
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -100,6 +102,19 @@ class AssessmentTests(unittest.TestCase):
         self.advertise(0.5)
         self.assertEqual(self.first_row()['outcome'], 'not_observed')
 
+    def test_previous_move_update_survives_next_move_start(self):
+        self.meta['vteps']['leaf1'] = '10.0.0.1'
+        self.event('move', 2.5, host='robot1', move_id=2, phase='started', new_leaf='leaf1')
+        self.advertise(3, next_hop='10.0.0.2')
+        self.assertEqual(self.first_row()['bmp_ms'], 1500)
+        self.assertEqual(self.a.moves[(2, 'robot1')]['bmp'], {})
+
+    def test_later_recorded_start_cannot_own_earlier_receipt(self):
+        self.event('move', 3.1, host='robot1', move_id=2, phase='started', new_leaf='leaf2')
+        self.advertise(3)
+        self.assertEqual(self.first_row()['bmp_ms'], 1500)
+        self.assertEqual(self.a.moves[(2, 'robot1')]['bmp'], {})
+
     def test_wrong_next_hop_is_ignored(self):
         self.advertise(3, next_hop='10.0.0.1')
         self.assertEqual(self.first_row()['outcome'], 'not_observed')
@@ -136,10 +151,40 @@ class ExperimentTests(unittest.TestCase):
                 Experiment.parse(bad)
 
     def test_schedule_rate_and_seed(self):
-        e = Experiment.parse(dict(robots=4, active=4, interval=8, cycles=2))
+        e = Experiment.parse(dict(robots=4, active=4, interval=8, cycles=2, pattern="staggered"))
         events = list(e.schedule(['a','b','c','d']))
         self.assertEqual([time for time, _ in events], [0,2,4,6,8,10,12,14])
         self.assertEqual(events, list(e.schedule(['d','c','b','a'])))
+
+    def test_default_burst_schedules_every_robot_at_the_same_time(self):
+        settings = Experiment.parse(dict(robots=8, active=8, interval=1, cycles=2))
+        events = list(settings.schedule([f'robot{i}' for i in range(8)]))
+        self.assertEqual([t for t, _ in events], [0]*8 + [1]*8)
+        self.assertEqual(len({h for _, h in events[:8]}), 8)
+
+    def test_burst_workers_start_as_group_and_never_overlap_cycles(self):
+        settings = Experiment.parse(dict(robots=8, active=8, interval=.1, cycles=2))
+        lock = threading.Lock()
+        running = set()
+        complete = []
+        starts = []
+        rendezvous = threading.Barrier(8)
+        def move(host, move_id, due):
+            with lock:
+                self.assertNotIn(host, running)
+                if move_id > 8:
+                    self.assertEqual(sum(n <= 8 for n in complete), 8)
+                running.add(host)
+                starts.append((move_id, time.monotonic()))
+            # This would time out if workers were dispatched serially.
+            rendezvous.wait(timeout=2)
+            time.sleep(.01 if host != 'h0' else .15)
+            with lock:
+                running.remove(host)
+                complete.append(move_id)
+        run_schedule(settings, [f'h{i}' for i in range(8)], move, lambda *a, **k: None)
+        self.assertEqual(len(complete), 16)
+        self.assertFalse(running)
 
     def test_topology_population_and_no_debug(self):
         settings = Experiment.parse(dict(robots=32, active=8, leaves=6))
