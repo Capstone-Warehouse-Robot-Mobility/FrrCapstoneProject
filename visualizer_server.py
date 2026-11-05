@@ -59,6 +59,19 @@ MAX_MOVE_INTERVAL_SECONDS = 3600
 TEST_DIR = os.path.dirname(os.path.abspath(__file__))
 TEST_FILE = os.path.join(TEST_DIR, "test_evpn_capstone.py")
 TEST_LOG = "/tmp/visualizer_test.log"
+
+
+def _fresh_log():
+    """Return a (path, file) pair for a fresh log owned by this process user.
+
+    A fixed /tmp path breaks when an earlier run (possibly as root) left a file
+    owned by another user: fs.protected_regular refuses to truncate it and the
+    sticky bit refuses to unlink it. mkstemp always creates a new file owned by
+    the current process user.
+    """
+    import tempfile
+    fd, path = tempfile.mkstemp(prefix="visualizer_test_", suffix=".log", dir="/tmp")
+    return path, os.fdopen(fd, "w")
 # Time allowed for the test to collect a request and for each move to finish.
 TEST_HOLD_MARGIN_SECONDS = 30
 MOVE_HOLD_MARGIN_SECONDS = 5
@@ -108,16 +121,12 @@ def experiment_run():
         env = dict(os.environ, CAPSTONE_EXPERIMENT=json.dumps(settings.as_dict()),
                    MOBILITY_HOLD_SECONDS='0', ENABLE_LIVE_ROUTE_GRAPH='false')
         # The topology is intentionally created afresh for every scale point.
-        # Recreate the log so the current user owns it; fs.protected_regular
-        # denies O_CREAT truncation of another user's file in sticky /tmp.
-        try:
-            os.remove(TEST_LOG)
-        except FileNotFoundError:
-            pass
-        with open(TEST_LOG, 'w') as stream:
-            experiment_process = subprocess.Popen(['sudo', '-n', '-E', 'pytest', '-s', TEST_FILE],
-                cwd=os.path.dirname(TEST_DIR), env=env, stdin=subprocess.DEVNULL,
-                stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+        global TEST_LOG
+        test_log_path, stream = _fresh_log()
+        TEST_LOG = test_log_path
+        experiment_process = subprocess.Popen(['sudo', '-n', '-E', 'pytest', '-s', TEST_FILE],
+            cwd=os.path.dirname(TEST_DIR), env=env, stdin=subprocess.DEVNULL,
+            stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
         experiment_started_utc = time.time()
         experiment_settings = settings.as_dict()
         experiment_stopping = False
@@ -156,7 +165,8 @@ def experiment_runs():
     return dict(runs=ordered, running=running, managed=managed,
                 stopping=experiment_stopping and managed, stopped=experiment_stopping and not managed,
                 started_utc=experiment_started_utc, settings=experiment_settings,
-                exit_code=experiment_process.returncode if experiment_process else None)
+                exit_code=experiment_process.returncode if experiment_process else None,
+                log_path=TEST_LOG)
 
 
 @app.route('/experiments/stop', methods=['POST'])
@@ -498,16 +508,14 @@ def start_test(move):
     )
     env = dict(os.environ, MOBILITY_RUN_ONCE="true", MOBILITY_HOLD_SECONDS=str(hold))
 
-    try:
-        os.remove(TEST_LOG)
-    except FileNotFoundError:
-        pass
-    with open(TEST_LOG, "w") as log:
-        process = subprocess.Popen(
-            ["sudo", "-E", "pytest", "-s", TEST_FILE],
-            cwd=os.path.dirname(TEST_DIR),
-            env=env,
-            stdin=subprocess.DEVNULL,
+    global TEST_LOG
+    test_log_path, log = _fresh_log()
+    TEST_LOG = test_log_path
+    process = subprocess.Popen(
+        ["sudo", "-E", "pytest", "-s", TEST_FILE],
+        cwd=os.path.dirname(TEST_DIR),
+        env=env,
+        stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
         )

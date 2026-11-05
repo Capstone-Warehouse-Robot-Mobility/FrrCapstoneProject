@@ -32,7 +32,7 @@ async function refreshRuns() {
         const next=state.followNew&&fresh?fresh.run_id:!state.selected?(current||body.runs[0])?.run_id:null;
         if(next&&next!==state.selected){state.followNew=false;choose(next);}else if(state.selected)select.value=state.selected;
         if(body.running&&!state.data?.moves.length){$('request-status').textContent=body.stopping?'Stopping and cleaning up the fabric.':'Building the fabric and waiting for initial routes. Movement appears here once the workload begins.';}
-        if(!body.running&&body.exit_code && !body.stopping && !body.stopped)$('request-status').textContent='The lab test exited with an error. Saved measurements are still available; see /tmp/visualizer_test.log.';
+        if(!body.running&&body.exit_code && !body.stopping && !body.stopped)$('request-status').textContent='The lab test exited with an error. Saved measurements are still available; see '+(body.log_path||'the lab log')+'.';
     } catch(error){$('connection').textContent='Connection unavailable';$('connection').className='status-pill error';$('request-status').textContent=error.message;}
 }
 async function loadPerformance() {
