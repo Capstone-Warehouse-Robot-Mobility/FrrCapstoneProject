@@ -223,7 +223,7 @@ def analyze(meta, records):
     stages = dict(
         scheduling=_stage('Scheduled → move start (generator lag)', scheduling, len(moves)),
         attachment=_stage('Move start → attached (local learning)', attachment, len(moves)),
-        announcement=_stage('Announcement (ARP/GARP send)', announcement, len(moves)),
+        announcement=_stage('Announcement (bounded ARP learning window)', announcement, len(moves)),
         local_export=_stage('Attached → local RT-2 (BGP export)', local_export, len(moves)),
         propagation=_stage('Local → remote RT-2 (BGP propagation)', samples, expected),
         install=_stage('Attached → kernel FDB (forwarding state)', install_samples, expected),

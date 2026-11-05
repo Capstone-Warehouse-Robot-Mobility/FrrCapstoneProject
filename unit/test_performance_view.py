@@ -33,7 +33,7 @@ class PerformanceTests(unittest.TestCase):
 
     def advertise(self, observer, t):
         self.event('rt2', t, source='bmp', operation='advertise', host='robot1',
-                   observer=observer, next_hop='10.0.0.2')
+                   observer=observer, next_hop='10.0.0.2', ip='45.0.1.1')
 
     def test_route_delay_excludes_preparation_and_counts_missing_remote(self):
         self.baseline()
@@ -50,7 +50,7 @@ class PerformanceTests(unittest.TestCase):
     def test_partial_lines_wait_and_incremental_reads_do_not_duplicate(self):
         self.baseline()
         self.advertise('leaf2', 5.2)
-        line=json.dumps(dict(kind='rt2',elapsed=5.3,source='bmp',operation='advertise',
+        line=json.dumps(dict(kind='rt2',elapsed=5.3,source='bmp',operation='advertise',ip='45.0.1.1',
                             host='robot1',observer='leaf1',next_hop='10.0.0.2'))
         with self.journal.open('a') as stream: stream.write(line[:20])
         self.assertEqual(self.store.read(self.path)['metric']['measured'], 0)

@@ -96,7 +96,7 @@ class MobilityTests(unittest.TestCase):
                           phase=phase, elapsed=t, monotonic=t))
         for obs, t in [('b', 5.2), ('a', 5.3)]:
             a.ingest(dict(kind='rt2', source='bmp', operation='advertise', host='robot1',
-                          observer=obs, next_hop='10.0.0.2', elapsed=t))
+                          observer=obs, next_hop='10.0.0.2', ip='45.0.1.1', elapsed=t))
         a.ingest(dict(kind='experiment', phase='ended', elapsed=6))
         row = next(a.rows())
         self.assertEqual(row['outcome'], 'late')

@@ -96,7 +96,9 @@ class Assessment:
             move['failed'] = True
 
     def _bmp(self, r):
-        if r.get('operation') != 'advertise':
+        # A MAC-only route does not show that the moved robot's IP was learned.
+        # Leave that outcome unknown instead of crediting it to the deadline.
+        if r.get('operation') != 'advertise' or not r.get('ip'):
             return
         elapsed = r['elapsed']
         # Collector receipt may follow the next move's start. Match destination
@@ -169,6 +171,12 @@ class Assessment:
             alerts.insert(0, dict(level='problem', message=f"{counts['late']} leaf/move BMP receipts exceeded the attachment deadline; this includes learning and observation delay."))
         if unknown:
             alerts.append(dict(level='unknown', message=f'{unknown} leaf/move outcomes cannot be classified from BMP BGP RIB evidence.'))
+        # Absence is only conclusive once the run ended with intact collection.
+        unlearned = (sum(m['attached'] is not None and m['local_bmp'] is None
+                         and not (m['failed'] or m['skipped'] or m['gap'])
+                         for m in self.moves.values()) if self.ended else None)
+        if unlearned:
+            alerts.append(dict(level='unknown', message=f'{unlearned} moves have no MAC+IP advertisement from the destination leaf; local IP learning is unconfirmed.'))
         completed = sum(m['finished'] is not None for m in moved)
         delivered = completed if self.generator in ('namespace_sockets_v1', 'prewired_links_v1') else len(moved)
         achieved = delivered/duration if duration else None
@@ -188,6 +196,7 @@ class Assessment:
                     scheduling_p95_ms=percentile([m['scheduling_delay_ms'] for m in self.moves.values()]),
                     actual_moves_per_second=achieved, requested_moves_per_second=requested,
                     completed_moves=completed, generator=self.generator,
+                    moves_without_mac_ip=unlearned,
                     dad_entities=len(self.dad), collection_gaps=self.gaps, alerts=alerts,
                     qualification='unqualified', last_elapsed=self.last_time)
 

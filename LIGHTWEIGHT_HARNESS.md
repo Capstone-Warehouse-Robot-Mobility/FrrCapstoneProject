@@ -30,8 +30,20 @@ worker completion instead of repeatedly polling every millisecond.
 
 New journal phases: detached, access_ready, stimulus_sent. stimulus_sent is the
 monotonic time immediately after the first successful socket.send; it is a
-userspace send timestamp, not a hardware packet-transmission timestamp. Retries
-remain part of that same stimulus. Old pending ARP replies are drained first.
+userspace send timestamp, not a hardware packet-transmission timestamp. Old
+pending ARP replies are drained first.
+
+Each stimulus sends three ARP requests 200 ms apart, even after a gateway reply.
+A remote NOARP neighbor can reject the first request and disappear only when its
+old route is withdrawn; a later request then learns the IP locally. A gateway
+reply proves reachability only. A move with no destination MAC+IP advertisement
+is counted in `moves_without_mac_ip` and its outcomes stay `not_observed`.
+
+The spacing is harness behavior, not control-plane latency: `announcement_ms` is
+at least 400 ms, and `local_export_ms` and convergence include the wait for the
+request that learned the IP (about 250 ms when the second request does). Do not
+compare those stages directly with runs from before this change.
+Remote propagation is measured between BMP receipts and is not affected.
 
 Results retain bmp_ms measured from attachment and add:
 - attach_to_stimulus_ms: preparation after attaching.

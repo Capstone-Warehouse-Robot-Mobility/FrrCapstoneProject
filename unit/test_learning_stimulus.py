@@ -31,11 +31,11 @@ class LearningStimulusTests(unittest.TestCase):
 
     def test_retries_after_lost_request_and_requires_reply(self):
         sock = MagicMock()
-        sock.recv.side_effect = [socket.timeout(), self.reply()]
+        sock.recv.side_effect = [socket.timeout(), self.reply(), self.reply()]
         with patch.object(announce.socket, 'socket') as factory:
             factory.return_value.__enter__.return_value = sock
             announce.announce(self.mac, self.ip, self.gateway)
-        self.assertEqual(sock.send.call_count, 2)
+        self.assertEqual(sock.send.call_count, 3)
 
     def test_successful_send_without_receipt_fails(self):
         sock = MagicMock()
@@ -49,15 +49,43 @@ class LearningStimulusTests(unittest.TestCase):
     def test_persistent_socket_drains_old_reply_and_timestamps_first_send(self):
         sock = MagicMock()
         # Discard a previous move's reply, then retry this move once.
-        sock.recv.side_effect = [self.reply(), BlockingIOError(), socket.timeout(), self.reply()]
+        sock.recv.side_effect = [self.reply(), BlockingIOError(), socket.timeout(),
+                                 self.reply(), self.reply()]
         sent = []
         result = announce.announce(self.mac, self.ip, self.gateway, sock=sock,
                                    on_send=sent.append)
-        self.assertEqual(result['attempts'], 2)
+        self.assertEqual(result['attempts'], 3)
         self.assertEqual(len(sent), 1)
         self.assertLessEqual(sent[0], result['acknowledged_monotonic'])
         sock.bind.assert_not_called()
         sock.close.assert_not_called()
+
+    def test_gateway_reply_does_not_end_learning_before_remote_withdrawal(self):
+        # Model a remote NOARP entry removed 250 ms after attachment. Every
+        # request gets a gateway reply, but only a later request can learn IP.
+        now = [0.0]
+        sends = []
+        learned = []
+        def send(frame):
+            sends.append(now[0])
+            if now[0] >= .25:
+                learned.append(frame)
+            return len(frame)
+        def sleep(seconds):
+            now[0] += seconds
+        sock = MagicMock()
+        sock.send.side_effect = send
+        sock.recv.side_effect = [BlockingIOError(), self.reply(), self.reply(), self.reply()]
+        stamps = []
+        with patch.object(announce.time, 'monotonic', side_effect=lambda: now[0]), \
+             patch.object(announce.time, 'sleep', side_effect=sleep):
+            result = announce.announce(self.mac, self.ip, self.gateway, sock=sock,
+                                       on_send=stamps.append)
+        self.assertEqual(sends, [0, .2, .4])
+        self.assertEqual(len(learned), 1)
+        self.assertEqual(stamps, [0])
+        self.assertEqual(result['attempts'], 3)
+        self.assertEqual(result['acknowledged_monotonic'], .4)
 
     def test_waits_for_bridge_forwarding_and_carrier(self):
         node = MagicMock()

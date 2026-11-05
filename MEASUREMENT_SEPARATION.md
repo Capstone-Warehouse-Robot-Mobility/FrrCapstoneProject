@@ -22,8 +22,8 @@ slow control plane.
 | --- | --- | --- |
 | scheduling | scheduled → move start | generator lag |
 | attachment | move start → attached | local learning/attachment |
-| announcement | announcement start → finish | ARP/GARP send |
-| local export | attached → local RT-2 | bgpd export |
+| announcement | announcement start → finish | bounded ARP learning window (at least 400 ms) |
+| local export | attached → local RT-2 | ARP learning wait plus bgpd export |
 | propagation | local → remote RT-2 | observed BGP propagation |
 | install | attached → remote kernel FDB | forwarding-state convergence |
 | convergence | attached → all-leaf matching RIB | RIB-level convergence |

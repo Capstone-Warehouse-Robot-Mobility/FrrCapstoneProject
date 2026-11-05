@@ -1,8 +1,11 @@
 """Bounded ARP learning stimulus with gateway-receipt confirmation.
 
-A successful send alone does not establish delivery. Send up to three requests
-and require a matching gateway ARP reply. This confirms access-link learning,
-not remote BGP/FDB convergence. All attempts belong to the same stimulus.
+A gateway reply does not prove local IP learning: an existing remote NOARP
+neighbor can survive the first request until its old route is withdrawn.
+Send three requests spaced 200 ms apart even if the first is acknowledged.
+This gives learning another opportunity after withdrawal, without waiting for
+remote convergence. The reply confirms gateway reachability only; MAC+IP
+learning and convergence must still be assessed from recorded observations.
 """
 from contextlib import nullcontext
 import socket
@@ -19,6 +22,8 @@ def reply_matches(frame, address, ip, gateway):
 
 
 def announce(mac, ip, gateway, attempts=3, interval=.2, sock=None, on_send=None):
+    if attempts < 1 or interval <= 0:
+        raise ValueError('attempts and interval must be positive')
     address = bytes.fromhex(mac.replace(':', ''))
     ether = b'\xff'*6 + address + b'\x08\x06'
     arp = struct.pack('!HHBBH', 1, 0x0800, 6, 4, 1)
@@ -40,6 +45,7 @@ def announce(mac, ip, gateway, attempts=3, interval=.2, sock=None, on_send=None)
             else:
                 raise RuntimeError('Learning socket backlog did not drain')
             sock.settimeout(interval)
+        acknowledged = None
         for attempt in range(attempts):
             sock.send(ether + arp)
             sent = time.monotonic()
@@ -53,8 +59,15 @@ def announce(mac, ip, gateway, attempts=3, interval=.2, sock=None, on_send=None)
                 except socket.timeout:
                     break
                 if reply_matches(frame, address, ip, gateway):
-                    return dict(attempts=attempt + 1, acknowledged_monotonic=time.monotonic())
-    raise RuntimeError('Learning stimulus unconfirmed: no gateway ARP reply after three requests')
+                    acknowledged = time.monotonic()
+                    break
+            if attempt + 1 < attempts:
+                # A prompt reply must not collapse the learning window. Include
+                # this spacing in announcement_finished, not the first-send time.
+                time.sleep(max(0, until - time.monotonic()))
+        if acknowledged is not None:
+            return dict(attempts=attempts, acknowledged_monotonic=acknowledged)
+    raise RuntimeError(f'Learning stimulus unconfirmed: no gateway ARP reply after {attempts} requests')
 
 
 if __name__ == '__main__':

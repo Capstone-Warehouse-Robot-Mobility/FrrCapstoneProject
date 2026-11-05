@@ -102,6 +102,24 @@ class AssessmentTests(unittest.TestCase):
         self.advertise(0.5)
         self.assertEqual(self.first_row()['outcome'], 'not_observed')
 
+    def test_mac_only_route_is_unknown_and_reported_as_unlearned(self):
+        self.event('rt2', 3, source='bmp', operation='advertise', host='robot1', observer='leaf1',
+                   next_hop='10.0.0.2', mac='02:00:00:00:00:01', ip=None)
+        self.event('rt2', 3, source='bmp', operation='advertise', host='robot1', observer='leaf2',
+                   next_hop='10.0.0.2', mac='02:00:00:00:00:01', ip=None)
+        self.assertEqual(self.first_row()['outcome'], 'not_observed')
+        self.assertIsNone(self.a.summary()['moves_without_mac_ip'])  # run still active
+        self.event('experiment', 4, phase='ended')
+        summary = self.a.summary()
+        self.assertEqual(summary['moves_without_mac_ip'], 1)
+        self.assertEqual(summary['known'], 0)
+        self.assertTrue(any('IP learning is unconfirmed' in a['message'] for a in summary['alerts']))
+
+    def test_destination_mac_ip_route_confirms_learning(self):
+        self.advertise(3, observer='leaf2')
+        self.event('experiment', 4, phase='ended')
+        self.assertEqual(self.a.summary()['moves_without_mac_ip'], 0)
+
     def test_previous_move_update_survives_next_move_start(self):
         self.meta['vteps']['leaf1'] = '10.0.0.1'
         self.event('move', 2.5, host='robot1', move_id=2, phase='started', new_leaf='leaf1')
