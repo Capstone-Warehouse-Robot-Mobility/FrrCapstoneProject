@@ -84,13 +84,14 @@ class EvpnMonitor:
         self.enabled = os.environ.get("ENABLE_EVPN_MONITOR", "true").lower() == "true"
         self.run_id = uuid.uuid4().hex[:12]
         self.started = time.monotonic()
+        self.started_utc = time.time()
         self.path = Path(os.environ.get("EVPN_MONITOR_OUTPUT", "/tmp/capstone-monitor")) / self.run_id
         self.path.mkdir(parents=True)
         self.bmp_observers = self.observers + list(spines or {})
         binary = str(Path(next(iter(tgen.routers().values())).daemondir) / 'bgpd')
         build = subprocess.run([binary, '--version'], capture_output=True, text=True, timeout=5).stdout
         self.meta = dict(run_id=self.run_id, hosts=self.hosts, observers=self.observers,
-                         started_monotonic=self.started, started_utc=time.time(),
+                         started_monotonic=self.started, started_utc=self.started_utc,
                          schema_version=2, output=str(self.path), interval_seconds=5,
                          commands_per_second=0, enabled=self.enabled,
                          kernel=os.uname().release, experiment=experiment.as_dict() if experiment else {},
@@ -217,13 +218,13 @@ class EvpnMonitor:
                         if kind == 'gap':
                             self.history.clear(observer)
                     ready = kind == 'ready'
-                    self.record('health', observer=observer, status=kind, **event)
+                    self.record('health', source='fdb', observer=observer, status=kind, **event)
             except Exception as error:
-                self.record('health', observer=observer, status='gap', detail=str(error))
+                self.record('health', source='fdb', observer=observer, status='gap', detail=str(error))
                 with self.lock:
                     self.history.clear(observer)
         if not self.stop_event.is_set() and not self.listeners_stopping:
-            self.record('health', observer=observer, status='gap', detail='FDB listener stopped')
+            self.record('health', source='fdb', observer=observer, status='gap', detail='FDB listener stopped')
 
     def _start_listeners(self):
         self.listeners_stopping = False
@@ -265,6 +266,9 @@ class EvpnMonitor:
                 host = self.by_mac.get(event.get('mac')) or self.by_ip.get(event.get('ip'))
                 if host:
                     event['host'] = host['host']
+                if event.get('source') == 'bmp' and event.get('source_timestamp') is not None:
+                    event['delivery_lag_ms'] = round(
+                        ((stamp - self.started) - (event['source_timestamp'] - self.started_utc)) * 1000)
                 if event.get('source') == 'bmp':
                     with self.lock:
                         if kind == 'health':
@@ -281,7 +285,7 @@ class EvpnMonitor:
                                 table[route_key(event)] = event
                 self.record(kind, monotonic=stamp, **event)
             except (ValueError, KeyError) as error:
-                self.record('health', observer=observer, status='gap', detail=str(error))
+                self.record('health', source='bmp', observer=observer, status='gap', detail=str(error))
         if not self.stop_event.is_set():
             self.record('health', observer=observer, status='gap', detail='Telemetry observer stopped')
 
@@ -354,7 +358,7 @@ class EvpnMonitor:
                     restarts += 1
                     if restarts > 3:
                         raise RuntimeError('FDB listeners repeatedly failed; restart the run after checking the lab')
-                    self.record('health', status='gap', detail='Rebuilding FDB baselines after listener failure')
+                    self.record('health', source='fdb', status='gap', detail='Rebuilding FDB baselines after listener failure')
                     if self.stop_event.wait(1):
                         break
                 if self.collect_fdb and not self.children:

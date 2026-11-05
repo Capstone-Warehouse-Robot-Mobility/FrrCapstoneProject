@@ -6,8 +6,10 @@ dependent. A reconnect starts a fresh epoch and invalidates the previous view.
 import argparse
 import json
 from pathlib import Path
+import queue
 import socket
 import struct
+import threading
 import time
 
 from bgp_decode import decode_update
@@ -49,13 +51,50 @@ def main():
     parser.add_argument('--port', type=int, default=11019)
     parser.add_argument('--raw', type=Path, required=True)
     args = parser.parse_args()
+
+    pending = queue.Queue(maxsize=8192)
+    writer_failed = threading.Event()
+
     def emit(event):
         print(json.dumps(dict(monotonic=time.monotonic(), **event)), flush=True)
+
+    def writer():
+        try:
+            with args.raw.open('ab') as raw:
+                while True:
+                    item = pending.get()
+                    if item is None:
+                        break
+                    tag, *rest = item
+                    if tag == 'event':
+                        emit(rest[0])
+                    else:
+                        _, header, body, events, received, epoch = item
+                        raw.write(header + body)
+                        for event in events:
+                            event['received_monotonic'] = received
+                            event['epoch'] = epoch
+                            emit(event)
+        except Exception:
+            writer_failed.set()
+
+    threading.Thread(target=writer, daemon=True).start()
+
+    def post(event):
+        if writer_failed.is_set():
+            raise ConnectionError('BMP writer failed')
+        pending.put(('event', event))
+
+    def post_frame(header, body, events, received, epoch):
+        if writer_failed.is_set():
+            raise ConnectionError('BMP writer failed')
+        pending.put(('frame', header, body, events, received, epoch))
+
     for epoch in range(4):
         try:
-            with socket.create_connection(('127.0.0.1', args.port), timeout=5) as sock, args.raw.open('ab') as raw:
+            with socket.create_connection(('127.0.0.1', args.port), timeout=5) as sock:
                 sock.settimeout(None)
-                emit(dict(kind='health', source='bmp', status='connected', epoch=epoch))
+                post(dict(kind='health', source='bmp', status='connected', epoch=epoch))
                 while True:
                     header = receive(sock, 6)
                     version, length, kind = struct.unpack('!BIB', header)
@@ -63,17 +102,19 @@ def main():
                         raise ValueError('Invalid BMP frame')
                     body = receive(sock, length-6)
                     received = time.monotonic()
-                    raw.write(header + body)
-                    for event in decode_bmp(kind, body):
-                        event['received_monotonic'] = received
-                        event['epoch'] = epoch
-                        emit(event)
+                    post_frame(header, body, decode_bmp(kind, body), received, epoch)
                     # MP_UNREACH AFI/SAFI with empty NLRI marks end of initial sync.
                     if kind == 0 and body[42:].endswith(b'\x80\x0f\x03\x00\x19\x46'):
-                        emit(dict(kind='health', source='bmp', status='ready', epoch=epoch))
+                        post(dict(kind='health', source='bmp', status='ready', epoch=epoch))
         except (OSError, ValueError) as error:
-            emit(dict(kind='health', source='bmp', status='gap', detail=str(error), epoch=epoch))
+            if writer_failed.is_set():
+                break
+            post(dict(kind='health', source='bmp', status='gap', detail=str(error), epoch=epoch))
             time.sleep(1)
+    try:
+        pending.put_nowait(None)
+    except queue.Full:
+        pass
 
 
 if __name__ == '__main__':

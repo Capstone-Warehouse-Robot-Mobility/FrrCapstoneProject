@@ -29,11 +29,14 @@ class Assessment:
         self.dad = set()
         self.ended = False
         self.last_time = 0
+        self.delivery_lags = []
 
     def ingest(self, r):
         self.last_time = max(self.last_time, r['elapsed'])
         kind = r['kind']
         if kind == 'health' and r.get('status') in ('gap', 'error', 'paused'):
+            if r.get('source') == 'fdb':
+                return
             self.gaps += 1
             for move in self.current.values():
                 move['gap'] = True
@@ -43,6 +46,8 @@ class Assessment:
         if kind == 'move':
             self._move(r)
         if kind == 'rt2' and r.get('source') == 'bmp':
+            if r.get('delivery_lag_ms') is not None:
+                self.delivery_lags.append(r['delivery_lag_ms'])
             self._bmp(r)
         if kind == 'dad_event':
             self._dad(r)
@@ -150,6 +155,8 @@ class Assessment:
                     late_fraction=counts.get('late', 0)/known if known else None,
                     sampled_response_p95_upper_ms=percentile(upper),
                     sampled_response_median_upper_ms=percentile(upper, .5),
+                    bmp_delivery_lag_p95_ms=percentile(self.delivery_lags),
+                    bmp_delivery_lag_median_ms=percentile(self.delivery_lags, .5),
                     scheduled_moves=len(self.moves), announced_moves=len(moved),
                     generator_misses=sum(m['skipped'] or m['failed'] for m in self.moves.values()),
                     scheduling_p95_ms=percentile([m['scheduling_delay_ms'] for m in self.moves.values()]),
@@ -161,7 +168,7 @@ class Assessment:
 COMMON = ['run_id', 'sequence', 'elapsed', 'utc', 'observer', 'source', 'host', 'mac', 'ip', 'vni']
 FIELDS = {
     'moves': COMMON + ['move_id', 'phase', 'old_leaf', 'new_leaf', 'scheduled_monotonic', 'monotonic', 'error', 'reason'],
-    'rt2': COMMON + ['operation', 'view', 'rd', 'esi', 'ethernet_tag', 'next_hop', 'mobility_sequence', 'source_timestamp', 'timestamp_precision_seconds', 'epoch', 'interface', 'direction'],
+    'rt2': COMMON + ['operation', 'view', 'rd', 'esi', 'ethernet_tag', 'next_hop', 'mobility_sequence', 'source_timestamp', 'delivery_lag_ms', 'timestamp_precision_seconds', 'epoch', 'interface', 'direction'],
     'mac_dad': COMMON + ['sample_started_elapsed', 'availability', 'type', 'remoteVtep', 'intf', 'localSequence', 'remoteSequence', 'detectionCount', 'isDuplicate', 'isDuplicateAddrDetection', 'maxMoves', 'detectionTime', 'isDetectionFreeze', 'detectionFreezeTime', 'message'],
     'fdb': COMMON + ['operation', 'baseline', 'interface', 'ifindex', 'master', 'vlan', 'remote_vtep', 'flags', 'state', 'returned'],
     'resources': COMMON + ['process', 'pid', 'cpu_percent', 'rss_bytes', 'query_ms', 'queue_depth', 'host_cpu_percent', 'host_steal_percent'],
