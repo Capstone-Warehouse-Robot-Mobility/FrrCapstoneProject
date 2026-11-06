@@ -55,6 +55,12 @@ def namespace_socket(node, kind):
 
 
 SO_ATTACH_FILTER = 26
+RTM_SETLINK = 19
+IFLA_PROTINFO = 12
+NLA_F_NESTED = 0x8000
+IFLA_BRPORT_STATE = 1
+BR_STATE_DISABLED = 0
+BR_STATE_FORWARDING = 3
 
 
 def attach_arp_reply_filter(sock, ip):
@@ -133,15 +139,33 @@ class LinkControl:
         index, _, _ = self.link(port)
         self.request(16, index, attr(10, struct.pack('=I', bridge_index)), flags=1, change=1)
 
+    def set_port_state(self, index, state):
+        """Set a bridge port's forwarding state, keeping its link and FDB entries.
+
+        Only DISABLED and FORWARDING are safe here: with STP off, the kernel
+        silently returns a port set to BLOCKING to forwarding.
+        """
+        self.request(RTM_SETLINK, index, attr(IFLA_PROTINFO | NLA_F_NESTED,
+                                              attr(IFLA_BRPORT_STATE, bytes([state]))),
+                     family=socket.AF_BRIDGE)
+
+    def port_state(self, name):
+        return self.parse_port_state(self.link(name)[2])
+
+    @staticmethod
+    def parse_port_state(attrs):
+        info = attributes(attrs.get(18, b''))
+        slave = attributes(info.get(5, b''))  # IFLA_INFO_SLAVE_DATA
+        state = slave.get(IFLA_BRPORT_STATE)
+        return state[0] if state else None
+
     def wait_ready(self, port, bridge_index, timeout=2):
         until = time.monotonic() + timeout
         while True:
             _, flags, attrs = self.link(port)
             master = struct.unpack('=I', attrs.get(10, b'\0'*4))[0]
-            info = attributes(attrs.get(18, b''))
-            slave = attributes(info.get(5, b''))  # IFLA_INFO_SLAVE_DATA
-            state = slave.get(1)  # IFLA_BRPORT_STATE
-            if master == bridge_index and flags & 1 and flags & 0x10000 and state == b'\x03':
+            state = self.parse_port_state(attrs)
+            if master == bridge_index and flags & 1 and flags & 0x10000 and state == BR_STATE_FORWARDING:
                 return
             if time.monotonic() >= until:
                 raise RuntimeError('Access port did not become ready: ' + port)
@@ -170,7 +194,8 @@ class MobilityIO:
                     self.ports[leaf] = {}
                     for host in hosts:
                         idx, flags, attrs = self.links[leaf].link('eth-' + host)
-                        if bool(flags & 1) != (self.active[host] == leaf):
+                        forwarding = LinkControl.parse_port_state(attrs) == BR_STATE_FORWARDING
+                        if not flags & 1 or forwarding != (self.active[host] == leaf):
                             raise RuntimeError('Unexpected active access link: ' + leaf + '/' + host)
                         if struct.unpack('=I', attrs.get(10, b'\0'*4))[0] != self.bridges[leaf]:
                             raise RuntimeError('Access link is on the wrong bridge')
@@ -195,15 +220,18 @@ class MobilityIO:
         if self.mode == 'prewired':
             if self.active.get(host) != old:
                 raise RuntimeError('Robot has no confirmed active path: ' + host)
-            self.links[old].request(16, self.ports[old][host], flags=0, change=1)
+            # Block the old port silently, as when a robot roams without the old
+            # switch seeing a link drop. Downing the link would flush the FDB and
+            # withdraw the route within about 100 ms; a later first ARP then looks
+            # like a new MAC, skipping EVPN mobility sequence numbers and DAD.
+            self.links[old].set_port_state(self.ports[old][host], BR_STATE_DISABLED)
             self.active[host] = None
-            _, flags, _ = self.links[old].link(port)
-            if flags & 1:
+            if self.links[old].port_state(port) != BR_STATE_DISABLED:
                 raise RuntimeError('Old access link is still enabled: ' + host)
             observe(host, 'detached')
-            # No request to activate the new path is issued before old-down ACK
+            # No request to activate the new path is issued before old-port ACK
             # and readback. Failure leaves the robot disconnected.
-            self.links[new].request(16, self.ports[new][host], flags=1, change=1)
+            self.links[new].set_port_state(self.ports[new][host], BR_STATE_FORWARDING)
             self.active[host] = new
             observe(host, 'attached')
             self.links[new].wait_ready(port, self.bridges[new])

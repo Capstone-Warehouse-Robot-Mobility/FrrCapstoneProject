@@ -14,7 +14,9 @@ from bgp_capture import TcpBgpStream
 from bmp_stream import decode_bmp
 from experiment import Experiment, run_schedule
 from experiment_results import Assessment, CsvOutputs
-from benchmark_topology import leaves_for, neighbor_stale_seconds, router_config
+from benchmark_topology import (isolation_errors, leaves_for, neighbor_stale_seconds,
+                                park_port_disable_commands, park_port_up_commands, ports_not_enabled,
+                                router_config)
 
 
 def update(operation='advertise', sequence=7, ips=True):
@@ -156,6 +158,20 @@ class AssessmentTests(unittest.TestCase):
         self.route(70, 'withdraw', 'leaf1')
         self.assertEqual(self.a.summary()['unexplained_withdrawals'], 0)
 
+    def test_move_without_sequence_is_counted(self):
+        self.event('rt2', 3, source='bmp', operation='advertise', host='robot1', observer='leaf2',
+                   next_hop='10.0.0.2', mac='02:00:00:00:00:01', ip='45.0.1.1')
+        self.event('experiment', 4, phase='ended')
+        summary = self.a.summary()
+        self.assertEqual(summary['moves_without_mobility_sequence'], 1)
+        self.assertTrue(any('mobility sequence' in a['message'] for a in summary['alerts']))
+
+    def test_move_with_sequence_is_not_counted(self):
+        self.event('rt2', 3, source='bmp', operation='advertise', host='robot1', observer='leaf2',
+                   next_hop='10.0.0.2', mac='02:00:00:00:00:01', ip='45.0.1.1', mobility_sequence=4)
+        self.event('experiment', 4, phase='ended')
+        self.assertEqual(self.a.summary()['moves_without_mobility_sequence'], 0)
+
     def test_learning_warnings_are_unmeasured_without_bmp(self):
         for profile in ('reference', 'fdb', 'state'):
             with self.subTest(profile=profile):
@@ -167,6 +183,7 @@ class AssessmentTests(unittest.TestCase):
                 summary = self.a.summary()
                 self.assertIsNone(summary['moves_without_mac_ip'])
                 self.assertIsNone(summary['unexplained_withdrawals'])
+                self.assertIsNone(summary['moves_without_mobility_sequence'])
                 self.assertFalse(any('IP learning' in a['message'] for a in summary['alerts']))
 
     def test_learning_warnings_are_measured_with_bmp(self):
@@ -223,6 +240,50 @@ class AssessmentTests(unittest.TestCase):
 
 
 class ExperimentTests(unittest.TestCase):
+    def test_parked_port_comes_up_unable_to_learn_or_flood(self):
+        commands = park_port_up_commands('eth-robot1')
+        self.assertIn('learning off flood off mcast_flood off', commands[0])
+        self.assertEqual(commands[1], 'echo 0 > /sys/class/net/eth-robot1/brport/broadcast_flood')
+        self.assertTrue(commands[-1].endswith('eth-robot1 up'))
+        self.assertFalse(any('bridge_slave' in c or 'bcast_flood' in c for c in commands))
+
+    def test_parked_port_disable_is_last(self):
+        # Any later `ip link ... type bridge_slave` would return the port to forwarding.
+        commands = park_port_disable_commands('eth-robot1')
+        self.assertIn('state 0', commands[-1])
+        self.assertTrue(commands[-1].startswith('bridge link'))
+        self.assertFalse(any('state' in c for c in commands[:-1]))
+        self.assertIn('learning on flood on mcast_flood on', commands[0])
+        self.assertEqual(commands[1], 'echo 1 > /sys/class/net/eth-robot1/brport/broadcast_flood')
+        self.assertFalse(any('bridge_slave' in c for c in commands))
+
+    def test_parked_port_waits_for_kernel_to_enable_it(self):
+        links = [dict(ifname='eth-robot1', state='forwarding'), dict(ifname='eth-robot2', state='disabled')]
+        self.assertEqual(ports_not_enabled(links, ['eth-robot1', 'eth-robot2', 'eth-robot3']),
+                         ['eth-robot2', 'eth-robot3'])
+        self.assertEqual(ports_not_enabled(links, ['eth-robot1']), [])
+
+    def test_isolation_accepts_one_forwarding_leaf(self):
+        links = [dict(ifname='eth-robot1', state='forwarding', learning=True),
+                 dict(ifname='eth-robot2', state='disabled', learning=True),
+                 dict(ifname='eth-spine1', state='forwarding', learning=True)]
+        homes = {'robot1': 'leaf1', 'robot2': 'leaf2'}
+        self.assertEqual(isolation_errors(links, homes, 'leaf1'), [])
+
+    def test_isolation_rejects_second_forwarding_path(self):
+        links = [dict(ifname='eth-robot2', state='forwarding', learning=True)]
+        errors = isolation_errors(links, {'robot2': 'leaf2'}, 'leaf1')
+        self.assertIn('expected disabled', errors[0])
+
+    def test_isolation_rejects_missing_home_path_and_port(self):
+        links = [dict(ifname='eth-robot1', state='disabled', learning=True)]
+        self.assertIn('expected forwarding', isolation_errors(links, {'robot1': 'leaf1'}, 'leaf1')[0])
+        self.assertIn('not a bridge port', isolation_errors([], {'robot1': 'leaf1'}, 'leaf1')[0])
+
+    def test_isolation_rejects_learning_left_off(self):
+        links = [dict(ifname='eth-robot2', state='disabled', learning=False)]
+        self.assertIn('learning off', isolation_errors(links, {'robot2': 'leaf2'}, 'leaf1')[0])
+
     def test_neighbor_aging_outlasts_run(self):
         settings = Experiment(cycles=18, interval=10.0, recovery=15.0)
         self.assertEqual(neighbor_stale_seconds(settings), 195 + 3600)

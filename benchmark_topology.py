@@ -30,6 +30,59 @@ def neighbor_stale_seconds(settings):
     return min(2000000, math.ceil(settings.cycles * settings.interval + settings.recovery) + 3600)
 
 
+def park_port_up_commands(port):
+    """First step of parking an access port: bring it up unable to learn or flood.
+
+    A port must be up to be disabled, but the kernel enables it in a deferred link
+    event. Disabling it before that event lets the event return it to forwarding,
+    so wait for ports_not_enabled to be empty, then run park_port_disable_commands.
+    Without flooding, the waiting ports cannot form a loop between leaves.
+    """
+    # iproute2 5.15 has no broadcast flood option, so that flag is set through sysfs.
+    return [f'bridge link set dev {port} learning off flood off mcast_flood off',
+            f'echo 0 > /sys/class/net/{port}/brport/broadcast_flood',
+            f'ip link set dev {port} up']
+
+
+def park_port_disable_commands(port):
+    """Final step of parking an access port, once the kernel has enabled it.
+
+    Never use `ip link ... type bridge_slave` on a parked port: it silently returns
+    a disabled port to forwarding, connecting the robot to several leaves and
+    creating a broadcast loop through the fabric.
+    """
+    return [f'bridge link set dev {port} learning on flood on mcast_flood on',
+            f'echo 1 > /sys/class/net/{port}/brport/broadcast_flood',
+            f'bridge link set dev {port} state 0']
+
+
+def ports_not_enabled(links, ports):
+    """Return the ports the kernel has not finished enabling (`bridge -d -j link show`)."""
+    state = {link.get('ifname'): link.get('state') for link in links}
+    return [port for port in ports if state.get(port) != 'forwarding']
+
+
+def isolation_errors(links, homes, leaf):
+    """Compare `bridge -d -j link show` with where each robot should be attached.
+
+    The kernel can return a disabled port to forwarding (carrier or link recovery,
+    bridge restart, `ip link` slave changes), so this reads the actual state.
+    """
+    ports = {link.get('ifname'): link for link in links}
+    errors = []
+    for host, home in homes.items():
+        port = 'eth-' + host
+        link = ports.get(port)
+        expected = 'forwarding' if home == leaf else 'disabled'
+        if link is None:
+            errors.append(f'{leaf}/{port} is not a bridge port')
+        elif link.get('state') != expected:
+            errors.append(f"{leaf}/{port} is {link.get('state')}, expected {expected}")
+        elif not link.get('learning'):
+            errors.append(f'{leaf}/{port} has learning off')
+    return errors
+
+
 def router_config(name, leaves, spines, bmp=False):
     leaf = name in leaves
     lo = leaves[name]['lo'] if leaf else spines[name]

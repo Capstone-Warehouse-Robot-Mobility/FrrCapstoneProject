@@ -56,6 +56,7 @@ function renderSummary(){const d=state.data,m=d.metric,s=d.settings,r=d.summary;
     if(r.collection_gaps)notices.push(`${r.collection_gaps} collection gaps were recorded.`);
     if(r.generator_misses)notices.push(`${r.generator_misses} robot moves failed or were skipped.`);
     if(r.moves_without_mac_ip)notices.push(`${r.moves_without_mac_ip} moves have no MAC+IP advertisement from the destination leaf; local IP learning is unconfirmed.`);
+    if(r.moves_without_mobility_sequence)notices.push(`${r.moves_without_mobility_sequence} moves carried no EVPN mobility sequence, so they were not processed as MAC moves.`);
     if(r.unexplained_withdrawals)notices.push(`${r.unexplained_withdrawals} MAC+IP routes were withdrawn by the leaf hosting the robot without a move; check neighbor aging before interpreting this run.`);
     if(d.invalid_records)notices.push(`${d.invalid_records} unreadable journal records.`);
     if(d.ended&&finite(r.actual_moves_per_second)&&r.actual_moves_per_second<s.active/s.interval*.95)notices.push(`Requested load was not sustained: ${fmt(r.actual_moves_per_second)} of ${fmt(s.active/s.interval)} moves/s achieved.`);

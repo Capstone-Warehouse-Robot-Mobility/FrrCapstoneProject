@@ -80,7 +80,7 @@ class Assessment:
             scheduled = r.get('scheduled_monotonic')
             move = dict(move_id=r.get('move_id'), host=r['host'], old_leaf=r.get('old_leaf'),
                         new_leaf=r.get('new_leaf'), started=r['elapsed'], stimulus=None, attached=None,
-                        stimulus_sent=None, finished=None, local_bmp=None,
+                        stimulus_sent=None, finished=None, local_bmp=None, local_sequence=None,
                         scheduling_delay_ms=max(0, (r['monotonic']-scheduled)*1000) if scheduled else None,
                         skipped=phase == 'skipped', failed=False, gap=False, superseded=False, bmp={})
             self.moves[key] = move
@@ -140,6 +140,7 @@ class Assessment:
         if r['observer'] == move['new_leaf']:
             if move['local_bmp'] is None:
                 move['local_bmp'] = elapsed
+                move['local_sequence'] = r.get('mobility_sequence') or 0
             return
         if move['bmp'].get(r['observer']) is None:
             move['bmp'][r['observer']] = elapsed
@@ -199,6 +200,12 @@ class Assessment:
                          and not (m['failed'] or m['skipped'] or m['gap'])
                          for m in self.moves.values())
                      if self.ended and self.collects_bmp else None)
+        unsequenced = (sum(m['local_bmp'] is not None and not m['local_sequence']
+                           and not (m['failed'] or m['skipped'] or m['gap'])
+                           for m in self.moves.values())
+                       if self.ended and self.collects_bmp else None)
+        if unsequenced:
+            alerts.append(dict(level='warning', message=f'{unsequenced} moves carried no EVPN mobility sequence, so they were not processed as MAC moves.'))
         if unlearned:
             alerts.append(dict(level='unknown', message=f'{unlearned} moves have no MAC+IP advertisement from the destination leaf; local IP learning is unconfirmed.'))
         if self.unexplained_withdrawals:
@@ -223,6 +230,7 @@ class Assessment:
                     actual_moves_per_second=achieved, requested_moves_per_second=requested,
                     completed_moves=completed, generator=self.generator,
                     moves_without_mac_ip=unlearned,
+                    moves_without_mobility_sequence=unsequenced,
                     unexplained_withdrawals=self.unexplained_withdrawals if self.collects_bmp else None,
                     dad_entities=len(self.dad), collection_gaps=self.gaps, alerts=alerts,
                     qualification='unqualified', last_elapsed=self.last_time)

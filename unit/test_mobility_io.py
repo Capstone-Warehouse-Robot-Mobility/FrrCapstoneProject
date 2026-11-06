@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mobility_io import LinkControl, MobilityIO, attach_arp_reply_filter, namespace_socket, attr
+from mobility_io import (BR_STATE_DISABLED, BR_STATE_FORWARDING, LinkControl, MobilityIO,
+                         attach_arp_reply_filter, namespace_socket, attr)
 from experiment_results import Assessment
 
 
@@ -126,27 +127,49 @@ class MobilityTests(unittest.TestCase):
         io.ports = {'old': {'robot1': 11}, 'new': {'robot1': 12}}
         io.bridges = {'new': 7}
         events = []
-        io.links['old'].request.side_effect = lambda *a, **kw: events.append('old-down-ack')
-        io.links['old'].link.return_value = (11, 0, {})
-        io.links['new'].request.side_effect = lambda *a, **kw: events.append('new-up-ack')
+        io.links['old'].set_port_state.side_effect = lambda *a: events.append('old-down-ack')
+        io.links['old'].port_state.return_value = BR_STATE_DISABLED
+        io.links['new'].set_port_state.side_effect = lambda *a: events.append('new-up-ack')
         io.move('robot1', 'old', 'new', lambda h, phase: events.append(phase))
         self.assertLess(events.index('old-down-ack'), events.index('new-up-ack'))
         self.assertLess(events.index('detached'), events.index('attached'))
         self.assertEqual(io.active['robot1'], 'new')
+        io.links['old'].set_port_state.assert_called_once_with(11, BR_STATE_DISABLED)
+        io.links['new'].set_port_state.assert_called_once_with(12, BR_STATE_FORWARDING)
+        # The silent detach must not touch either link's admin state.
+        io.links['old'].request.assert_not_called()
+        io.links['new'].request.assert_not_called()
         # A successful ACK with an unexpectedly active old port must fail closed.
         io.active['robot1'] = 'old'
-        io.links['old'].link.return_value = (11, 1, {})
-        io.links['new'].request.reset_mock()
+        io.links['old'].port_state.return_value = BR_STATE_FORWARDING
+        io.links['new'].set_port_state.reset_mock()
         with self.assertRaisesRegex(RuntimeError, 'still enabled'):
             io.move('robot1', 'old', 'new', lambda *a: None)
-        io.links['new'].request.assert_not_called()
+        io.links['new'].set_port_state.assert_not_called()
         self.assertIsNone(io.active['robot1'])
-        # An old-down failure must likewise never activate a second link.
+        # An old-port failure must likewise never activate a second link.
         io.active['robot1'] = 'old'
-        io.links['old'].request.side_effect = OSError('down failed')
+        io.links['old'].set_port_state.side_effect = OSError('down failed')
         with self.assertRaises(OSError):
             io.move('robot1', 'old', 'new', lambda *a: None)
-        io.links['new'].request.assert_not_called()
+        io.links['new'].set_port_state.assert_not_called()
+
+    def test_port_state_request_is_af_bridge_setlink(self):
+        sock = MagicMock()
+        control = LinkControl(sock)
+        sock.recvmsg.return_value = (struct.pack('=IHHIIi', 20, 2, 0, 1, 0, 0), None, 0, None)
+        control.set_port_state(11, BR_STATE_DISABLED)
+        sent = sock.send.call_args[0][0]
+        _, kind, _, _, _ = struct.unpack_from('=IHHII', sent)
+        family, _, _, index, _, _ = struct.unpack_from('=BBHiII', sent, 16)
+        self.assertEqual((kind, family, index), (19, socket.AF_BRIDGE, 11))
+        self.assertEqual(sent[32:], attr(12 | 0x8000, attr(1, b'\x00')))
+
+    def test_prewired_setup_rejects_port_forwarding_on_wrong_leaf(self):
+        info = attr(5, attr(1, b'\x03'))
+        attrs = {10: struct.pack('=I', 7), 18: attr(4, b'bridge\0') + info}
+        self.assertEqual(LinkControl.parse_port_state(attrs), BR_STATE_FORWARDING)
+        self.assertIsNone(LinkControl.parse_port_state({}))
 
     def test_separate_stimulus_metrics_preserve_attachment_verdict(self):
         a = Assessment(dict(run_id='test', observers=['a', 'b'], vteps={'b': '10.0.0.2'},

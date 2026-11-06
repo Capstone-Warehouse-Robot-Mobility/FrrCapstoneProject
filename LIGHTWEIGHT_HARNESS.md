@@ -11,10 +11,26 @@ Linux access bridge connected to its stable eth0 and a pre-created veth path to
 each mobile leaf. All leaf endpoints are disabled before bridge setup; only the
 original attachment is enabled. Controller connectivity is unchanged.
 
-During a move, the old leaf endpoint is disabled through acknowledged Netlink,
-then read back to confirm IFF_UP is clear. Only then is the new endpoint enabled.
-This keeps break-before-make and leaves the robot disconnected if activation
-fails. Readiness and matching gateway ARP confirmation remain required. There
+All leaf links stay up. During a move, the old leaf's bridge port is set to
+`disabled` through acknowledged Netlink and read back; only then is the new port
+set to `forwarding`. A disabled port passes no traffic in either direction, so
+this keeps break-before-make and leaves the robot disconnected if activation
+fails. It also keeps the old leaf's FDB entry, so the old route stays until the
+new leaf advertises a higher mobility sequence, as in a silent roam. Downing the
+link instead withdraws the old route within about 100 ms, and any later first
+ARP is then processed as a new MAC with no sequence number and no DAD. Moves
+without a sequence are counted in `moves_without_mobility_sequence`. Namespace
+mobility still removes the port, so it does not exercise this path.
+
+The kernel can silently return a disabled port to forwarding: `ip link ... type
+bridge_slave` commands, the port's carrier or link recovering, or a bridge
+restart. Link recovery is deferred, so disabling a port right after bringing it
+up can lose that race; setup therefore waits for each parked port to be enabled,
+with learning and flooding off, and disables it last. A port returning to
+forwarding would attach a robot to several leaves and loop broadcasts through the
+fabric, so the harness reads every port's state after setup and before the
+workload, and aborts if a robot could forward through more than one leaf.
+ Readiness and matching gateway ARP confirmation remain required. There
 are no per-move subprocesses, namespace migrations, or FRR configuration changes.
 Interface indexes are cached outside the measured workload.
 

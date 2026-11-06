@@ -67,7 +67,9 @@ from evpn_monitor import EvpnMonitor
 from experiment import Experiment, run_schedule
 from mobility_io import MobilityIO
 from announce import announce
-from benchmark_topology import leaves_for, neighbor_stale_seconds, router_config, mobile_homes
+from benchmark_topology import (isolation_errors, leaves_for, mobile_homes, neighbor_stale_seconds,
+                                park_port_disable_commands, park_port_up_commands, ports_not_enabled,
+                                router_config)
 from bgp_capture import Capture, analyze_captures
 
 EXPERIMENT = Experiment.parse(json.loads(os.environ['CAPSTONE_EXPERIMENT'])) if os.environ.get('CAPSTONE_EXPERIMENT') else None
@@ -376,12 +378,35 @@ ip link set vni{l2vni} up
     prewired = EXPERIMENT and EXPERIMENT.mobility == 'prewired' and spec['l2vni'] == 1000
     access_hosts = homes if prewired else spec['hosts']
     commands = []
+    # Moves toggle forwarding, keeping the link up (see MobilityIO.move).
+    parked = [f'eth-{host}' for host in access_hosts if prewired and homes[host] != leaf]
     for host in access_hosts:
-        commands.append(f'ip link set dev eth-{host} master {l2br}')
-        state = 'up' if not prewired or homes[host] == leaf else 'down'
-        commands.append(f'ip link set dev eth-{host} {state}')
+        port = f'eth-{host}'
+        commands.append(f'ip link set dev {port} master {l2br}')
+        commands += park_port_up_commands(port) if port in parked else [f'ip link set dev {port} up']
     if commands:
-        node.cmd_raises('\n'.join(commands))
+        # A shell batch otherwise reports only its last command's status.
+        node.cmd_raises('\n'.join(['set -e'] + commands))
+    if parked:
+        until = time.monotonic() + 30
+        while True:
+            waiting = ports_not_enabled(json.loads(node.cmd_raises('bridge -d -j link show')), parked)
+            if not waiting:
+                break
+            if time.monotonic() >= until:
+                raise RuntimeError(f'{len(waiting)} access ports on {leaf} did not come up; first: {waiting[:3]}')
+            time.sleep(.05)
+        node.cmd_raises('\n'.join(['set -e'] + [c for port in parked for c in park_port_disable_commands(port)]))
+
+
+def _verify_access_isolation(tgen, homes):
+    "Fail closed unless each robot can forward through exactly its expected leaf."
+    errors = []
+    for leaf in _mobile_leaves():
+        links = json.loads(tgen.net[leaf].cmd_raises('bridge -d -j link show'))
+        errors += isolation_errors(links, homes, leaf)
+    if errors:
+        raise RuntimeError(f'{len(errors)} access ports break robot isolation; first: {errors[:3]}')
 
 
 def setup_module(mod):
@@ -401,6 +426,8 @@ def setup_module(mod):
     for leaf, spec in LEAVES.items():
         logger.info("Programming EVPN dataplane on %s", leaf)
         _setup_leaf_dataplane(tgen, leaf, spec)
+    if EXPERIMENT and EXPERIMENT.mobility == 'prewired':
+        _verify_access_isolation(tgen, mobile_homes(LEAVES))
 
     # Fix host MAC addresses to match the diagram.
     for spec in LEAVES.values():
@@ -911,6 +938,8 @@ def _run_experiment(tgen, placement):
     """Measure a scheduled workload without convergence or ping gating."""
     ring = _mobile_leaves()
     hosts = {h['host']: h for h in _monitor.hosts}
+    if EXPERIMENT.mobility == 'prewired':
+        _verify_access_isolation(tgen, placement)
     _monitor.record('experiment', phase='warmup', settings=EXPERIMENT.as_dict())
     if _monitor.collect_bmp:
         # Only the leaf VTEPs must be synced: they carry the robot routes.
