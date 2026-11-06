@@ -42,6 +42,12 @@ class Assessment:
         self.workload_started = False
         self.bmp_pipeline_lags = []
         self.bmp_routes_seen = False
+        # Workload window, by elapsed time: per-move cost counts only what moves caused.
+        self.workload_start = self.workload_end = None
+        self.mirror_routes = dict(advertise=0, withdraw=0)
+        self.mirror_messages = set()
+        self.bgpd_cpu_seconds = 0.0
+        self.cpu_last = {}
 
     def ingest(self, r):
         self.last_time = max(self.last_time, r['elapsed'])
@@ -56,8 +62,19 @@ class Assessment:
         if kind == 'experiment' and r.get('phase') == 'started':
             self.generator = r.get('generator')
             self.workload_started = True
+            self.workload_start = r['elapsed']
         if kind == 'experiment' and r.get('phase') == 'ended':
+            self.workload_end = r['elapsed']
+            # Deferred BMP is decoded after the workload ends; until then routes are not missing, just pending.
+            if not self.meta.get('bmp_deferred'):
+                self.ended = True
+        if kind == 'health' and r.get('status') == 'ended' and self.workload_end is not None:
+            # "Run finished" follows the decode; an interrupted run never reached workload end.
             self.ended = True
+        if kind == 'update_rx':
+            self._mirrored(r)
+        if kind == 'resource' and r.get('process') == 'bgpd':
+            self._bgpd_cpu(r)
         if kind == 'move':
             self._move(r)
         if kind == 'rt2' and r.get('source') == 'bmp':
@@ -70,6 +87,24 @@ class Assessment:
             self._bmp(r)
         if kind == 'dad_event':
             self._dad(r)
+
+    def _in_workload(self, elapsed):
+        return (self.workload_start is not None and elapsed >= self.workload_start
+                and (self.workload_end is None or elapsed <= self.workload_end))
+
+    def _mirrored(self, r):
+        # Every RT-2 route each router received, uncompressed, on bgpd's clock.
+        if not self._in_workload(r['elapsed']):
+            return
+        self.mirror_routes['advertise' if r.get('operation') == 'advertise' else 'withdraw'] += 1
+        self.mirror_messages.add((r.get('observer'), r.get('epoch'), r.get('message')))
+
+    def _bgpd_cpu(self, r):
+        # cpu_percent covers the interval since that router's previous sample.
+        observer, t = r.get('observer'), r['elapsed']
+        last, self.cpu_last[observer] = self.cpu_last.get(observer), t
+        if last is not None and r.get('cpu_percent') is not None and self._in_workload(t):
+            self.bgpd_cpu_seconds += r['cpu_percent'] / 100 * (t - last)
 
     def _dad(self, r):
         key = (r.get('observer'), r.get('mac'), r.get('ip') if r.get('source') == 'ip' else None)
@@ -204,8 +239,6 @@ class Assessment:
         if moved and duration:
             duration = max(duration, max(m['finished'] if m['finished'] is not None else m['stimulus'] for m in moved)-min(m['started'] for m in self.moves.values()))
         alerts = list(self.alerts.values())[-50:]
-        if counts.get('late'):
-            alerts.insert(0, dict(level='problem', message=f"{counts['late']} leaf/move BMP receipts exceeded the attachment deadline; this includes learning and observation delay."))
         if unknown and self.collects_bmp:
             alerts.append(dict(level='unknown', message=f'{unknown} leaf/move outcomes cannot be classified from BMP BGP RIB evidence.'))
         # Absence is only conclusive once the run ended with intact collection.
@@ -236,6 +269,8 @@ class Assessment:
         if unexplained:
             alerts.insert(0, dict(level='problem', message=f'{unexplained} MAC+IP routes were withdrawn by the leaf hosting the robot without a move; check neighbor aging before interpreting this run.'))
         completed = sum(m['finished'] is not None for m in moved)
+        per_move = lambda total: round(total / completed, 2) if completed and self.ended else None
+        mirrored = self.meta.get('bmp_mirror') and self.ended
         delivered = completed if self.generator in ('namespace_sockets_v1', 'prewired_links_v1') else len(moved)
         achieved = delivered/duration if duration else None
         requested = settings.get('active', 0)/settings['interval'] if settings.get('interval') else None
@@ -259,6 +294,16 @@ class Assessment:
                     unexplained_withdrawals=unexplained,
                     bmp_pipeline_lag_p95_ms=lag_p95, bmp_reliable=bmp_reliable,
                     dad_entities=len(self.dad), collection_gaps=self.gaps, alerts=alerts,
+                    bmp_mirror=bool(self.meta.get('bmp_mirror')),
+                    bmp_deferred=bool(self.meta.get('bmp_deferred')),
+                    mirror_rt2_advertisements=self.mirror_routes['advertise'] if mirrored else None,
+                    mirror_rt2_withdrawals=self.mirror_routes['withdraw'] if mirrored else None,
+                    mirror_update_messages=len(self.mirror_messages) if mirrored else None,
+                    mirror_ads_per_move=per_move(self.mirror_routes['advertise']) if mirrored else None,
+                    mirror_withdrawals_per_move=per_move(self.mirror_routes['withdraw']) if mirrored else None,
+                    mirror_messages_per_move=per_move(len(self.mirror_messages)) if mirrored else None,
+                    bgpd_cpu_seconds=round(self.bgpd_cpu_seconds, 3) if self.cpu_last else None,
+                    bgpd_cpu_ms_per_move=per_move(self.bgpd_cpu_seconds * 1000) if self.cpu_last else None,
                     qualification='unqualified', last_elapsed=self.last_time)
 
 
@@ -270,7 +315,8 @@ FIELDS = {
     'fdb': COMMON + ['operation', 'baseline', 'interface', 'ifindex', 'master', 'vlan', 'remote_vtep', 'flags', 'state', 'returned'],
     'resources': COMMON + ['process', 'pid', 'cpu_percent', 'rss_bytes', 'query_ms', 'queue_depth', 'host_cpu_percent', 'host_steal_percent'],
     'health': COMMON + ['status', 'detail', 'lost', 'epoch'],
-    'thread_cpu': COMMON + ['process', 'pid', 'threads'],
+    'update_rx': COMMON + ['peer', 'peer_as', 'peer_id', 'operation', 'rd', 'next_hop', 'mobility_sequence', 'source_timestamp', 'received_elapsed', 'message', 'nlri', 'epoch'],
+    'thread_cpu': COMMON + ['process', 'pid', 'threads', 'waits'],
     'queues': COMMON + ['bgp_send_bytes', 'bgp_receive_bytes', 'dplane_depth', 'dplane_max', 'dplane_errors', 'dplane_query_ms', 'dplane_error'],
 }
 

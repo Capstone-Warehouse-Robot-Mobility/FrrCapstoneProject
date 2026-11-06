@@ -8,6 +8,7 @@ The schedule is independent of routing convergence.
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from dataclasses import asdict, dataclass
 import math
+import os
 import random
 import threading
 from itertools import islice
@@ -16,6 +17,14 @@ import time
 # What each monitoring profile collects. BMP must also be configured on the routers.
 BMP_PROFILES = ("bmp", "bmp_fdb", "full")
 FDB_PROFILES = ("fdb", "bmp_fdb", "full")
+
+
+def bmp_mirror_enabled():
+    """BMP route mirroring, decoded after the run, so it needs deferred BMP decoding.
+
+    Set CAPSTONE_NO_MIRROR=1 for a comparison run that measures mirroring's own cost.
+    """
+    return os.environ.get('CAPSTONE_DEFER_BMP') == '1' and os.environ.get('CAPSTONE_NO_MIRROR') != '1'
 
 
 @dataclass(frozen=True)

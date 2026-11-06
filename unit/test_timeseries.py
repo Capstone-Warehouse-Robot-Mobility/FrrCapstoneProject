@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from router_observer import bgp_socket_queues, parse_dplane, thread_percentages, thread_ticks
+from router_observer import bgp_socket_queues, parse_dplane, thread_percentages, thread_ticks, thread_waits
 from experiment_results import Assessment
 from timeseries import TimeseriesStore, build, load_curve_point
 import os
@@ -56,6 +56,70 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(view['series']['mac_moves']['with_sequence'][0], 1)
         self.assertEqual(view['time'][0], 0)
         self.assertEqual(view['workload'], [0, 1])
+
+    def test_mirrored_updates_and_cpu_per_move(self):
+        journal = Journal()
+        journal.meta['bmp_mirror'] = True
+        rx = dict(host='robot1', mac='02:00:00:00:00:01', source='bmp_mirror', epoch=0)
+        journal.add('update_rx', 4, observer='leaf1', operation='advertise', message=1, **rx)  # before workload
+        journal.move()
+        journal.add('update_rx', 10.12, observer='spine1', operation='advertise', message=3, **rx)
+        journal.add('update_rx', 10.12, observer='spine1', operation='advertise', message=3, **dict(rx, ip='45.0.1.1'))
+        journal.add('update_rx', 10.14, observer='leaf1', operation='withdraw', message=6, **rx)
+        for observer, percent in (('leaf1', 50), ('leaf2', 20)):
+            journal.add('resource', 10, observer=observer, process='bgpd', cpu_percent=0)
+            journal.add('resource', 11, observer=observer, process='bgpd', cpu_percent=percent)
+        view = build(journal.meta, sorted(journal.records, key=lambda r: r['elapsed']))
+        per_move = view['series']['updates_per_move']
+        # Two routes in one UPDATE: two advertisements, one message; plus one withdrawal message.
+        self.assertEqual((per_move['advertisements'][0], per_move['withdrawals'][0], per_move['messages'][0]), (2, 1, 2))
+        self.assertEqual(view['series']['bgpd_cpu_ms_per_move'][0], 700.0)
+        rates = view['series']['messages_per_second']
+        self.assertEqual((rates['rt2_advertisements'][0], rates['rt2_withdrawals'][0]), (2, 1))
+        self.assertIsNone(rates['live_updates'])
+        journal.add('bmp_rate', 10.5, observer='spine1', updates=6, locrib=0)
+        journal.add('bmp_rate', 10.6, observer='leaf1', updates=3, locrib=2)
+        live = build(journal.meta, sorted(journal.records, key=lambda r: r['elapsed']))['series']['messages_per_second']
+        self.assertEqual((live['live_updates'][0], live['live_locrib'][0]), (9, 2))
+        assessment = Assessment(journal.meta)
+        for record in sorted(journal.records, key=lambda r: r['elapsed']):
+            assessment.ingest(record)
+        summary = assessment.summary()
+        self.assertEqual((summary['mirror_ads_per_move'], summary['mirror_withdrawals_per_move'],
+                          summary['mirror_messages_per_move']), (2, 1, 2))
+        self.assertEqual(summary['bgpd_cpu_ms_per_move'], 700.0)
+
+    def test_deferred_run_is_not_ended_until_decode_finishes(self):
+        journal = Journal()
+        journal.meta['bmp_deferred'] = True
+        journal.add('experiment', 9, phase='started', generator='prewired_links_v1')
+        journal.add('move', 9.1, host='robot1', move_id=1, phase='started', old_leaf='leaf1', new_leaf='leaf2')
+        journal.add('move', 9.5, host='robot1', move_id=1, phase='announcement_finished')
+        journal.add('experiment', 12, phase='ended')
+        a = Assessment(journal.meta)
+        for record in journal.records:
+            a.ingest(record)
+        pending = a.summary()
+        # Routes are decoded later: no false "no BMP routes" alarm yet, and the page keeps polling.
+        self.assertFalse(pending['ended'])
+        self.assertNotEqual(pending['bmp_reliable'], False)
+        a.ingest(dict(kind='health', elapsed=15, status='ended', detail='Run finished'))
+        self.assertTrue(a.summary()['ended'])
+
+    def test_cpu_wait_is_its_own_series(self):
+        journal = Journal()
+        journal.move()
+        journal.add('thread_cpu', 10.5, observer='leaf1', process='bgpd', threads={'bgpd': 30}, waits={'bgpd': 12.5})
+        journal.add('thread_cpu', 10.6, observer='leaf2', process='bgpd', threads={'bgpd': 10}, waits={'bgpd': 40})
+        series = build(journal.meta, sorted(journal.records, key=lambda r: r['elapsed']))['series']
+        self.assertEqual(series['cpu']['lines']['bgpd'][0], 30)
+        # Busiest-router convention, applied separately: the most-starved router may differ.
+        self.assertEqual(series['cpu_wait']['lines']['bgpd'][0], 40)
+
+    def test_thread_waits_reads_this_process(self):
+        waits = thread_waits(os.getpid())
+        self.assertTrue(waits)
+        self.assertTrue(all(value >= 0 for value in waits.values()))
 
     def test_incomplete_move_does_not_count_as_finished(self):
         journal = Journal()
@@ -206,6 +270,32 @@ class StoreTests(unittest.TestCase):
             (path / 'results.json').write_text(json.dumps(run))
             (path / 'control_plane.json').write_text('{}')
             self.assertTrue(load_curve_point(path)['valid'])
+
+    def test_load_point_counts_rt2_advertisements_per_move(self):
+        run = dict(run_id='0123456789ab', ended=True, experiment=dict(robots=8, active=8, leaves=4, profile='bmp_fdb'),
+                   actual_moves_per_second=8, requested_moves_per_second=8, completed_moves=3,
+                   sampled_response_p95_upper_ms=300, moves_without_mobility_sequence=0, bmp_reliable=True,
+                   collection_gaps=0)
+        diagnostics = dict(stages=dict(install=dict(p95_ms=120)),
+                           moves=[dict(advertisements=4, withdrawals=3),
+                                  dict(advertisements=6, withdrawals=5),
+                                  dict(advertisements=5, withdrawals=4)])
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)
+            (path / 'results.json').write_text(json.dumps(run))
+            (path / 'control_plane.json').write_text(json.dumps(diagnostics))
+            point = load_curve_point(path)
+            self.assertEqual(point['rt2_ads'], 15)
+            self.assertEqual(point['rt2_withdrawals'], 12)
+            self.assertEqual(point['rt2_ads_per_move'], 5.0)
+            self.assertEqual(point['rt2_withdrawals_per_move'], 4.0)
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)
+            (path / 'results.json').write_text(json.dumps(run))
+            (path / 'control_plane.json').write_text(json.dumps(dict(moves=[dict(advertisements=0, withdrawals=0)])))
+            point = load_curve_point(path)
+            self.assertIsNone(point['rt2_ads_per_move'])
+            self.assertIsNone(point['rt2_withdrawals_per_move'])
 
 
 class ObserverTests(unittest.TestCase):

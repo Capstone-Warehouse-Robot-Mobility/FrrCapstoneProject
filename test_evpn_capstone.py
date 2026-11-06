@@ -64,7 +64,7 @@ from lib.topogen import Topogen, get_topogen
 from lib.topolog import logger
 from move_hosts import in_parallel, move_hosts_to_next_leaf
 from evpn_monitor import EvpnMonitor
-from experiment import BMP_PROFILES, Experiment, run_schedule
+from experiment import BMP_PROFILES, Experiment, bmp_mirror_enabled, run_schedule
 from mobility_io import MobilityIO
 from announce import announce
 from benchmark_topology import (isolation_errors, leaves_for, mobile_homes, neighbor_stale_seconds,
@@ -78,6 +78,11 @@ pytestmark = [pytest.mark.bgpd, pytest.mark.evpn]
 
 # Shared anycast gateway MAC used by every SVI.
 ANYCAST_MAC = "00:00:5e:00:01:01"
+
+# A run ends once no router's Loc-RIB has changed for this long after the last move.
+SETTLE_QUIET_SECONDS = 5.0
+# How long a leaf may stay in BMP initial sync before its capture is reconnected.
+BMP_SYNC_RETRY_SECONDS = 10.0
 
 SPINES = {
     "spine1": "10.0.0.101",
@@ -442,7 +447,8 @@ def setup_module(mod):
         router.net.performance_logging = True
         bmp = (EXPERIMENT.profile if EXPERIMENT else 'full') in BMP_PROFILES
         config_path = Path(tgen.logdir) / (rname + '-capstone.conf')
-        config_path.write_text(router_config(rname, LEAVES, SPINES, bmp=bmp))
+        config_path.write_text(router_config(rname, LEAVES, SPINES, bmp=bmp,
+                                             mirror=bmp and bmp_mirror_enabled()))
         router.load_frr_config(str(config_path), daemons=['zebra', ('bgpd', '-M bmp' if bmp else '')])
 
     _monitor = EvpnMonitor(tgen, LEAVES, _viz_post, VISUALIZER_URL, EXPERIMENT, SPINES)
@@ -946,7 +952,14 @@ def _run_experiment(tgen, placement):
         # Spines are transit and legitimately stay in BMP "syncing" state.
         required = set(_monitor.observers)
         until = time.monotonic() + 60
+        retry = time.monotonic() + BMP_SYNC_RETRY_SECONDS
         while time.monotonic() < until and not required <= _monitor.bmp_ready:
+            if time.monotonic() >= retry:
+                # A leaf whose BGP sessions were down when BMP connected never reports
+                # sync done on stock FRR; a fresh BMP session once they are up does.
+                for leaf in sorted(required - _monitor.bmp_ready):
+                    _monitor.restart_bmp_capture(leaf)
+                retry = time.monotonic() + BMP_SYNC_RETRY_SECONDS
             time.sleep(.2)
         if not required <= _monitor.bmp_ready:
             _monitor.record('health', source='bmp', status='gap', detail='BMP baseline not ready before workload')
@@ -987,9 +1000,15 @@ def _run_experiment(tgen, placement):
         run_schedule(EXPERIMENT, placement, move, _monitor.record)
     finally:
         io.close()
-    _monitor.record('experiment', phase='recovery', seconds=EXPERIMENT.recovery)
-    time.sleep(EXPERIMENT.recovery)
-    _monitor.record('experiment', phase='ended')
+    if _monitor.collect_bmp:
+        # Run until every router's routes stop changing, however long that takes.
+        _monitor.record('experiment', phase='recovery', mode='until_settled', quiet_seconds=SETTLE_QUIET_SECONDS)
+        settled = _monitor.wait_until_settled(SETTLE_QUIET_SECONDS)
+        _monitor.record('experiment', phase='ended', settle_seconds=round(settled, 2))
+    else:
+        _monitor.record('experiment', phase='recovery', seconds=EXPERIMENT.recovery)
+        time.sleep(EXPERIMENT.recovery)
+        _monitor.record('experiment', phase='ended')
     if failures:
         raise RuntimeError(f'{len(failures)} generator moves failed; first failures: {failures[:3]}')
 

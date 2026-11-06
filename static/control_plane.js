@@ -4,7 +4,12 @@ const $ = id => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
 const COLORS = {route: '#2a78d6', fdb: '#eb6834', advertised: '#1baf7a', neutral: '#898781',
   bgpd: '#2a78d6', zebra: '#eb6834', dplane: '#1baf7a', bad: '#d03b3b'};
-const state = {run: null, data: null, curve: [], charts: [], loading: false, showUntrusted: false};
+const rt2StoredOn = localStorage.getItem('rt2FilterOn');
+const rt2StoredSince = localStorage.getItem('rt2Since');
+const state = {run: null, data: null, curve: [], charts: [], loading: false, showUntrusted: false,
+  rt2FilterOn: rt2StoredOn === null ? true : rt2StoredOn === '1',
+  rt2Since: rt2StoredSince === null || rt2StoredSince === '' ? Math.floor(new Date().setHours(0, 0, 0, 0) / 1000) : Number(rt2StoredSince)};
+if (rt2StoredOn === null || rt2StoredSince === null) persistRt2Filter();
 
 function el(tag, text, parent, className) {
   const node = document.createElement(tag);
@@ -40,6 +45,19 @@ function compact(v) {
   if (v >= 1e4) return `${number(v / 1e3)}K`;
   return number(v);
 }
+function localInput(ts) {
+  if (!ts) return '';
+  const d = new Date(ts * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function parseLocalInput(value) {
+  return value ? Math.floor(new Date(value).getTime() / 1000) : null;
+}
+function persistRt2Filter() {
+  localStorage.setItem('rt2FilterOn', state.rt2FilterOn ? '1' : '');
+  localStorage.setItem('rt2Since', state.rt2Since === null ? '' : String(state.rt2Since));
+}
 
 async function api(url) {
   const response = await fetch(url, {cache: 'no-store'});
@@ -49,8 +67,9 @@ async function api(url) {
 }
 
 // A card always has the same parts: question, optional headline, chart, three-line caption.
+let chartTarget = null;
 function card(spec) {
-  const root = el('section', null, $('cp-charts'), 'cp-card');
+  const root = el('section', null, chartTarget || $('cp-charts'), 'cp-card');
   root.setAttribute('aria-label', spec.title);
   el('h2', spec.title, root);
   el('p', spec.question, root, 'cp-question');
@@ -190,15 +209,81 @@ const hasData = values => values && values.some(finite);
 const notMeasured = (body, what, how) => empty(body, `${what} not measured in this run`, how);
 const lighterProfile = 'Runs started from the dashboard now collect this. Older runs and other profiles may not have it.';
 
-function renderLoadCurve() {
-  const every = state.curve.filter(p => finite(p.route_ms) || finite(p.fdb_ms));
+function scatterByRobots(body, points, spec) {
+  // One dot per run against moving robots; hollow dots failed a trust check.
+  const robots = p => finite(p.active) ? p.active : p.robots;
+  legend(body, spec.series.map(item => ({name: item.name, color: item.color, mark: 'dot'})));
+  const plot = el('div', null, body, 'cp-plot');
+  const width = Math.max(320, plot.clientWidth || 900), height = spec.height || 280;
+  const box = {left: 58, right: width - 18, top: 30, bottom: height - 44};
+  const root = svg('svg', {viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': spec.label}, plot);
+  const maxX = niceMax(Math.max(...points.map(p => robots(p) || 0)) * 1.08);
+  const maxY = niceMax(Math.max(...points.flatMap(p => spec.series.map(item => item.value(p)).filter(finite))) * 1.08);
+  const X = v => box.left + v / maxX * (box.right - box.left), Y = v => box.bottom - v / maxY * (box.bottom - box.top);
+  for (const v of ticks(maxY, 4)) {
+    svg('line', {x1: box.left, x2: box.right, y1: Y(v), y2: Y(v), stroke: v ? 'var(--cp-grid)' : 'var(--cp-axis)'}, root);
+    svg('text', {x: box.left - 8, y: Y(v) + 4, 'text-anchor': 'end'}, root, compact(v));
+  }
+  for (const v of ticks(maxX, 6)) svg('text', {x: X(v), y: box.bottom + 18, 'text-anchor': 'middle'}, root, number(v));
+  svg('text', {x: 0, y: 14, class: 'title'}, root, spec.yTitle);
+  svg('text', {x: (box.left + box.right) / 2, y: height - 7, 'text-anchor': 'middle', class: 'title'}, root, 'Moving robots');
+  const tip = el('div', null, plot, 'cp-tip');
+  tip.hidden = true;
+  const dot = (point, item) => {
+    const value = item.value(point);
+    if (!finite(value)) return;
+    const selected = point.run_id === state.run;
+    const mark = svg('circle', {cx: X(robots(point)), cy: Y(value), r: selected ? 7 : 5,
+      fill: point.valid ? item.color : 'var(--cp-surface)', stroke: point.valid ? (selected ? '#0b0b0b' : 'var(--cp-surface)') : item.color, 'stroke-width': 2}, root);
+    mark.addEventListener('pointerenter', () => {
+      tip.hidden = false; tip.replaceChildren();
+      el('b', `${point.robots} robots, ${point.active ?? '?'} moving`, tip);
+      for (const [label, text] of [['Rate', `${number(point.moves_per_second)} moves/s`], [item.name, `${number(value)}${item.unit || ''}`], ...spec.rows(point), ['Trusted', point.valid ? 'yes' : 'no']]) {
+        const line = el('div', null, tip); el('span', label, line); el('em', text, line);
+      }
+      const scale = plot.clientWidth / width, left = X(robots(point)) * scale;
+      tip.style.left = `${left + tip.offsetWidth + 22 > plot.clientWidth ? left - tip.offsetWidth - 12 : left + 12}px`;
+      tip.style.top = `${Math.max(0, Y(value) * scale - 30)}px`;
+    });
+    mark.addEventListener('pointerleave', () => { tip.hidden = true; });
+  };
+  for (const point of [...points].sort((a, b) => (a.run_id === state.run) - (b.run_id === state.run))) {
+    for (const item of spec.series) dot(point, item);
+  }
+}
+function renderAdsPerMove() {
+  const since = state.rt2FilterOn && state.rt2Since ? state.rt2Since : null;
+  const visible = since === null ? state.curve : state.curve.filter(p => (p.started_utc || 0) >= since);
+  // Exact counts from BMP route mirroring; runs without it are not shown.
+  const every = visible.filter(p => p.mirror && finite(p.mirror_ads_per_move));
   const trusted = every.filter(p => p.valid);
   const points = state.showUntrusted ? every : trusted;
-  const c = card({title: '1. Load vs delay', question: 'Does delay stay flat as we add load, or does it bend upward?',
-    headline: trusted.length ? `${trusted.length} trusted runs, up to ${number(Math.max(...trusted.map(p => p.moves_per_second)))} moves/s` : null,
-    measures: 'P95 delay from a robot attaching until remote leaves had its MAC+IP route and FDB entry. Each dot is one run.',
-    matters: 'This is the main result: it shows how much load the control plane handles before slowing down.',
-    bad: 'A sharp upward bend. That is where overload begins.'});
+  const robots = p => finite(p.active) ? p.active : p.robots;
+  const c = card({title: '1. RT-2 updates per move as robots scale', question: 'Does each robot move generate more and more route updates, and cost bgpd more CPU, as you move more robots?',
+    headline: trusted.length ? `${trusted.length} trusted runs, up to ${number(Math.max(...trusted.map(p => robots(p) || 0)))} moving robots` : null,
+    measures: 'RT-2 routes every router received (BMP route mirroring, every message, nothing merged) divided by completed moves, and bgpd CPU time summed over all routers per move. Each dot is one run.',
+    matters: 'If updates per move climb with robot count, each move is becoming more expensive, not just more frequent. If CPU per move climbs while updates stay flat, the cost is in processing, not in extra messages.',
+    bad: 'An upward slope as robot count grows. A flat line means the cost per move is stable.'});
+  const filterRow = el('div', null, c.body, 'cp-filter');
+  const filterToggle = el('label', null, filterRow, 'cp-toggle');
+  const filterCheck = el('input', null, filterToggle);
+  filterCheck.type = 'checkbox'; filterCheck.checked = state.rt2FilterOn;
+  filterToggle.append(document.createTextNode(' Only runs since'));
+  const filterInput = el('input', null, filterRow);
+  filterInput.type = 'datetime-local';
+  filterInput.value = localInput(state.rt2Since);
+  filterInput.disabled = !state.rt2FilterOn;
+  filterCheck.addEventListener('change', () => {
+    state.rt2FilterOn = filterCheck.checked;
+    filterInput.disabled = !state.rt2FilterOn;
+    persistRt2Filter();
+    render();
+  });
+  filterInput.addEventListener('change', () => {
+    state.rt2Since = parseLocalInput(filterInput.value);
+    persistRt2Filter();
+    render();
+  });
   const untrusted = every.length - trusted.length;
   if (untrusted) {
     const toggle = el('label', null, c.body, 'cp-toggle');
@@ -207,173 +292,105 @@ function renderLoadCurve() {
     box.addEventListener('change', () => { state.showUntrusted = box.checked; render(); });
     toggle.append(document.createTextNode(`Also show ${untrusted} untrusted runs (hollow)`));
   }
-  if (!points.length) return empty(c.body, every.length ? 'No trusted runs yet' : 'No finished runs yet', every.length ? 'Tick the box above to see untrusted runs.' : 'Finish a run to see it here.');
+  if (!points.length) return empty(c.body, every.length ? 'No trusted runs yet' : 'No finished runs with BMP mirroring yet', every.length ? 'Tick the box above to see untrusted runs.' : 'Finish a run to see it here. Try a few robot counts to draw the curve.');
   const selected = every.find(p => p.run_id === state.run);
   if (selected && !selected.valid && !state.showUntrusted) el('p', 'The selected run is not plotted because it failed a trust check.', c.body, 'cp-question');
-  legend(c.body, [{name: 'Route at remote leaves', color: COLORS.route, mark: 'dot'}, {name: 'FDB at remote leaves', color: COLORS.fdb, mark: 'dot'}]);
-  const plot = el('div', null, c.body, 'cp-plot');
-  const width = Math.max(320, plot.clientWidth || 900), height = 280;
-  const box = {left: 58, right: width - 18, top: 30, bottom: height - 44};
-  const root = svg('svg', {viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': 'Delay against moves per second, one dot per run'}, plot);
-  const maxX = niceMax(Math.max(...points.map(p => p.moves_per_second)) * 1.08);
-  const maxY = niceMax(Math.max(...points.flatMap(p => [p.route_ms, p.fdb_ms].filter(finite))) * 1.08);
-  const X = v => box.left + v / maxX * (box.right - box.left), Y = v => box.bottom - v / maxY * (box.bottom - box.top);
-  for (const v of ticks(maxY, 4)) {
-    svg('line', {x1: box.left, x2: box.right, y1: Y(v), y2: Y(v), stroke: v ? 'var(--cp-grid)' : 'var(--cp-axis)'}, root);
-    svg('text', {x: box.left - 8, y: Y(v) + 4, 'text-anchor': 'end'}, root, compact(v));
+  scatterByRobots(c.body, points, {label: 'RT-2 updates per move against moving robot count, one dot per run',
+    yTitle: 'RT-2 routes received / move',
+    rows: p => [['Total routes received', number(p.mirror_ads)], ['UPDATE messages / move', number(p.mirror_messages_per_move)]],
+    series: [{name: 'Advertisements / move', color: COLORS.route, value: p => p.mirror_ads_per_move},
+             {name: 'Withdrawals / move', color: COLORS.fdb, value: p => p.mirror_withdrawals_per_move}]});
+  const cpuPoints = points.filter(p => finite(p.bgpd_cpu_ms_per_move));
+  if (cpuPoints.length) {
+    el('h3', 'bgpd CPU per move', c.body).style.cssText = 'margin:10px 0 0;font-size:13px';
+    scatterByRobots(c.body, cpuPoints, {label: 'bgpd CPU time per move against moving robot count, one dot per run', height: 220,
+      yTitle: 'bgpd CPU ms / move (all routers)', rows: () => [],
+      series: [{name: 'bgpd CPU / move', color: COLORS.bgpd, value: p => p.bgpd_cpu_ms_per_move, unit: ' ms'}]});
   }
-  for (const v of ticks(maxX, 6)) svg('text', {x: X(v), y: box.bottom + 18, 'text-anchor': 'middle'}, root, number(v));
-  svg('text', {x: 0, y: 14, class: 'title'}, root, 'P95 delay (ms)');
-  svg('text', {x: (box.left + box.right) / 2, y: height - 7, 'text-anchor': 'middle', class: 'title'}, root, 'Achieved moves per second');
-  const tip = el('div', null, plot, 'cp-tip');
-  tip.hidden = true;
-  const dot = (point, value, color, name) => {
-    if (!finite(value)) return;
-    const selected = point.run_id === state.run;
-    const mark = svg('circle', {cx: X(point.moves_per_second), cy: Y(value), r: selected ? 7 : 5,
-      fill: point.valid ? color : 'var(--cp-surface)', stroke: point.valid ? (selected ? '#0b0b0b' : 'var(--cp-surface)') : color, 'stroke-width': 2}, root);
-    mark.addEventListener('pointerenter', () => {
-      tip.hidden = false; tip.replaceChildren();
-      el('b', `${point.robots} robots, ${point.active} moving`, tip);
-      for (const [label, text] of [['Rate', `${number(point.moves_per_second)} moves/s`], [name, `${number(value)} ms`], ['Trusted', point.valid ? 'yes' : 'no'], ['Leaves', number(point.leaves)]]) {
-        const line = el('div', null, tip); el('span', label, line); el('em', text, line);
-      }
-      const scale = plot.clientWidth / width, left = X(point.moves_per_second) * scale;
-      tip.style.left = `${left + tip.offsetWidth + 22 > plot.clientWidth ? left - tip.offsetWidth - 12 : left + 12}px`;
-      tip.style.top = `${Math.max(0, Y(value) * scale - 30)}px`;
-    });
-    mark.addEventListener('pointerleave', () => { tip.hidden = true; });
-  };
-  for (const point of [...points].sort((a, b) => (a.run_id === state.run) - (b.run_id === state.run))) {
-    dot(point, point.route_ms, COLORS.route, 'Route');
-    dot(point, point.fdb_ms, COLORS.fdb, 'FDB');
+  table(c.body, ['Run', 'Robots / moving', 'Ads / move', 'Withdrawals / move', 'UPDATEs / move', 'bgpd CPU ms / move', 'Trusted'],
+    [...points].sort((a, b) => (robots(a) || 0) - (robots(b) || 0)).map(p => [p.run_id, `${p.robots} / ${p.active}`, number(p.mirror_ads_per_move), number(p.mirror_withdrawals_per_move),
+      number(p.mirror_messages_per_move), number(p.bgpd_cpu_ms_per_move), p.valid ? 'Yes' : 'No']));
+}
+function renderMessages(data) {
+  const rates = data.series.messages_per_second;
+  const exact = rates && hasData(rates.rt2_advertisements);
+  const lines = [];
+  if (exact) {
+    lines.push({name: 'RT-2 advertisements received / s', color: COLORS.route, values: rates.rt2_advertisements},
+               {name: 'RT-2 withdrawals received / s', color: COLORS.fdb, values: rates.rt2_withdrawals});
   }
-  table(c.body, ['Run', 'Robots / moving', 'Moves/s', 'Route (ms)', 'FDB (ms)', 'Trusted'],
-    [...points].sort((a, b) => a.moves_per_second - b.moves_per_second).map(p => [p.run_id, `${p.robots} / ${p.active}`, number(p.moves_per_second), number(p.route_ms), number(p.fdb_ms), p.valid ? 'Yes' : 'No']));
-}
-function renderFlow(data) {
-  const flow = data.series.in_progress || {};
-  const lines = [];
-  if (flow.advertised) lines.push({name: 'Waiting for new leaf to advertise', color: COLORS.advertised, values: flow.advertised});
-  if (flow.routes) lines.push({name: 'Waiting for MAC+IP route at all leaves', color: COLORS.route, values: flow.routes});
-  if (flow.fdb) lines.push({name: 'Waiting for FDB at all leaves', color: COLORS.fdb, values: flow.fdb});
-  const busiest = lines.slice().sort((a, b) => peakOf(b.values) - peakOf(a.values))[0];
-  const final = lines.map(line => line.values[line.values.length - 1]);
-  const stuck = data.ended ? Math.max(0, ...final) : 0;
-  const c = card({title: '2. Moves through the control plane', question: 'Is any stage falling behind?',
-    headline: busiest ? `Peak ${number(peakOf(busiest.values))} moves in progress${stuck ? ` · ${number(stuck)} never finished` : ' · all finished'}` : null,
-    measures: 'Moves started but not yet through each stage, averaged over each interval.',
-    matters: 'This is work in progress, so it shows which stage is holding moves up.',
-    bad: 'A line that keeps rising, or stays above zero after moves stop. If only the FDB line lags, BGP is fine and table programming is behind.'});
-  if (!lines.length) return notMeasured(c.body, 'Move progress', lighterProfile);
-  linePlot(c.body, data, {label: 'Moves in progress at each stage over time', yTitle: 'Average moves in progress', lines});
-  if (!flow.fdb) el('p', 'FDB stage not measured in this run.', c.body, 'cp-question');
-}
-function renderDelay(data) {
-  const route = data.series.route_delay, fdb = data.series.fdb_delay;
-  const parts = [];
-  if (hasData(route)) parts.push(`Route peak ${number(peakOf(route))} ms`);
-  if (hasData(fdb)) parts.push(`FDB peak ${number(peakOf(fdb))} ms`);
-  const c = card({title: '3. Route vs FDB delay', question: 'Are leaves slowing down as the run goes on?', headline: parts.join(' · ') || null,
-    measures: 'P95 time from a robot’s first ARP until remote leaves received its MAC route and updated their FDB.',
-    matters: 'Forwarding can lag even when routing is up to date. Traffic follows the FDB, not the route table.',
-    bad: 'Either line climbing during the run, or the gap between them growing.'});
-  if (!hasData(route) && !hasData(fdb)) return notMeasured(c.body, 'Delay', lighterProfile);
-  const lines = [];
-  if (hasData(route)) lines.push({name: 'Route at remote leaves', color: COLORS.route, values: route});
-  if (hasData(fdb)) lines.push({name: 'FDB at remote leaves', color: COLORS.fdb, values: fdb});
-  linePlot(c.body, data, {label: 'Route and FDB delay over time', yTitle: 'P95 delay (ms)', unit: ' ms', lines,
-    reference: {value: data.route_budget_ms, label: `${number(data.route_budget_ms)} ms target`}});
-}
-function renderChurn(data) {
-  const churn = data.series.churn;
-  const c = card({title: '4. Route churn', question: 'How much routing change is the overlay handling?',
-    headline: churn ? `Peak per leaf: ${number(peakOf(churn.advertisements))} advertisements/s · ${number(peakOf(churn.withdrawals))} withdrawals/s` : null,
-    measures: 'BGP route messages each leaf receives per second, including MAC-only routes. Moves per second are shown beneath.',
-    matters: 'This is the load behind every other graph.',
-    bad: 'Messages continuing after robots stop moving, which means the overlay is still catching up.'});
-  if (!churn) return notMeasured(c.body, 'Route churn', lighterProfile);
-  linePlot(c.body, data, {label: 'Route messages per second over time', yTitle: 'Messages per second, per leaf', lines: [
-    {name: 'Advertisements', color: COLORS.route, values: churn.advertisements},
-    {name: 'Withdrawals', color: COLORS.fdb, values: churn.withdrawals}]});
+  if (rates && hasData(rates.live_updates)) lines.push({name: 'BGP UPDATE messages received / s', color: COLORS.neutral, values: rates.live_updates, dashed: exact});
+  const c = card({title: '2. RT-2 messages during this run', question: 'How many route messages are flowing through the fabric as the run happens?',
+    headline: lines.length ? `Peak ${number(peakOf(lines[0].values))} ${exact ? 'RT-2 advertisements' : 'UPDATE messages'} per second across all routers` : null,
+    measures: exact
+      ? 'RT-2 routes all routers received each second, by FRR’s own timestamp (BMP route mirroring). The dashed line counts whole UPDATE messages; one message can carry several routes.'
+      : 'BGP UPDATE messages all routers received each second, counted live by the BMP capture. Exact RT-2 counts appear when the run finishes.',
+    matters: 'This is the message load behind every move. It should rise and fall with the move rate below.',
+    bad: 'Messages that keep coming after robots stop moving, or that grow faster than the move rate.'});
+  if (!lines.length) return notMeasured(c.body, 'Message rate', 'Runs with deferred BMP decoding and route mirroring collect this.');
+  linePlot(c.body, data, {label: 'Route messages per second over time', yTitle: 'Per second, all routers', lines});
   el('h3', 'Robot moves per second', c.body).style.cssText = 'margin:10px 0 0;font-size:13px';
   linePlot(c.body, data, {label: 'Robot moves per second over time', yTitle: 'Moves per second', height: 170,
     lines: [{name: 'Moves', color: COLORS.neutral, values: data.series.moves_per_second}]});
 }
+function renderCostPerMove(data) {
+  const updates = data.series.updates_per_move, cpu = data.series.bgpd_cpu_ms_per_move;
+  const c = card({title: '3. Cost per move during this run', question: 'Within this run, does each move get more expensive as time goes on?',
+    headline: updates ? `Peak ${number(peakOf(updates.advertisements))} advertisements · ${number(peakOf(updates.withdrawals))} withdrawals received per move` : null,
+    measures: 'For moves starting in each interval: RT-2 routes all routers received about that robot until its next move (BMP route mirroring), and bgpd CPU across all routers divided by the moves started.',
+    matters: 'This is the per-run view behind graph 1: amplification shows up here as a rising line while the move rate stays steady.',
+    bad: 'Lines rising while moves per second stays flat.'});
+  if (!updates && !hasData(cpu)) return notMeasured(c.body, 'Per-move cost', 'Runs with BMP route mirroring (deferred BMP decoding) collect this.');
+  if (updates) linePlot(c.body, data, {label: 'RT-2 routes received per move over time', yTitle: 'Received per move', lines: [
+    {name: 'Advertisements / move', color: COLORS.route, values: updates.advertisements},
+    {name: 'Withdrawals / move', color: COLORS.fdb, values: updates.withdrawals},
+    {name: 'UPDATE messages / move', color: COLORS.neutral, values: updates.messages, dashed: true}]});
+  else el('p', data.ended ? 'This run had no BMP route mirroring, so updates per move were not measured.'
+    : 'Updates per move appear when the run finishes: mirrored messages are decoded after the run.', c.body, 'cp-question');
+  if (hasData(cpu)) {
+    el('h3', 'bgpd CPU per move (all routers)', c.body).style.cssText = 'margin:10px 0 0;font-size:13px';
+    linePlot(c.body, data, {label: 'bgpd CPU per move over time', yTitle: 'CPU ms per move', unit: ' ms', height: 200,
+      lines: [{name: 'bgpd CPU / move', color: COLORS.bgpd, values: cpu}]});
+  }
+}
+function renderFdb(data) {
+  const fdb = data.series.fdb_delay;
+  const c = card({title: '5. FDB install delay', question: 'How long until remote leaves forward traffic to the robot’s new location?',
+    headline: hasData(fdb) ? `Peak P95 ${number(peakOf(fdb))} ms` : null,
+    measures: 'P95 time from a robot’s first ARP until each remote leaf’s kernel FDB pointed to its new leaf.',
+    matters: 'Traffic follows the FDB, not the route table, so this is when the move really takes effect.',
+    bad: 'A line climbing during the run as more robots move.'});
+  if (!hasData(fdb)) return notMeasured(c.body, 'FDB delay', 'The BMP + FDB profile collects this.');
+  linePlot(c.body, data, {label: 'FDB install delay over time', yTitle: 'P95 delay (ms)', unit: ' ms',
+    lines: [{name: 'FDB at remote leaves', color: COLORS.fdb, values: fdb}]});
+}
 function renderCpu(data) {
-  const cpu = data.series.cpu;
-  const lines = cpu ? [{name: cpu.kind === 'thread' ? 'bgpd main thread' : 'bgpd process', color: COLORS.bgpd, values: cpu.lines.bgpd},
-    {name: cpu.kind === 'thread' ? 'zebra main thread' : 'zebra process', color: COLORS.zebra, values: cpu.lines.zebra}] : [];
-  if (cpu && cpu.kind === 'thread') lines.push({name: 'zebra_dplane thread', color: COLORS.dplane, values: cpu.lines.zebra_dplane});
-  const busiest = lines.filter(l => hasData(l.values)).sort((a, b) => peakOf(b.values) - peakOf(a.values))[0];
-  const c = card({title: '5. Busiest thread CPU', question: 'How close are the routing daemons to their limit?',
-    headline: busiest ? `Busiest: ${busiest.name}, peak ${number(peakOf(busiest.values))}%` : null,
-    measures: 'CPU used by each FRR thread on its busiest router. 100% means one full core.',
-    matters: 'One saturated thread can stall the control plane while total CPU still looks fine.',
-    bad: 'A line staying near 100%. Brief spikes are normal.'});
+  const cpu = data.series.cpu, wait = data.series.cpu_wait;
+  const threadLines = source => [{name: 'bgpd main thread', color: COLORS.bgpd, values: source.lines.bgpd},
+    {name: 'zebra main thread', color: COLORS.zebra, values: source.lines.zebra},
+    {name: 'zebra_dplane thread', color: COLORS.dplane, values: source.lines.zebra_dplane}];
+  const used = cpu ? (cpu.kind === 'thread' ? threadLines(cpu) : [{name: 'bgpd process', color: COLORS.bgpd, values: cpu.lines.bgpd},
+    {name: 'zebra process', color: COLORS.zebra, values: cpu.lines.zebra}]) : [];
+  const waiting = wait ? threadLines(wait) : [];
+  const busiest = used.filter(l => hasData(l.values)).sort((a, b) => peakOf(b.values) - peakOf(a.values))[0];
+  const starved = waiting.filter(l => hasData(l.values)).sort((a, b) => peakOf(b.values) - peakOf(a.values))[0];
+  const parts = [];
+  if (busiest) parts.push(`Busiest: ${busiest.name}, peak ${number(peakOf(busiest.values))}%`);
+  if (starved) parts.push(`longest wait: ${starved.name}, peak ${number(peakOf(starved.values))}%`);
+  const c = card({title: '4. CPU used vs waiting for CPU', question: 'Are the routing daemons busy, or is the machine starving them?',
+    headline: parts.join(' · ') || null,
+    measures: 'Top: CPU each FRR thread used, on its busiest router (100% = one full core). Bottom: share of time the same thread was ready to run but had no free core (kernel scheduler wait).',
+    matters: 'High use with low wait means FRR is doing more work: a real control-plane cost. Low use with high wait means the laptop is the limit, not FRR.',
+    bad: 'A thread pinned near 100% used, or waiting climbing as robots increase. Waiting means results at that load say more about this machine than about FRR.'});
   if (!cpu) return notMeasured(c.body, 'Daemon CPU', lighterProfile);
   if (cpu.kind === 'process') el('p', 'This older run recorded whole-process CPU only, so a saturated thread could be hidden.', c.body, 'cp-question');
-  if (hasData(data.series.host_cpu)) lines.push({name: 'Whole host, all cores', color: COLORS.neutral, values: data.series.host_cpu, dashed: true});
-  linePlot(c.body, data, {label: 'CPU by thread over time', yTitle: 'CPU (%)', unit: '%', max: 100, lines, bridge: 3});
+  if (hasData(data.series.host_cpu)) used.push({name: 'Whole host, all cores', color: COLORS.neutral, values: data.series.host_cpu, dashed: true});
+  el('h3', 'CPU used', c.body).style.cssText = 'margin:10px 0 0;font-size:13px';
+  linePlot(c.body, data, {label: 'CPU used by thread over time', yTitle: 'CPU used (%)', unit: '%', max: 100, lines: used, bridge: 3});
+  el('h3', 'Waiting for a CPU', c.body).style.cssText = 'margin:10px 0 0;font-size:13px';
+  if (!wait) return el('p', 'Scheduler wait was not recorded for this run; runs from now on collect it.', c.body, 'cp-question');
+  linePlot(c.body, data, {label: 'Time waiting for a CPU by thread over time', yTitle: 'Waiting (% of time)', unit: '%', height: 200, lines: waiting, bridge: 3});
 }
-function renderQueues(data) {
-  const socket = data.series.bgp_queue, dplane = data.series.dplane_queue;
-  const c = card({title: '6. Backlog queues', question: 'Is work piling up faster than it is processed?',
-    headline: hasData(socket) ? `BGP peak ${number(peakOf(socket))} bytes${hasData(dplane) ? ` · Zebra peak ${number(peakOf(dplane))} entries` : ''}` : null,
-    measures: 'Bytes waiting on BGP sockets, and updates waiting in Zebra’s dataplane queue, on the busiest router.',
-    matters: 'Queues grow before delay gets bad, so they give the earliest warning.',
-    bad: 'A queue that keeps growing and only drains after moves stop. Brief spikes are normal.'});
-  if (!hasData(socket) && !hasData(dplane)) return notMeasured(c.body, 'Queue depth', lighterProfile);
-  const pair = el('div', null, c.body, 'cp-pair');
-  // Both columns must exist before either chart measures its width.
-  const left = hasData(socket) ? el('div', null, pair) : null;
-  const right = hasData(dplane) ? el('div', null, pair) : null;
-  if (left) {
-    el('h3', 'BGP socket queue', left);
-    linePlot(left, data, {label: 'BGP socket queue over time', yTitle: 'Bytes queued', height: 220, bridge: 3, minMax: 1000, lines: [{name: 'BGP sockets', color: COLORS.route, values: socket}]});
-  }
-  if (right) {
-    el('h3', 'Zebra dataplane queue (sampled every 5 s)', right);
-    linePlot(right, data, {label: 'Zebra dataplane queue over time', yTitle: 'Entries queued', height: 220, bridge: 8, minMax: 4, lines: [{name: 'Dataplane queue', color: COLORS.fdb, values: dplane}]});
-  }
-}
-function renderDisagreement(data) {
-  const values = data.series.disagreement;
-  const c = card({title: '7. Leaf disagreement', question: 'How long do leaves disagree about where a robot is?',
-    headline: hasData(values) ? `Peak ${number(peakOf(values))} ms` : null,
-    measures: 'P95 time between the first and last remote leaf updating its FDB for the same move.',
-    matters: 'During this window, some leaves may still send the robot’s traffic to its old location.',
-    bad: 'A window that widens as load grows. Small gaps during churn are normal.'});
-  if (!hasData(values)) return notMeasured(c.body, 'Leaf disagreement', lighterProfile);
-  linePlot(c.body, data, {label: 'Leaf disagreement window over time', yTitle: 'P95 window (ms)', unit: ' ms', lines: [{name: 'Disagreement window', color: COLORS.route, values}]});
-}
-function renderMacHealth(data) {
-  const mac = data.series.mac_moves;
-  const dad = data.series.dad || [];
-  const total = dad.reduce((a, b) => a + b, 0);
-  const missing = mac ? mac.without_sequence.reduce((a, b) => a + b * data.bin_seconds, 0) : 0;
-  const c = card({title: '8. MAC move health', question: 'Did FRR treat each event as a real MAC move?',
-    headline: mac ? `${number(missing)} moves without a sequence · ${number(total)} DAD warnings` : null,
-    measures: 'Moves per second, split by whether the route carried a mobility sequence, plus duplicate-address (DAD) warnings.',
-    matters: 'Without sequence numbers, the test skips EVPN’s mobility logic and results do not reflect real roaming.',
-    bad: 'Moves with no sequence, or DAD warnings spreading across robots.'});
-  if (!mac) return notMeasured(c.body, 'MAC move health', lighterProfile);
-  const peak = Math.max(1, ...mac.with_sequence.map((v, i) => v + mac.without_sequence[i]));
-  legend(c.body, [{name: 'With sequence', color: COLORS.route}, {name: 'No sequence', color: COLORS.bad}, {name: 'DAD warnings (mark above bar)', color: COLORS.fdb, mark: 'dot'}]);
-  const frame = timeFrame(c.body, data, {label: 'Moves with and without a sequence over time', yTitle: 'Moves per second', max: niceMax(peak * 1.15)});
-  const step = (frame.box.right - frame.box.left) / Math.max(1, data.time.length - 1);
-  const wide = Math.max(1, Math.min(24, step - 2));
-  data.time.forEach((t, i) => {
-    const good = mac.with_sequence[i], bad = mac.without_sequence[i], x = frame.X(t) - wide / 2;
-    if (good) svg('rect', {x, y: frame.Y(good), width: wide, height: frame.Y(0) - frame.Y(good), fill: COLORS.route}, frame.root);
-    if (bad) svg('rect', {x, y: frame.Y(good + bad), width: wide, height: Math.max(1, frame.Y(good) - frame.Y(good + bad) - (good ? 2 : 0)), fill: COLORS.bad}, frame.root);
-    if (dad[i]) svg('circle', {cx: frame.X(t), cy: frame.Y(good + bad) - 8, r: 4, fill: COLORS.fdb, stroke: 'var(--cp-surface)', 'stroke-width': 2}, frame.root);
-  });
-  attachHover(frame, data, [{name: 'With sequence', values: mac.with_sequence, unit: '/s'}, {name: 'No sequence', values: mac.without_sequence, unit: '/s'},
-    {name: 'DAD warnings', values: dad}]);
-  table(c.body, ['Seconds', 'With sequence (/s)', 'No sequence (/s)', 'DAD warnings'], data.time.map((t, i) => [number(t), number(mac.with_sequence[i]), number(mac.without_sequence[i]), number(dad[i])]));
-}
-
 function renderTrust(data) {
   const box = $('cp-trust');
   box.replaceChildren();
@@ -402,12 +419,15 @@ function render() {
   const s = data.settings || {};
   $('cp-settings').textContent = `${s.robots ?? '?'} robots, ${s.active ?? '?'} moving · every ${s.interval ?? '?'} s · ${s.leaves ?? '?'} leaves · ${s.cycles ?? '?'} moves per robot · ${data.profile} profile${data.ended ? '' : ' · running'}`;
   renderTrust(data);
-  renderLoadCurve();
+  chartTarget = charts;
+  renderAdsPerMove();
   if (!data.time || !data.time.length) {
     empty(charts, data.ended ? 'This run never started moving robots' : 'Waiting for robots to start moving', data.ended ? 'It stopped during setup, so there is no workload to graph. Check the test log.' : 'Graphs appear once the workload begins.');
+    chartTarget = null;
     return;
   }
-  renderFlow(data); renderDelay(data); renderChurn(data); renderCpu(data); renderQueues(data); renderDisagreement(data); renderMacHealth(data);
+  renderMessages(data); renderCostPerMove(data); renderCpu(data); renderFdb(data);
+  chartTarget = null;
 }
 async function load() {
   if (!state.run || state.loading) return;

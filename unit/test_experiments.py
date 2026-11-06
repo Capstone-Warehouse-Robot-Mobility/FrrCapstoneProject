@@ -1,5 +1,6 @@
 """Regression checks for protocol decoding, uncertainty and experiment isolation."""
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -11,7 +12,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bgp_decode import decode_update
 from bgp_capture import TcpBgpStream
-from bmp_stream import decode_bmp
+from bmp_stream import capture_session, decode_bmp, decode_captured
 from experiment import Experiment, run_schedule
 from experiment_results import Assessment, CsvOutputs
 from benchmark_topology import (isolation_errors, leaves_for, neighbor_stale_seconds,
@@ -54,6 +55,210 @@ class ProtocolTests(unittest.TestCase):
         event = decode_bmp(2, b'\x00' * 42)[0]
         self.assertEqual(event['status'], 'peer_down')
         self.assertNotEqual(event['status'], 'gap')
+
+    def test_deferred_capture_decodes_rt2_with_timestamps(self):
+        bmp_header = struct.pack('!BB8s16sI4sII', 3, 0, b'\x00'*8, b'\x00'*16, 65000, b'\x0a\x00\x00\x01', 100, 0)
+        body = bmp_header + update(sequence=9)
+        frame = struct.pack('!BIB', 3, len(body) + 6, 0) + body
+        health = b'\x00' * 42
+        health_frame = struct.pack('!BIB', 3, len(health) + 6, 2) + health
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)
+            raw = path / 'leaf1.bmp'
+            frames = path / 'leaf1.bmp.frames'
+            raw.write_bytes(frame + health_frame)
+            frames.write_text(json.dumps({'t': 123.456, 'epoch': 2}) + '\n'
+                              + json.dumps({'t': 124.0, 'epoch': 2}) + '\n')
+            events = decode_captured(raw, frames)
+            self.assertEqual(len(events), 1)
+            event = events[0]
+            self.assertEqual(event['kind'], 'rt2')
+            self.assertEqual(event['mac'], '02:00:00:00:00:01')
+            self.assertEqual(event['ip'], '45.0.1.1')
+            self.assertEqual(event['mobility_sequence'], 9)
+            self.assertEqual(event['view'], 'loc-rib')
+            self.assertAlmostEqual(event['received_monotonic'], 123.456)
+            self.assertEqual(event['epoch'], 2)
+
+    def test_capture_session_writes_replayable_frames(self):
+        # Drives the real capture loop and file modes, which a decode-only test misses.
+        import socket
+        peer = struct.pack('!BB8s16sI4sII', 3, 0, b'\x00'*8, b'\x00'*16, 65000, b'\x0a\x00\x00\x01', 100, 0)
+        eor_attr = b'\x80\x0f\x03\x00\x19\x46'
+        eor_body = b'\x00\x00' + len(eor_attr).to_bytes(2, 'big') + eor_attr
+        eor = b'\xff'*16 + struct.pack('!HB', len(eor_body)+19, 2) + eor_body
+
+        def frame(kind, body):
+            return struct.pack('!BIB', 3, len(body) + 6, kind) + body
+
+        wire = (frame(4, b'\x00\x00\x00\x05hello') + frame(0, peer + update(sequence=1))
+                + frame(0, peer + eor) + frame(0, peer + update(sequence=2)))
+        emitted = []
+        server, client = socket.socketpair()
+        with tempfile.TemporaryDirectory() as name:
+            raw_path = Path(name) / 'leaf1.bmp'
+            frames_path = Path(name) / 'leaf1.bmp.frames'
+            server.sendall(wire)
+            server.close()
+            with client, raw_path.open('ab') as raw, frames_path.open('a') as frames:
+                with self.assertRaises(ConnectionError):
+                    capture_session(client, raw, frames, 0, emitted.append)
+            self.assertEqual(raw_path.read_bytes(), wire)
+            self.assertEqual(len(frames_path.read_text().splitlines()), 4)
+            self.assertIn('ready', [e.get('status') for e in emitted])
+            rates = [e for e in emitted if e['kind'] == 'bmp_rate']
+            self.assertEqual(sum(e['locrib'] for e in rates), 3)
+            self.assertIsNotNone(rates[-1]['last_change'])
+            events = decode_captured(raw_path, frames_path)
+        self.assertEqual([e['mobility_sequence'] for e in events], [1, 2])
+        self.assertEqual([e['after_ready'] for e in events], [False, True])
+
+    def test_deferred_decode_records_rt2(self):
+        # The monitor step that turns a saved capture into journal records.
+        from evpn_monitor import EvpnMonitor
+        peer = struct.pack('!BB8s16sI4sII', 3, 0, b'\x00'*8, b'\x00'*16, 65000, b'\x0a\x00\x00\x01', 100, 0)
+        body = peer + update(sequence=3)
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)
+            (path / 'leaf1.bmp').write_bytes(struct.pack('!BIB', 3, len(body) + 6, 0) + body)
+            (path / 'leaf1.bmp.frames').write_text(json.dumps({'t': 12.5, 'epoch': 0}) + '\n')
+            (path / 'leaf2.bmp').write_bytes(b'\x03\x00')  # truncated capture
+            (path / 'leaf2.bmp.frames').write_text('{"t": 1}\n')
+            monitor = EvpnMonitor.__new__(EvpnMonitor)
+            monitor.path, monitor.bmp_observers = path, ['leaf1', 'leaf2']
+            monitor.by_mac = {'02:00:00:00:00:01': {'host': 'robot1'}}
+            monitor.by_ip, monitor.started, monitor.started_utc = {}, 0.0, 0.0
+            recorded = []
+            monitor.record = lambda kind, blocking=False, **fields: recorded.append((kind, fields))
+            monitor._decode_captured_bmp()
+        self.assertEqual(len(recorded), 1)
+        kind, fields = recorded[0]
+        self.assertEqual(kind, 'rt2')
+        self.assertEqual((fields['host'], fields['observer'], fields['monotonic']), ('robot1', 'leaf1', 12.5))
+        self.assertNotIn('kind', fields)
+
+    def test_mirrored_update_decodes_with_sender_and_frr_clock(self):
+        # RFC 7854 Route Mirroring as FRR sends it: global peer header, then TLVs.
+        from evpn_monitor import EvpnMonitor
+        peer = struct.pack('!BB8s16sI4sII', 0, 0, b'\x00'*8, b'\x00'*16, 65000, bytes([10, 0, 0, 101]), 100, 250000)
+        message = update(sequence=5)
+        mirror = peer + struct.pack('!HH', 0, len(message)) + message
+        lost = peer + struct.pack('!HHH', 1, 2, 1)
+        wire = b''.join(struct.pack('!BIB', 3, len(b) + 6, 6) + b for b in (mirror, lost))
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)
+            (path / 'leaf3.bmp').write_bytes(wire)
+            (path / 'leaf3.bmp.frames').write_text(json.dumps({'t': 70.5, 'epoch': 0}) + '\n'
+                                                   + json.dumps({'t': 71.0, 'epoch': 0}) + '\n')
+            monitor = EvpnMonitor.__new__(EvpnMonitor)
+            monitor.path, monitor.bmp_observers = path, ['leaf3']
+            monitor.by_mac, monitor.by_ip = {'02:00:00:00:00:01': {'host': 'robot1'}}, {}
+            monitor.started, monitor.started_utc = 20.0, 60.0
+            monitor.router_ids = {'10.0.0.101': 'spine1'}
+            recorded = []
+            monitor.record = lambda kind, blocking=False, **fields: recorded.append((kind, fields))
+            monitor._decode_captured_bmp()
+        (kind, rx), (gap_kind, gap) = recorded
+        self.assertEqual(kind, 'update_rx')
+        self.assertEqual((rx['observer'], rx['peer'], rx['host'], rx['mobility_sequence']), ('leaf3', 'spine1', 'robot1', 5))
+        self.assertAlmostEqual(rx['source_timestamp'], 100.25)
+        # FRR time 100.25 is 40.25 s after the run's UTC start, so 60.25 on the run's monotonic clock.
+        self.assertAlmostEqual(rx['monotonic'], 60.25)
+        self.assertAlmostEqual(rx['received_elapsed'], 50.5)
+        self.assertEqual((rx['message'], rx['nlri']), (0, 1))
+        self.assertEqual((gap_kind, gap['status'], gap['source']), ('health', 'gap', 'bmp_mirror'))
+
+    def test_bmp_reconnect_is_not_a_collection_gap(self):
+        from evpn_monitor import EvpnMonitor
+
+        class FakeProcess:
+            def __init__(self):
+                self.stopped = False
+            def poll(self):
+                return 0 if self.stopped else None
+            def terminate(self):
+                self.stopped = True
+            def wait(self, timeout=None):
+                return 0
+        monitor = EvpnMonitor.__new__(EvpnMonitor)
+        monitor.path, monitor.defer_bmp = Path('/tmp'), True
+        started, recorded = [], []
+        monitor._start_extra = lambda observer, script, args: started.append((observer, args)) or FakeProcess()
+        monitor.record = lambda kind, **fields: recorded.append((kind, fields))
+        monitor.bmp_captures = {}
+        monitor._start_bmp_capture('leaf4')
+        first = monitor.bmp_captures['leaf4']
+        monitor.restart_bmp_capture('leaf4')
+        self.assertTrue(first.stopped and first.intentional_stop)
+        self.assertIsNot(monitor.bmp_captures['leaf4'], first)
+        self.assertEqual([o for o, _ in started], ['leaf4', 'leaf4'])
+        self.assertIn('--capture-only', started[1][1])
+        self.assertEqual([(k, f['status']) for k, f in recorded], [('health', 'reconnected')])
+        # The assessment counts only gap, error and paused as interruptions.
+        from experiment_results import Assessment
+        a = Assessment(dict(run_id='x', observers=['leaf4'], hosts=[], experiment=dict(profile='bmp')))
+        a.ingest(dict(kind='health', elapsed=1, **recorded[0][1]))
+        self.assertEqual(a.gaps, 0)
+
+    def test_settle_wait_lasts_until_routes_stop_changing(self):
+        from evpn_monitor import EvpnMonitor
+        monitor = EvpnMonitor.__new__(EvpnMonitor)
+        monitor.lock = threading.Lock()
+        monitor.last_route_change = None
+        changes = []
+
+        def churn():
+            for _ in range(3):  # a route change every 0.1 s for 0.3 s
+                time.sleep(.1)
+                with monitor.lock:
+                    monitor.last_route_change = time.monotonic()
+                changes.append(time.monotonic())
+        worker = threading.Thread(target=churn)
+        began = time.monotonic()
+        worker.start()
+        waited = monitor.wait_until_settled(quiet=.2, poll=.01)
+        worker.join()
+        self.assertGreaterEqual(began + waited, changes[-1] + .2 - .02)
+
+    def test_capture_counts_mirrored_updates_not_keepalives(self):
+        import socket
+        peer = struct.pack('!BB8s16sI4sII', 0, 0, b'\x00'*8, b'\x00'*16, 65000, bytes([10, 0, 0, 101]), 100, 0)
+        keepalive = b'\xff'*16 + struct.pack('!HB', 19, 4)
+        def mirror(message):
+            body = peer + struct.pack('!HH', 0, len(message)) + message
+            return struct.pack('!BIB', 3, len(body) + 6, 6) + body
+        server, client = socket.socketpair()
+        emitted = []
+        with tempfile.TemporaryDirectory() as name:
+            raw_path, frames_path = Path(name) / 'spine1.bmp', Path(name) / 'spine1.bmp.frames'
+            server.sendall(mirror(update()) + mirror(keepalive) + mirror(update(sequence=2)))
+            server.close()
+            with client, raw_path.open('ab') as raw, frames_path.open('a') as frames:
+                with self.assertRaises(ConnectionError):
+                    capture_session(client, raw, frames, 0, emitted.append)
+        rates = [e for e in emitted if e['kind'] == 'bmp_rate']
+        self.assertEqual((sum(e['updates'] for e in rates), sum(e['locrib'] for e in rates)), (2, 0))
+
+    def test_mirror_config_only_with_deferred_decode(self):
+        from benchmark_topology import router_config
+        from experiment import bmp_mirror_enabled
+        leaves = {'leaf1': dict(lo='10.0.0.1', l2vni=1000)}
+        config = router_config('leaf1', leaves, {'spine1': '10.0.0.101'}, bmp=True, mirror=True)
+        self.assertIn('  bmp mirror\n', config)
+        self.assertIn(' bmp mirror buffer-limit 67108864\n', config)
+        self.assertNotIn('bmp mirror', router_config('leaf1', leaves, {'spine1': '10.0.0.101'}, bmp=True))
+        saved = {k: os.environ.pop(k, None) for k in ('CAPSTONE_DEFER_BMP', 'CAPSTONE_NO_MIRROR')}
+        try:
+            self.assertFalse(bmp_mirror_enabled())
+            os.environ['CAPSTONE_DEFER_BMP'] = '1'
+            self.assertTrue(bmp_mirror_enabled())
+            os.environ['CAPSTONE_NO_MIRROR'] = '1'
+            self.assertFalse(bmp_mirror_enabled())
+        finally:
+            for key, value in saved.items():
+                os.environ.pop(key, None)
+                if value is not None:
+                    os.environ[key] = value
 
     def test_tcp_split_multiple_pdus_retransmit_and_out_of_order(self):
         stream = TcpBgpStream()

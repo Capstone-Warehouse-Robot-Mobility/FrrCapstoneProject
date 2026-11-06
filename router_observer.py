@@ -35,6 +35,23 @@ def thread_ticks(pid):
     return ticks
 
 
+def thread_waits(pid):
+    """Return seconds each thread name spent runnable but waiting for a CPU.
+
+    schedstat's second field is run-queue wait in nanoseconds. A daemon can show
+    low CPU use while starved: then it is waiting, not idle.
+    """
+    waits = {}
+    for task in Path(f'/proc/{pid}/task').iterdir():
+        try:
+            name = (task / 'comm').read_text().strip()
+            wait = int((task / 'schedstat').read_text().split()[1]) / 1e9
+        except (OSError, IndexError, ValueError):
+            continue  # The thread exited, or the kernel lacks schedstat.
+        waits[name] = waits.get(name, 0) + wait
+    return waits
+
+
 def thread_percentages(old, new, seconds):
     if not seconds or seconds <= 0:
         return {}
@@ -104,12 +121,13 @@ def main():
                     percent = 100 * (cpu-last[1]) / (now-last[2]) if last and last[0] == pid else None
                     previous[daemon] = pid, cpu, now
                     emit('resource', process=daemon, pid=pid, cpu_percent=percent, rss_bytes=rss)
-                    ticks = thread_ticks(pid)
+                    ticks, waits = thread_ticks(pid), thread_waits(pid)
                     before = previous_threads.get(daemon)
                     if before and before[0] == pid:
                         emit('thread_cpu', process=daemon, pid=pid,
-                             threads=thread_percentages(before[1], ticks, now - before[2]))
-                    previous_threads[daemon] = pid, ticks, now
+                             threads=thread_percentages(before[1], ticks, now - before[2]),
+                             waits=thread_percentages(before[3], waits, now - before[2]))
+                    previous_threads[daemon] = pid, ticks, now, waits
                 except (OSError, ValueError, IndexError) as error:
                     emit('health', source='resources', status='unavailable', detail=f'{daemon}: {error}')
             try:

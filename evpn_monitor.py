@@ -19,7 +19,7 @@ import urllib.request
 import uuid
 
 from bgp_decode import route_key
-from experiment import BMP_PROFILES, FDB_PROFILES
+from experiment import BMP_PROFILES, FDB_PROFILES, bmp_mirror_enabled
 from experiment_results import Assessment, CsvOutputs, save_results
 from router_observer import process_sample
 
@@ -89,9 +89,10 @@ class EvpnMonitor:
         self.tgen, self.post, self.url = tgen, post, url
         self.experiment = experiment
         self.profile = experiment.profile if experiment else 'full'
-        self.collect_fdb = self.profile in FDB_PROFILES
-        self.collect_state = self.profile in ('state', 'full')
+        self.collect_fdb = self.profile in FDB_PROFILES and os.environ.get('CAPSTONE_NO_FDB') != '1'
+        self.collect_state = self.profile in ('state', 'full') and os.environ.get('CAPSTONE_NO_STATE') != '1'
         self.collect_bmp = self.profile in BMP_PROFILES
+        self.defer_bmp = os.environ.get('CAPSTONE_DEFER_BMP') == '1'
         hosts = {host: dict(host=host, ip=addr[0].split('/')[0], mac=addr[1], vni=spec['l2vni'], home_leaf=leaf)
                  for leaf, spec in leaves.items() for host, addr in spec['hosts'].items()}
         names = os.environ.get("EVPN_MONITOR_HOSTS", ','.join(h for h in hosts if h != 'controller')).split(',')
@@ -109,6 +110,11 @@ class EvpnMonitor:
         self.path = Path(os.environ.get("EVPN_MONITOR_OUTPUT", "/tmp/capstone-monitor")) / self.run_id
         self.path.mkdir(parents=True)
         self.bmp_observers = self.observers + list(spines or {})
+        # Mirrored UPDATEs name their sender by BGP router-id, which is each router's loopback.
+        self.router_ids = {**{s['lo']: n for n, s in leaves.items()}, **{lo: n for n, lo in (spines or {}).items()}}
+        self.bmp_mirror = self.collect_bmp and bmp_mirror_enabled()
+        # Monotonic time of the latest Loc-RIB change seen on any router; drives the settle wait.
+        self.last_route_change = None
         binary = str(Path(next(iter(tgen.routers().values())).daemondir) / 'bgpd')
         build = subprocess.run([binary, '--version'], capture_output=True, text=True, timeout=5).stdout
         self.meta = dict(run_id=self.run_id, hosts=self.hosts, observers=self.observers,
@@ -119,6 +125,8 @@ class EvpnMonitor:
                          kernel=os.uname().release, experiment=experiment.as_dict() if experiment else {},
                          profile=self.profile, build=build, coverage_build='--enable-gcov' in build,
                          vteps={n: s['lo'] for n, s in leaves.items()}, bmp_observers=self.bmp_observers,
+                         bmp_mirror=self.bmp_mirror, bmp_deferred=self.collect_bmp and self.defer_bmp,
+                         router_ids=self.router_ids,
                          state_coverage='BMP Loc-RIB events for the verdict; vtysh state sampling disabled; kernel FDB collected as a secondary signal',
                          bmp_timestamp_precision_seconds=1, overhead_qualified=False)
         (self.path / 'run.json').write_text(json.dumps(self.meta, indent=2))
@@ -136,6 +144,7 @@ class EvpnMonitor:
         self.next_query = 0
         self.extra_children = []
         self.extra_readers = []
+        self.bmp_captures = {}
         self.bmp_routes = {}
         self.bmp_ready = set()
         self.listeners_stopping = False
@@ -153,7 +162,7 @@ class EvpnMonitor:
     def write_meta(self):
         (self.path / 'run.json').write_text(json.dumps(self.meta, indent=2))
 
-    def record(self, kind, **fields):
+    def record(self, kind, blocking=False, **fields):
         now = fields.pop('monotonic', time.monotonic())
         with self.lock:
             self.sequence += 1
@@ -163,7 +172,10 @@ class EvpnMonitor:
                           monotonic=now, elapsed=now-self.started,
                           utc=datetime.now(timezone.utc).isoformat(), gaps_total=self.gaps, **fields)
             try:
-                self.queue.put_nowait(record)
+                if blocking:
+                    self.queue.put(record)
+                else:
+                    self.queue.put_nowait(record)
             except queue.Full:
                 self.lost += 1
                 self.history.entries.clear()
@@ -212,8 +224,10 @@ class EvpnMonitor:
                     if time.monotonic() >= next_results:
                         save_results(self.path, self.assessment)
                         next_results = time.monotonic() + 2
-                    if batch:
-                        self.post(dict(action='MONITOR_BATCH', run_id=self.run_id, records=batch))
+                    # Mirrored UPDATEs are bulk, after-run evidence; the live feed doesn't use them.
+                    live = [r for r in batch if r['kind'] != 'update_rx']
+                    if live:
+                        self.post(dict(action='MONITOR_BATCH', run_id=self.run_id, records=live))
         except Exception as error:
             self.post(dict(action='MONITOR_ERROR', detail='Recording failed: ' + str(error)))
             self.stop_event.set()
@@ -289,6 +303,10 @@ class EvpnMonitor:
                 event.pop('monotonic', None)
                 event['observer'] = observer
                 event['pipeline_lag_ms'] = max(0, (time.monotonic() - stamp) * 1000)
+                changed = event.pop('last_change', None) if kind == 'bmp_rate' else stamp if kind == 'rt2' else None
+                if changed is not None:
+                    with self.lock:
+                        self.last_route_change = max(self.last_route_change or changed, changed)
                 host = self.by_mac.get(event.get('mac')) or self.by_ip.get(event.get('ip'))
                 if host:
                     event['host'] = host['host']
@@ -320,17 +338,47 @@ class EvpnMonitor:
                 self.record(kind, monotonic=stamp, **event)
             except (ValueError, KeyError) as error:
                 self.record('health', source='bmp', observer=observer, status='gap', detail=str(error))
-        if not self.stop_event.is_set():
+        if not self.stop_event.is_set() and not getattr(process, 'intentional_stop', False):
             self.record('health', observer=observer, status='gap', detail='Telemetry observer stopped')
 
     def _start_extra(self, observer, script, arguments):
-        process = self.tgen.net[observer].popen(
-            [sys.executable, '-u', str(Path(__file__).with_name(script))] + arguments,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        # Keep tracebacks: a helper that dies otherwise only shows up as a gap.
+        with (self.path / f'{observer}.{Path(script).stem}.stderr').open('a') as errors:
+            process = self.tgen.net[observer].popen(
+                [sys.executable, '-u', str(Path(__file__).with_name(script))] + arguments,
+                stdout=subprocess.PIPE, stderr=errors, text=True)
         reader = threading.Thread(target=self._extra_reader, args=(observer, process), daemon=True)
         self.extra_children.append(process)
         self.extra_readers.append(reader)
         reader.start()
+        return process
+
+    def _start_bmp_capture(self, observer):
+        self.bmp_captures[observer] = self._start_extra(
+            observer, 'bmp_stream.py', ['--raw', str(self.path / (observer + '.bmp'))]
+            + (['--capture-only'] if self.defer_bmp else []))
+
+    def restart_bmp_capture(self, observer):
+        """Reconnect one router's BMP session so FRR runs a fresh initial sync.
+
+        Stock FRR sends the Loc-RIB end-of-sync marker once per BGP neighbor that
+        is up. A router whose neighbors were still down when BMP connected never
+        sends one; once they are up, a new session gets the marker. The capture
+        appends to the same files, so the decode keeps one ordered record.
+        """
+        old = self.bmp_captures.get(observer)
+        if old is not None:
+            old.intentional_stop = True  # not a collection gap
+            if old.poll() is None:
+                old.terminate()
+            try:
+                old.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                old.kill()
+                old.wait()
+        self.record('health', source='bmp', observer=observer, status='reconnected',
+                    detail='BMP capture reconnected: initial sync never reported done')
+        self._start_bmp_capture(observer)
 
     def _query(self, observer, command):
         if self.stop_event.wait(max(0, self.next_query-time.monotonic())):
@@ -372,7 +420,7 @@ class EvpnMonitor:
         try:
             if self.collect_bmp:
                 for leaf in self.bmp_observers:
-                    self._start_extra(leaf, 'bmp_stream.py', ['--raw', str(self.path / (leaf + '.bmp'))])
+                    self._start_bmp_capture(leaf)
             for leaf in self.bmp_observers:
                 self._start_extra(leaf, 'router_observer.py', ['--log', str(Path(self.tgen.gears[leaf].gearlogdir) / 'zebra.log')])
             while not self.stop_event.is_set():
@@ -463,6 +511,52 @@ class EvpnMonitor:
             for reader in self.extra_readers:
                 reader.join(timeout=2)
 
+    def wait_until_settled(self, quiet=5.0, poll=0.25):
+        """Block until no router's Loc-RIB has changed for `quiet` seconds; return the wait.
+
+        There is deliberately no upper limit: the run ends when the control plane
+        is done. The dashboard's Stop button interrupts this with SIGINT.
+        """
+        began = time.monotonic()
+        while True:
+            with self.lock:
+                last = max(self.last_route_change or began, began)
+            if time.monotonic() - last >= quiet:
+                return time.monotonic() - began
+            time.sleep(poll)
+
+    def _decode_captured_bmp(self):
+        from bmp_stream import decode_captured
+        for leaf in self.bmp_observers:
+            raw_path = self.path / (leaf + '.bmp')
+            frames_path = self.path / (leaf + '.bmp.frames')
+            if not raw_path.is_file() or not frames_path.is_file():
+                continue
+            # One leaf's bad capture must not cost the others, or the run's ending.
+            try:
+                for event in decode_captured(raw_path, frames_path):
+                    kind = event.pop('kind')
+                    stamp = event.pop('received_monotonic')
+                    event['observer'] = leaf
+                    host = self.by_mac.get(event.get('mac')) or self.by_ip.get(event.get('ip'))
+                    if host:
+                        event['host'] = host['host']
+                    if kind == 'update_rx':
+                        # Place mirrored UPDATEs on bgpd's own microsecond clock; the
+                        # routers share this host's kernel clock with the collector.
+                        event['peer'] = self.router_ids.get(event.get('peer_id'))
+                        event['received_elapsed'] = stamp - self.started
+                        if event.get('source_timestamp') is not None:
+                            stamp = self.started + (event['source_timestamp'] - self.started_utc)
+                    # Same formula as the live reader; FRR's timestamp has 1 s precision.
+                    elif event.pop('after_ready', False) and event.get('source_timestamp') is not None:
+                        event['delivery_lag_ms'] = round(
+                            ((stamp - self.started) - (event['source_timestamp'] - self.started_utc)) * 1000)
+                    self.record(kind, blocking=True, monotonic=stamp, **event)
+            except Exception as error:
+                self.record('health', blocking=True, source='bmp', observer=leaf, status='gap',
+                            detail=f'Deferred BMP decode failed: {type(error).__name__}: {error}')
+
     def stop(self):
         self.stop_event.set()
         self.worker.join(timeout=15)
@@ -471,6 +565,9 @@ class EvpnMonitor:
             log = Path(self.tgen.gears[leaf].gearlogdir) / 'bgpd.log'
             if log.is_file():
                 shutil.copyfile(log, self.path / (leaf + '.bgpd.log'))
+        if self.defer_bmp and self.collect_bmp:
+            self._decode_captured_bmp()
         self.record('health', status='ended', detail='Run finished')
         self.writer_stop.set()
-        self.writer.join(timeout=15)
+        # The deferred decode can queue many records at once; let them reach disk.
+        self.writer.join(timeout=120)

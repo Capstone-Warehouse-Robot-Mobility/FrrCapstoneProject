@@ -83,7 +83,10 @@ def isolation_errors(links, homes, leaf):
     return errors
 
 
-def router_config(name, leaves, spines, bmp=False):
+MIRROR_BUFFER_BYTES = 64 * 1024 * 1024
+
+
+def router_config(name, leaves, spines, bmp=False, mirror=False):
     leaf = name in leaves
     lo = leaves[name]['lo'] if leaf else spines[name]
     asn = 65010 + int(name[4:]) if leaf else 65000
@@ -97,7 +100,11 @@ def router_config(name, leaves, spines, bmp=False):
     lines += [f' neighbor eth-{peer} interface peer-group fabric' for peer in (spines if leaf else leaves)]
     if bmp:
         lines += [' bmp targets capstone', '  bmp listener 127.0.0.1 port 11019',
-                  '  bmp monitor l2vpn evpn loc-rib', ' exit']
+                  '  bmp monitor l2vpn evpn loc-rib'] + (['  bmp mirror'] if mirror else []) + [' exit']
+        if mirror:
+            # FRR's default is unbounded; a stalled collector would then grow bgpd's
+            # memory. Past the limit FRR drops old copies and reports the loss.
+            lines.append(f' bmp mirror buffer-limit {MIRROR_BUFFER_BYTES}')
     lines += [' address-family ipv4 unicast', f'  network {lo}/32', '  neighbor fabric activate',
               ' exit-address-family', ' address-family l2vpn evpn', '  neighbor fabric activate']
     if leaf:
