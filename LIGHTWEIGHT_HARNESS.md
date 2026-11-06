@@ -176,3 +176,48 @@ was 4.98/s against 8/s requested, with scheduling p95 1523 ms. This validates
 coordinated requests and ordinary EVPN observations at the delivered load, not
 sustained one-second burst delivery or 128 moves/s. Live pytest: 9 passed.
 Unit suite after burst changes: 42 passed, 3 skipped.
+
+## Control-plane monitoring and graphs
+
+The graphs page is at `/experiments/control-plane`, linked from the dashboard
+sidebar. `timeseries.py` builds it from a run's journal, so it also works on
+older runs. Anything a run did not record shows as "not measured".
+
+Dashboard runs now default to the `bmp_fdb` profile, which collects BMP and
+kernel FDB events without vtysh state sampling. Its FDB listeners skip VXLAN
+flag updates that carry no destination, which cuts FDB records from about 9 to
+4 per move at 110 moves/s. `BMP_PROFILES` and `FDB_PROFILES` in `experiment.py`
+define what each profile collects, including whether routers load BMP.
+
+`router_observer.py` samples per-thread CPU and BGP socket queues every second,
+and Zebra's dataplane queue every 5 seconds. These are saved as `thread_cpu.csv`
+and `queues.csv`.
+
+A run's results only count if all four trust checks hold. Graph 1 leaves out
+any run that fails one, unless "Also show untrusted runs" is ticked.
+
+| Check | Passes when |
+|---|---|
+| Load delivered | At least 95% of the requested moves/s, with no generator misses |
+| Observer kept up | BMP routes arrived, with collector lag P95 of 1 s or less |
+| Registered as MAC moves | At most 1% of moves lack a mobility sequence |
+| No data gaps | No collection gaps were recorded |
+
+If BMP routes arrive late or not at all, the learning and sequence counts are
+reported as unknown, so an empty result cannot read as a clean run.
+
+Validation at 110 robots moving every second for 90 cycles (9,900 moves):
+
+| | Before new sampling (`bmp`) | With new sampling (`bmp`) | `bmp_fdb` |
+|---|---|---|---|
+| Moves per second | 110.0 | 110.0 | 110.0 |
+| Moves with no mobility sequence | 0 | 0 | 0 |
+| Propagation P95 | 102.8 ms | 102.7 ms | 102.3 ms |
+| Convergence P95 | 594.7 ms | 602.8 ms | 604.3 ms |
+| Collector pipeline P95 | 19.9 ms | 19.5 ms | 19.5 ms |
+| Average bgpd CPU | 1.26% | 1.23% | 1.26% |
+| FDB entries measured | not collected | not collected | 29,700 of 29,700 |
+
+These are single runs. They show the new sampling caused no visible change at
+this load, not that the overlay has a limit here: the busiest thread peaked at
+4%, so the overlay has not yet been overloaded.

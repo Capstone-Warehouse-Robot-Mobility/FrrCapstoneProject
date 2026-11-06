@@ -24,6 +24,7 @@ from collections import deque
 from experiment import Experiment
 from bmp_report import render_html
 from performance_view import PerformanceStore
+from timeseries import TimeseriesStore, load_curve_point
 
 # suppress standard Werkzeug request logs to focus on mobility/debug messages
 log = logging.getLogger('werkzeug')
@@ -81,6 +82,7 @@ experiment_started_utc = None
 experiment_settings = None
 experiment_stopping = False
 performance_store = PerformanceStore()
+timeseries_store = TimeseriesStore()
 
 
 def run_root():
@@ -106,6 +108,35 @@ def run_directory(run_id):
 @app.route('/experiments')
 def experiments_page():
     return render_template('experiments.html')
+
+
+@app.route('/experiments/control-plane')
+def control_plane_page():
+    return render_template('control_plane.html')
+
+
+@app.route('/experiments/<run_id>/timeseries')
+def experiment_timeseries(run_id):
+    directory = run_directory(run_id)
+    if directory is None:
+        return {'error': 'Run not found'}, 404
+    try:
+        return timeseries_store.read(directory)
+    except (OSError, ValueError, KeyError, TypeError):
+        return {'error': 'Measurements are not ready yet'}, 409
+
+
+@app.route('/experiments/load-curve')
+def experiment_load_curve():
+    points = []
+    for root in archive_roots():
+        if root.exists():
+            for path in root.glob('*/results.json'):
+                if path.resolve().parent.parent == root:
+                    point = load_curve_point(path.parent)
+                    if point:
+                        points.append(point)
+    return dict(points=points)
 
 
 @app.route('/experiments/run', methods=['POST'])

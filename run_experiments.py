@@ -29,7 +29,7 @@ def main():
     parser.add_argument('--recovery', type=float, default=30)
     parser.add_argument('--deadline', type=float, default=2)
     parser.add_argument('--repeats', type=int, default=1)
-    parser.add_argument('--profiles', nargs='+', choices=['reference','bmp','fdb','state','full'], default=['full'])
+    parser.add_argument('--profiles', nargs='+', choices=['reference','bmp','fdb','bmp_fdb','state','full'], default=['full'])
     parser.add_argument('--pattern', choices=['staggered','burst'], default='burst')
     parser.add_argument('--mobility', choices=['prewired', 'namespace'], default='prewired')
     parser.add_argument('--no-capture', action='store_true')

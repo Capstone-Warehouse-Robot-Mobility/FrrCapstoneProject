@@ -62,6 +62,23 @@ def decode_link(data):
     return index, link
 
 
+def update_links(links, kind, data):
+    "Track a link message. Bridge-family port updates omit VXLAN details, so skip them."
+    if data[0] == socket.AF_BRIDGE:
+        return
+    index, link = decode_link(data)
+    if kind == RTM_NEWLINK:
+        links[index] = link
+    else:
+        links.pop(index, None)
+
+
+def is_location_free(kind, record, links):
+    "True for a VXLAN flag update, which carries no destination and so places nothing."
+    return (kind == RTM_NEWNEIGH and not record["remote_vtep"]
+            and links.get(record["ifindex"], {}).get("vni") is not None)
+
+
 def decode_fdb(data, links, tracked_macs):
     family, _pad, _pad2, index, state, flags, _type = struct.unpack_from("=BBHiHBB", data)
     if family != socket.AF_BRIDGE:
@@ -97,7 +114,7 @@ def emit(kind, **fields):
           flush=True)
 
 
-def listen(macs):
+def listen(macs, locations_only=False):
     links = {}
     # RTMGRP_LINK | RTMGRP_NEIGH. Do not suppress ENOBUFS notifications.
     with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as sock:
@@ -158,14 +175,12 @@ def listen(macs):
                             phase = None
                             emit("ready")
                     elif kind in (RTM_NEWLINK, RTM_DELLINK):
-                        index, link = decode_link(payload)
-                        if kind == RTM_NEWLINK:
-                            links[index] = link
-                        else:
-                            links.pop(index, None)
+                        update_links(links, kind, payload)
                     elif kind in (RTM_NEWNEIGH, RTM_DELNEIGH):
                         record = decode_fdb(payload, links, macs)
                         if record is None:
+                            continue
+                        if locations_only and is_location_free(kind, record, links):
                             continue
                         record.update(operation="delete" if kind == RTM_DELNEIGH else "update",
                                       baseline=bool(seq), received_monotonic=time.monotonic())
@@ -186,8 +201,9 @@ def listen(macs):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mac", nargs="+")
+    parser.add_argument("--locations-only", action="store_true")
     args = parser.parse_args()
     try:
-        listen({mac.lower() for mac in args.mac})
+        listen({mac.lower() for mac in args.mac}, args.locations_only)
     except Exception as error:
         emit("gap", detail=str(error))

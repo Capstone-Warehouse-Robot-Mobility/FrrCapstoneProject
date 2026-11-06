@@ -6,7 +6,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fdb_listener import attributes, decode_fdb, messages
+from fdb_listener import (RTM_DELNEIGH, RTM_DELLINK, RTM_NEWLINK, RTM_NEWNEIGH, attributes,
+                          decode_fdb, is_location_free, messages, update_links)
 from evpn_monitor import selected_entry
 
 
@@ -25,6 +26,29 @@ class MonitorDataTests(unittest.TestCase):
         self.assertEqual(entry['remote_vtep'], '10.0.0.2')
         self.assertEqual((entry['vni'], entry['vlan'], entry['flags']), (1000, 10, 18))
         self.assertIsNone(decode_fdb(data, {}, {'00:00:00:00:00:12'}))
+
+    def test_bridge_port_update_keeps_vxlan_details(self):
+        name = tlv(3, b'vni1000\0')
+        info = tlv(18, tlv(1, b'vxlan\0') + tlv(2, tlv(1, struct.pack('=I', 1000))))
+        links = {}
+        update_links(links, RTM_NEWLINK,
+                     struct.pack('=BBHiII', socket.AF_UNSPEC, 0, 0, 12, 0, 0) + name + info)
+        self.assertEqual(links[12]['vni'], 1000)
+        # The kernel sends this for bridge ports; it has no link info.
+        update_links(links, RTM_NEWLINK,
+                     struct.pack('=BBHiII', socket.AF_BRIDGE, 0, 0, 12, 0, 0) + name)
+        self.assertEqual(links[12]['vni'], 1000)
+        update_links(links, RTM_DELLINK,
+                     struct.pack('=BBHiII', socket.AF_UNSPEC, 0, 0, 12, 0, 0) + name)
+        self.assertNotIn(12, links)
+
+    def test_location_free_means_vxlan_update_without_destination(self):
+        links = {12: dict(vni=1000), 13: dict(vni=None)}
+        flag = dict(ifindex=12, remote_vtep=None)
+        self.assertTrue(is_location_free(RTM_NEWNEIGH, flag, links))
+        self.assertFalse(is_location_free(RTM_DELNEIGH, flag, links))
+        self.assertFalse(is_location_free(RTM_NEWNEIGH, dict(ifindex=12, remote_vtep='10.0.0.2'), links))
+        self.assertFalse(is_location_free(RTM_NEWNEIGH, dict(ifindex=13, remote_vtep=None), links))
 
     def test_malformed_binary_is_rejected(self):
         with self.assertRaises(ValueError):

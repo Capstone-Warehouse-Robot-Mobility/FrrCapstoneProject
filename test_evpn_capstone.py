@@ -64,7 +64,7 @@ from lib.topogen import Topogen, get_topogen
 from lib.topolog import logger
 from move_hosts import in_parallel, move_hosts_to_next_leaf
 from evpn_monitor import EvpnMonitor
-from experiment import Experiment, run_schedule
+from experiment import BMP_PROFILES, Experiment, run_schedule
 from mobility_io import MobilityIO
 from announce import announce
 from benchmark_topology import (isolation_errors, leaves_for, mobile_homes, neighbor_stale_seconds,
@@ -440,7 +440,7 @@ def setup_module(mod):
     for rname, router in tgen.routers().items():
         logger.info("Loading router %s", rname)
         router.net.performance_logging = True
-        bmp = (EXPERIMENT.profile if EXPERIMENT else 'full') in ('bmp', 'full')
+        bmp = (EXPERIMENT.profile if EXPERIMENT else 'full') in BMP_PROFILES
         config_path = Path(tgen.logdir) / (rname + '-capstone.conf')
         config_path.write_text(router_config(rname, LEAVES, SPINES, bmp=bmp))
         router.load_frr_config(str(config_path), daemons=['zebra', ('bgpd', '-M bmp' if bmp else '')])

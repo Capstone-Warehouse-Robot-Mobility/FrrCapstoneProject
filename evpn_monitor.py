@@ -19,6 +19,7 @@ import urllib.request
 import uuid
 
 from bgp_decode import route_key
+from experiment import BMP_PROFILES, FDB_PROFILES
 from experiment_results import Assessment, CsvOutputs, save_results
 from router_observer import process_sample
 
@@ -88,9 +89,9 @@ class EvpnMonitor:
         self.tgen, self.post, self.url = tgen, post, url
         self.experiment = experiment
         self.profile = experiment.profile if experiment else 'full'
-        self.collect_fdb = self.profile in ('fdb', 'full')
+        self.collect_fdb = self.profile in FDB_PROFILES
         self.collect_state = self.profile in ('state', 'full')
-        self.collect_bmp = self.profile in ('bmp', 'full')
+        self.collect_bmp = self.profile in BMP_PROFILES
         hosts = {host: dict(host=host, ip=addr[0].split('/')[0], mac=addr[1], vni=spec['l2vni'], home_leaf=leaf)
                  for leaf, spec in leaves.items() for host, addr in spec['hosts'].items()}
         names = os.environ.get("EVPN_MONITOR_HOSTS", ','.join(h for h in hosts if h != 'controller')).split(',')
@@ -254,7 +255,8 @@ class EvpnMonitor:
         script = str(Path(__file__).with_name('fdb_listener.py'))
         for observer in self.observers:
             process = self.tgen.net[observer].popen(
-                [sys.executable, '-u', script] + [h['mac'] for h in self.hosts],
+                [sys.executable, '-u', script] + (['--locations-only'] if self.profile == 'bmp_fdb' else [])
+                + [h['mac'] for h in self.hosts],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
             reader = threading.Thread(target=self._reader, args=(observer, process), daemon=True)
             self.children.append(process)

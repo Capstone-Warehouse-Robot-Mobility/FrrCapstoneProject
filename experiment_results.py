@@ -9,10 +9,16 @@ import json
 import math
 from pathlib import Path
 
+from experiment import BMP_PROFILES
+
 
 def percentile(values, fraction=.95):
     values = sorted(v for v in values if v is not None and math.isfinite(v))
     return values[max(0, math.ceil(len(values)*fraction)-1)] if values else None
+
+
+# Beyond this, late records can be credited to a robot's later move.
+BMP_LAG_LIMIT_MS = 1000
 
 
 class Assessment:
@@ -32,7 +38,10 @@ class Assessment:
         self.route_origin = {}
         self.unexplained_withdrawals = 0
         # Without BMP collection, an absent route is unmeasured rather than missing.
-        self.collects_bmp = meta.get('experiment', {}).get('profile', 'full') in ('bmp', 'full')
+        self.collects_bmp = meta.get('experiment', {}).get('profile', 'full') in BMP_PROFILES
+        self.workload_started = False
+        self.bmp_pipeline_lags = []
+        self.bmp_routes_seen = False
 
     def ingest(self, r):
         self.last_time = max(self.last_time, r['elapsed'])
@@ -46,13 +55,17 @@ class Assessment:
             self.alerts['coverage'] = dict(level='unknown', message='Collection interrupted; affected timings are unknown.')
         if kind == 'experiment' and r.get('phase') == 'started':
             self.generator = r.get('generator')
+            self.workload_started = True
         if kind == 'experiment' and r.get('phase') == 'ended':
             self.ended = True
         if kind == 'move':
             self._move(r)
         if kind == 'rt2' and r.get('source') == 'bmp':
+            self.bmp_routes_seen = True
             if r.get('delivery_lag_ms') is not None:
                 self.delivery_lags.append(r['delivery_lag_ms'])
+            if self.workload_started and r.get('pipeline_lag_ms') is not None:
+                self.bmp_pipeline_lags.append(r['pipeline_lag_ms'])
             self._track_withdrawal(r)
             self._bmp(r)
         if kind == 'dad_event':
@@ -193,7 +206,7 @@ class Assessment:
         alerts = list(self.alerts.values())[-50:]
         if counts.get('late'):
             alerts.insert(0, dict(level='problem', message=f"{counts['late']} leaf/move BMP receipts exceeded the attachment deadline; this includes learning and observation delay."))
-        if unknown:
+        if unknown and self.collects_bmp:
             alerts.append(dict(level='unknown', message=f'{unknown} leaf/move outcomes cannot be classified from BMP BGP RIB evidence.'))
         # Absence is only conclusive once the run ended with intact collection.
         unlearned = (sum(m['attached'] is not None and m['local_bmp'] is None
@@ -204,12 +217,24 @@ class Assessment:
                            and not (m['failed'] or m['skipped'] or m['gap'])
                            for m in self.moves.values())
                        if self.ended and self.collects_bmp else None)
+        lag_p95 = percentile(self.bmp_pipeline_lags) if self.collects_bmp else None
+        bmp_reliable = None if lag_p95 is None else lag_p95 <= BMP_LAG_LIMIT_MS
+        unexplained = self.unexplained_withdrawals if self.collects_bmp else None
+        if bmp_reliable is False:
+            # Late records get credited to the wrong move, so these counts would be false alarms.
+            unlearned = unsequenced = unexplained = None
+            alerts.insert(0, dict(level='unknown', message=f'The BMP collector fell behind (lag P95 {lag_p95/1000:.1f} s), so BMP timings and learning counts from this run are unreliable.'))
+        elif self.ended and self.collects_bmp and moved and not self.bmp_routes_seen:
+            # Counting zero problems from zero evidence would read as a clean run.
+            bmp_reliable = False
+            unlearned = unsequenced = unexplained = None
+            alerts.insert(0, dict(level='problem', message='This run expected BMP routes but received none, so route results are missing.'))
         if unsequenced:
             alerts.append(dict(level='warning', message=f'{unsequenced} moves carried no EVPN mobility sequence, so they were not processed as MAC moves.'))
         if unlearned:
             alerts.append(dict(level='unknown', message=f'{unlearned} moves have no MAC+IP advertisement from the destination leaf; local IP learning is unconfirmed.'))
-        if self.unexplained_withdrawals:
-            alerts.insert(0, dict(level='problem', message=f'{self.unexplained_withdrawals} MAC+IP routes were withdrawn by the leaf hosting the robot without a move; check neighbor aging before interpreting this run.'))
+        if unexplained:
+            alerts.insert(0, dict(level='problem', message=f'{unexplained} MAC+IP routes were withdrawn by the leaf hosting the robot without a move; check neighbor aging before interpreting this run.'))
         completed = sum(m['finished'] is not None for m in moved)
         delivered = completed if self.generator in ('namespace_sockets_v1', 'prewired_links_v1') else len(moved)
         achieved = delivered/duration if duration else None
@@ -231,7 +256,8 @@ class Assessment:
                     completed_moves=completed, generator=self.generator,
                     moves_without_mac_ip=unlearned,
                     moves_without_mobility_sequence=unsequenced,
-                    unexplained_withdrawals=self.unexplained_withdrawals if self.collects_bmp else None,
+                    unexplained_withdrawals=unexplained,
+                    bmp_pipeline_lag_p95_ms=lag_p95, bmp_reliable=bmp_reliable,
                     dad_entities=len(self.dad), collection_gaps=self.gaps, alerts=alerts,
                     qualification='unqualified', last_elapsed=self.last_time)
 
@@ -244,6 +270,8 @@ FIELDS = {
     'fdb': COMMON + ['operation', 'baseline', 'interface', 'ifindex', 'master', 'vlan', 'remote_vtep', 'flags', 'state', 'returned'],
     'resources': COMMON + ['process', 'pid', 'cpu_percent', 'rss_bytes', 'query_ms', 'queue_depth', 'host_cpu_percent', 'host_steal_percent'],
     'health': COMMON + ['status', 'detail', 'lost', 'epoch'],
+    'thread_cpu': COMMON + ['process', 'pid', 'threads'],
+    'queues': COMMON + ['bgp_send_bytes', 'bgp_receive_bytes', 'dplane_depth', 'dplane_max', 'dplane_errors', 'dplane_query_ms', 'dplane_error'],
 }
 
 

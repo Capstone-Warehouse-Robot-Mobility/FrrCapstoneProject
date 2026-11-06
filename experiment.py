@@ -13,6 +13,10 @@ import threading
 from itertools import islice
 import time
 
+# What each monitoring profile collects. BMP must also be configured on the routers.
+BMP_PROFILES = ("bmp", "bmp_fdb", "full")
+FDB_PROFILES = ("fdb", "bmp_fdb", "full")
+
 
 @dataclass(frozen=True)
 class Experiment:
@@ -52,8 +56,8 @@ class Experiment:
             raise ValueError("Limit each experiment to 100,000 scheduled moves")
         if result.pattern not in ("staggered", "burst"):
             raise ValueError("pattern must be staggered or burst")
-        if result.profile not in ("reference", "bmp", "fdb", "state", "full"):
-            raise ValueError("profile must be reference, bmp, fdb, state or full")
+        if result.profile not in ("reference", "bmp", "fdb", "bmp_fdb", "state", "full"):
+            raise ValueError("profile must be reference, bmp, fdb, bmp_fdb, state or full")
         if result.mobility not in ("prewired", "namespace"):
             raise ValueError("mobility must be prewired or namespace")
         if type(result.capture) is not bool:
