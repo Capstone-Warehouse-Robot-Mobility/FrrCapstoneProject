@@ -28,6 +28,11 @@ class Assessment:
         self.generator = None
         self.last_time = 0
         self.delivery_lags = []
+        self.attached_leaf = {h['host']: h.get('home_leaf') for h in meta.get('hosts', [])}
+        self.route_origin = {}
+        self.unexplained_withdrawals = 0
+        # Without BMP collection, an absent route is unmeasured rather than missing.
+        self.collects_bmp = meta.get('experiment', {}).get('profile', 'full') in ('bmp', 'full')
 
     def ingest(self, r):
         self.last_time = max(self.last_time, r['elapsed'])
@@ -48,6 +53,7 @@ class Assessment:
         if kind == 'rt2' and r.get('source') == 'bmp':
             if r.get('delivery_lag_ms') is not None:
                 self.delivery_lags.append(r['delivery_lag_ms'])
+            self._track_withdrawal(r)
             self._bmp(r)
         if kind == 'dad_event':
             self._dad(r)
@@ -69,6 +75,8 @@ class Assessment:
             old = self.current.pop(r['host'], None)
             if old:
                 old['superseded'] = True
+            if phase == 'started' and r.get('new_leaf'):
+                self.attached_leaf[r['host']] = r['new_leaf']
             scheduled = r.get('scheduled_monotonic')
             move = dict(move_id=r.get('move_id'), host=r['host'], old_leaf=r.get('old_leaf'),
                         new_leaf=r.get('new_leaf'), started=r['elapsed'], stimulus=None, attached=None,
@@ -94,6 +102,21 @@ class Assessment:
             move['attached'] = r['elapsed']
         if phase == 'failed':
             move['failed'] = True
+
+    def _track_withdrawal(self, r):
+        # A leaf withdrawing its own route for a robot still attached to it means
+        # the robot's IP was lost, for example by neighbor aging, not moved.
+        if not r.get('ip') or self.ended:
+            return
+        key = (r.get('observer'), r.get('rd'), r.get('ethernet_tag'), r.get('mac'), r['ip'])
+        if r.get('operation') == 'advertise':
+            self.route_origin[key] = r.get('next_hop')
+        elif r.get('operation') == 'withdraw':
+            origin = self.route_origin.pop(key, None)
+            leaf = self.attached_leaf.get(r.get('host'))
+            vtep = self.meta.get('vteps', {}).get(leaf)
+            if vtep and origin == vtep and r.get('observer') == leaf:
+                self.unexplained_withdrawals += 1
 
     def _bmp(self, r):
         # A MAC-only route does not show that the moved robot's IP was learned.
@@ -174,9 +197,12 @@ class Assessment:
         # Absence is only conclusive once the run ended with intact collection.
         unlearned = (sum(m['attached'] is not None and m['local_bmp'] is None
                          and not (m['failed'] or m['skipped'] or m['gap'])
-                         for m in self.moves.values()) if self.ended else None)
+                         for m in self.moves.values())
+                     if self.ended and self.collects_bmp else None)
         if unlearned:
             alerts.append(dict(level='unknown', message=f'{unlearned} moves have no MAC+IP advertisement from the destination leaf; local IP learning is unconfirmed.'))
+        if self.unexplained_withdrawals:
+            alerts.insert(0, dict(level='problem', message=f'{self.unexplained_withdrawals} MAC+IP routes were withdrawn by the leaf hosting the robot without a move; check neighbor aging before interpreting this run.'))
         completed = sum(m['finished'] is not None for m in moved)
         delivered = completed if self.generator in ('namespace_sockets_v1', 'prewired_links_v1') else len(moved)
         achieved = delivered/duration if duration else None
@@ -197,6 +223,7 @@ class Assessment:
                     actual_moves_per_second=achieved, requested_moves_per_second=requested,
                     completed_moves=completed, generator=self.generator,
                     moves_without_mac_ip=unlearned,
+                    unexplained_withdrawals=self.unexplained_withdrawals if self.collects_bmp else None,
                     dad_entities=len(self.dad), collection_gaps=self.gaps, alerts=alerts,
                     qualification='unqualified', last_elapsed=self.last_time)
 

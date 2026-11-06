@@ -21,7 +21,10 @@ def reply_matches(frame, address, ip, gateway):
             and frame[32:38] == address and frame[38:42] == socket.inet_aton(ip))
 
 
-def announce(mac, ip, gateway, attempts=3, interval=.2, sock=None, on_send=None):
+def announce(mac, ip, gateway, attempts=3, interval=.2, sock=None, on_send=None, until_reply=False):
+    """Send the learning requests. until_reply is for setup priming only: no old
+    remote neighbor can block learning there, and extra spacing across many robots
+    delays setup. A lost request is still retried."""
     if attempts < 1 or interval <= 0:
         raise ValueError('attempts and interval must be positive')
     address = bytes.fromhex(mac.replace(':', ''))
@@ -46,6 +49,7 @@ def announce(mac, ip, gateway, attempts=3, interval=.2, sock=None, on_send=None)
                 raise RuntimeError('Learning socket backlog did not drain')
             sock.settimeout(interval)
         acknowledged = None
+        requests = 0
         for attempt in range(attempts):
             sock.send(ether + arp)
             sent = time.monotonic()
@@ -61,15 +65,19 @@ def announce(mac, ip, gateway, attempts=3, interval=.2, sock=None, on_send=None)
                 if reply_matches(frame, address, ip, gateway):
                     acknowledged = time.monotonic()
                     break
+            requests = attempt + 1
+            if until_reply and acknowledged is not None:
+                break
             if attempt + 1 < attempts:
                 # A prompt reply must not collapse the learning window. Include
                 # this spacing in announcement_finished, not the first-send time.
                 time.sleep(max(0, until - time.monotonic()))
         if acknowledged is not None:
-            return dict(attempts=attempts, acknowledged_monotonic=acknowledged)
+            return dict(attempts=requests, acknowledged_monotonic=acknowledged)
     raise RuntimeError(f'Learning stimulus unconfirmed: no gateway ARP reply after {attempts} requests')
 
 
 if __name__ == '__main__':
-    result = announce(*sys.argv[1:])
+    mac, ip, gateway, *mode = sys.argv[1:]
+    result = announce(mac, ip, gateway, until_reply=mode == ['--until-reply'])
     print('Gateway ARP reply confirmed; attempts=' + str(result['attempts']), flush=True)

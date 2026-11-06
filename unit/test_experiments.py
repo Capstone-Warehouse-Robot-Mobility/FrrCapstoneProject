@@ -14,7 +14,7 @@ from bgp_capture import TcpBgpStream
 from bmp_stream import decode_bmp
 from experiment import Experiment, run_schedule
 from experiment_results import Assessment, CsvOutputs
-from benchmark_topology import leaves_for, router_config
+from benchmark_topology import leaves_for, neighbor_stale_seconds, router_config
 
 
 def update(operation='advertise', sequence=7, ips=True):
@@ -120,6 +120,67 @@ class AssessmentTests(unittest.TestCase):
         self.event('experiment', 4, phase='ended')
         self.assertEqual(self.a.summary()['moves_without_mac_ip'], 0)
 
+    def route(self, elapsed, operation, observer, next_hop=None, host='robot2', rd='10.0.0.1:1'):
+        self.event('rt2', elapsed, source='bmp', operation=operation, host=host, observer=observer,
+                   rd=rd, next_hop=next_hop, mac='02:00:00:00:00:02', ip='45.0.1.2')
+
+    def idle_robot(self):
+        self.meta['hosts'] = [dict(host='robot2', home_leaf='leaf1')]
+        self.meta['vteps']['leaf1'] = '10.0.0.1'
+        self.a = Assessment(self.meta)
+        self.route(1, 'advertise', 'leaf1', '10.0.0.1')
+
+    def test_withdrawal_from_idle_robots_leaf_is_unexplained(self):
+        self.idle_robot()
+        self.route(70, 'withdraw', 'leaf1')
+        summary = self.a.summary()
+        self.assertEqual(summary['unexplained_withdrawals'], 1)
+        self.assertEqual(summary['alerts'][0]['level'], 'problem')
+
+    def test_withdrawal_after_move_is_expected(self):
+        self.idle_robot()
+        self.event('move', 2, host='robot2', move_id=7, phase='started', old_leaf='leaf1', new_leaf='leaf2')
+        self.route(2.1, 'withdraw', 'leaf1')
+        self.assertEqual(self.a.summary()['unexplained_withdrawals'], 0)
+
+    def test_old_leaf_route_withdrawn_at_destination_is_expected(self):
+        self.idle_robot()
+        self.route(1, 'advertise', 'leaf2', '10.0.0.1')
+        self.event('move', 2, host='robot2', move_id=7, phase='started', old_leaf='leaf1', new_leaf='leaf2')
+        self.route(2.1, 'withdraw', 'leaf2')
+        self.assertEqual(self.a.summary()['unexplained_withdrawals'], 0)
+
+    def test_teardown_withdrawals_after_run_end_are_ignored(self):
+        self.idle_robot()
+        self.event('experiment', 60, phase='ended')
+        self.route(70, 'withdraw', 'leaf1')
+        self.assertEqual(self.a.summary()['unexplained_withdrawals'], 0)
+
+    def test_learning_warnings_are_unmeasured_without_bmp(self):
+        for profile in ('reference', 'fdb', 'state'):
+            with self.subTest(profile=profile):
+                self.meta['experiment']['profile'] = profile
+                self.a = Assessment(self.meta)
+                self.event('move', 1, host='robot1', move_id=1, phase='started', new_leaf='leaf2')
+                self.event('move', 1.5, host='robot1', move_id=1, phase='attached', new_leaf='leaf2')
+                self.event('experiment', 4, phase='ended')
+                summary = self.a.summary()
+                self.assertIsNone(summary['moves_without_mac_ip'])
+                self.assertIsNone(summary['unexplained_withdrawals'])
+                self.assertFalse(any('IP learning' in a['message'] for a in summary['alerts']))
+
+    def test_learning_warnings_are_measured_with_bmp(self):
+        for profile in ('bmp', 'full'):
+            with self.subTest(profile=profile):
+                self.meta['experiment']['profile'] = profile
+                self.a = Assessment(self.meta)
+                self.event('move', 1, host='robot1', move_id=1, phase='started', new_leaf='leaf2')
+                self.event('move', 1.5, host='robot1', move_id=1, phase='attached', new_leaf='leaf2')
+                self.event('experiment', 4, phase='ended')
+                summary = self.a.summary()
+                self.assertEqual(summary['moves_without_mac_ip'], 1)
+                self.assertEqual(summary['unexplained_withdrawals'], 0)
+
     def test_previous_move_update_survives_next_move_start(self):
         self.meta['vteps']['leaf1'] = '10.0.0.1'
         self.event('move', 2.5, host='robot1', move_id=2, phase='started', new_leaf='leaf1')
@@ -162,6 +223,12 @@ class AssessmentTests(unittest.TestCase):
 
 
 class ExperimentTests(unittest.TestCase):
+    def test_neighbor_aging_outlasts_run(self):
+        settings = Experiment(cycles=18, interval=10.0, recovery=15.0)
+        self.assertEqual(neighbor_stale_seconds(settings), 195 + 3600)
+        longest = Experiment(active=1, cycles=1000, interval=3600.0, recovery=3600.0)
+        self.assertEqual(neighbor_stale_seconds(longest), 2000000)
+
     def test_validate_numbers_and_limits(self):
         for bad in ({'interval':float('nan')}, {'robots':True}, {'robots':0},
                     {'active':9}, {'profile':'debug'}, {'capture':'yes'}, {'unknown':3}):

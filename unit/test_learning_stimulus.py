@@ -87,6 +87,20 @@ class LearningStimulusTests(unittest.TestCase):
         self.assertEqual(result['attempts'], 3)
         self.assertEqual(result['acknowledged_monotonic'], .4)
 
+    def test_setup_priming_stops_at_first_reply(self):
+        sock = MagicMock()
+        sock.recv.side_effect = [BlockingIOError(), self.reply()]
+        result = announce.announce(self.mac, self.ip, self.gateway, sock=sock, until_reply=True)
+        self.assertEqual(sock.send.call_count, 1)
+        self.assertEqual(result['attempts'], 1)
+
+    def test_setup_priming_still_retries_lost_request(self):
+        sock = MagicMock()
+        sock.recv.side_effect = [BlockingIOError(), socket.timeout(), self.reply()]
+        result = announce.announce(self.mac, self.ip, self.gateway, sock=sock, until_reply=True)
+        self.assertEqual(sock.send.call_count, 2)
+        self.assertEqual(result['attempts'], 2)
+
     def test_waits_for_bridge_forwarding_and_carrier(self):
         node = MagicMock()
         def link(state, flags):

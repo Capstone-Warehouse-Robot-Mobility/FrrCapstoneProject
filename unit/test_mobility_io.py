@@ -6,15 +6,76 @@ import struct
 import subprocess
 import sys
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mobility_io import LinkControl, MobilityIO, namespace_socket, attr
+from mobility_io import LinkControl, MobilityIO, attach_arp_reply_filter, namespace_socket, attr
 from experiment_results import Assessment
 
 
 class LocalNode:
     popen = staticmethod(subprocess.Popen)
+
+
+def arp_frame(opcode, target_ip):
+    return (b'\xff' * 6 + b'\x02' * 6 + b'\x08\x06' +
+            struct.pack('!HHBBH', 1, 0x0800, 6, 4, opcode) + b'\x00' * 16 +
+            socket.inet_aton(target_ip))
+
+
+class ArpFilterTests(unittest.TestCase):
+    ip = '45.0.1.5'
+
+    def deliver(self, receiver, sender, frame):
+        "Return the frame if the kernel filter delivered it."
+        sender.send(frame)
+        receiver.setblocking(False)
+        try:
+            return receiver.recv(65535)
+        except BlockingIOError:
+            return None
+
+    def test_kernel_delivers_only_this_robots_arp_reply(self):
+        # A real kernel filter on a Unix datagram pair; no root or topology needed.
+        receiver, sender = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        with receiver, sender:
+            attach_arp_reply_filter(receiver, self.ip)
+            reply = arp_frame(2, self.ip)
+            self.assertEqual(self.deliver(receiver, sender, reply), reply)
+            self.assertIsNone(self.deliver(receiver, sender, arp_frame(2, '45.0.1.6')))
+            self.assertIsNone(self.deliver(receiver, sender, arp_frame(1, self.ip)))
+            self.assertIsNone(self.deliver(receiver, sender, arp_frame(1, '45.0.1.6')))
+
+    def test_filter_offsets_match_reply_parser(self):
+        # A frame the filter accepts must also reach the fields reply_matches reads.
+        frame = arp_frame(2, self.ip)
+        self.assertEqual(frame[20:22], b'\x00\x02')
+        self.assertEqual(frame[38:42], socket.inet_aton(self.ip))
+        self.assertEqual(len(frame), 42)
+
+    def test_mobility_io_filters_each_robot_socket(self):
+        pairs = [socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM) for _ in range(2)]
+        hosts = {'robot5': dict(ip='45.0.1.5'), 'robot6': dict(ip='45.0.1.6')}
+        try:
+            with patch('mobility_io.namespace_socket', side_effect=[p[0] for p in pairs]):
+                io = MobilityIO(MagicMock(), hosts, [], 'br1000')
+            for (host, spec), (_, sender) in zip(hosts.items(), pairs):
+                reply = arp_frame(2, spec['ip'])
+                self.assertEqual(self.deliver(io.arp[host], sender, reply), reply)
+                other = '45.0.1.6' if host == 'robot5' else '45.0.1.5'
+                self.assertIsNone(self.deliver(io.arp[host], sender, arp_frame(2, other)))
+        finally:
+            for pair in pairs:
+                pair[0].close()
+                pair[1].close()
+
+    def test_refused_filter_fails_setup_and_closes_sockets(self):
+        sock = MagicMock()
+        sock.setsockopt.side_effect = OSError('refused')
+        with patch('mobility_io.namespace_socket', return_value=sock):
+            with self.assertRaisesRegex(OSError, 'refused'):
+                MobilityIO(MagicMock(), {'robot5': dict(ip='45.0.1.5')}, [], 'br1000')
+        sock.close.assert_called_once()
 
 
 class MobilityTests(unittest.TestCase):

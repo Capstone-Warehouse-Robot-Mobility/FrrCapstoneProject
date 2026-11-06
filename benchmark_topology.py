@@ -1,5 +1,6 @@
 """Generate repeatable robot populations without changing checked-in configs."""
 from ipaddress import IPv4Address
+import math
 
 
 def leaves_for(settings):
@@ -17,6 +18,16 @@ def leaves_for(settings):
         leaves[f'leaf{index % settings.leaves + 1}']['hosts'][f'robot{number}'] = (ip + '/16', mac)
     leaves[f'leaf{settings.leaves+1}']['hosts']['controller'] = ('20.0.0.51/24', '00:00:00:00:00:51')
     return leaves
+
+
+def neighbor_stale_seconds(settings):
+    """Keep idle robots' neighbors for the whole run, plus setup and teardown.
+
+    Once the host-wide neighbor table reaches gc_thresh1, Linux removes entries
+    unused for gc_stale_time, and Zebra then withdraws their MAC+IP routes.
+    Capped so that the kernel's conversion to jiffies cannot overflow.
+    """
+    return min(2000000, math.ceil(settings.cycles * settings.interval + settings.recovery) + 3600)
 
 
 def router_config(name, leaves, spines, bmp=False):

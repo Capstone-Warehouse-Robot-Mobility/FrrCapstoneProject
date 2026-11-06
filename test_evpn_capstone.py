@@ -67,7 +67,7 @@ from evpn_monitor import EvpnMonitor
 from experiment import Experiment, run_schedule
 from mobility_io import MobilityIO
 from announce import announce
-from benchmark_topology import leaves_for, router_config, mobile_homes
+from benchmark_topology import leaves_for, neighbor_stale_seconds, router_config, mobile_homes
 from bgp_capture import Capture, analyze_captures
 
 EXPERIMENT = Experiment.parse(json.loads(os.environ['CAPSTONE_EXPERIMENT'])) if os.environ.get('CAPSTONE_EXPERIMENT') else None
@@ -369,6 +369,9 @@ ip link set vni{l2vni} up
         )
     )
 
+    if EXPERIMENT:
+        node.cmd_raises(f'sysctl -w net.ipv4.neigh.{l2br}.gc_stale_time={neighbor_stale_seconds(EXPERIMENT)}')
+
     homes = mobile_homes(LEAVES)
     prewired = EXPERIMENT and EXPERIMENT.mobility == 'prewired' and spec['l2vni'] == 1000
     access_hosts = homes if prewired else spec['hosts']
@@ -559,7 +562,7 @@ def _prime_host_adjacencies(tgen):
             # learns the host adjacency and originates a Type-2 route.
             if EXPERIMENT:
                 ip, mac = spec['hosts'][host]
-                proc = tgen.net[host].popen([sys.executable, str(Path(CWD) / 'announce.py'), mac, ip.split('/')[0], gw])
+                proc = tgen.net[host].popen([sys.executable, str(Path(CWD) / 'announce.py'), mac, ip.split('/')[0], gw, '--until-reply'])
                 if proc.wait(timeout=5):
                     raise RuntimeError('Host announcement failed: ' + host)
             else:

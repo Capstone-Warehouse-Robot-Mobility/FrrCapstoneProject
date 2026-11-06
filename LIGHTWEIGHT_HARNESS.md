@@ -45,6 +45,32 @@ request that learned the IP (about 250 ms when the second request does). Do not
 compare those stages directly with runs from before this change.
 Remote propagation is measured between BMP receipts and is not affected.
 
+Setup priming stops at the first gateway reply (`--until-reply`), retrying only
+if no reply arrives. No old remote neighbor exists to block learning there, and
+serial 400 ms windows across many robots can outlast neighbor aging.
+
+Neighbor aging is deliberately disabled for the length of a run. Linux shares
+one neighbor table across namespaces; at `gc_thresh1` (128) entries it removes
+those unused for `gc_stale_time` (60 s), and Zebra then withdraws MAC+IP routes
+for robots that never moved. Each leaf's L2 bridge therefore sets `gc_stale_time`
+beyond the run length. Do not use these runs to study silent-host aging.
+
+Each robot's persistent ARP socket has a kernel filter that delivers only ARP
+replies targeting that robot. The network still carries every request, so
+learning and BGP are unaffected. Without it, each socket receives every broadcast
+and Python discards them one at a time, which at 64 robots delayed the first ARP
+by about 285 ms. Announcement and convergence from high-scale runs before this
+filter include that delay and are not directly comparable.
+
+The learning warnings need BMP. `moves_without_mac_ip` and
+`unexplained_withdrawals` are empty for the `reference`, `fdb` and `state`
+profiles, because an absent route there is unmeasured rather than missing.
+
+`gc_thresh2` (512) and `gc_thresh3` (1024) still apply, at about 125 and 250
+robots with four entries each. Larger runs must raise these on the host. A leaf
+withdrawing its own route for a robot still attached to it is counted in
+`unexplained_withdrawals` and raises an alert.
+
 Results retain bmp_ms measured from attachment and add:
 - attach_to_stimulus_ms: preparation after attaching.
 - stimulus_to_bmp_ms: learning plus control-plane and collection delay. Empty

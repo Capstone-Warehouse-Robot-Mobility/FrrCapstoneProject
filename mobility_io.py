@@ -5,6 +5,7 @@ its descriptor over an inherited Unix socket. Socket namespace ownership stays
 with the descriptor. The threaded parent never changes its own namespace.
 """
 import array
+import ctypes
 import os
 from pathlib import Path
 import socket
@@ -51,6 +52,29 @@ def namespace_socket(node, kind):
             if process.poll() is None:
                 process.kill()
             process.communicate()
+
+
+SO_ATTACH_FILTER = 26
+
+
+def attach_arp_reply_filter(sock, ip):
+    """Deliver only ARP replies whose target IP is this robot.
+
+    Every robot's socket otherwise receives every ARP broadcast in the L2 domain.
+    Reading and discarding those frames in Python grows with robots squared and
+    delays the measured stimulus. This affects this socket only, not the network.
+    """
+    target = struct.unpack('!I', socket.inet_aton(ip))[0]
+    program = [(0x28, 0, 0, 20),         # ldh [20]: ARP opcode
+               (0x15, 0, 3, 2),          # jeq reply, else drop
+               (0x20, 0, 0, 38),         # ld [38]: ARP target IP
+               (0x15, 0, 1, target),     # jeq robot, else drop
+               (0x06, 0, 0, 0xffffffff),  # accept the whole frame
+               (0x06, 0, 0, 0)]          # drop
+    code = ctypes.create_string_buffer(b''.join(struct.pack('=HBBI', *op) for op in program))
+    # struct sock_fprog; the kernel copies the program during setsockopt.
+    sock.setsockopt(socket.SOL_SOCKET, SO_ATTACH_FILTER,
+                    struct.pack('@HL', len(program), ctypes.addressof(code)))
 
 
 def attr(kind, value):
@@ -154,6 +178,8 @@ class MobilityIO:
             for host in hosts:
                 sock = namespace_socket(tgen.net[host], 'arp')
                 self.sockets.append(sock)
+                # Fails the run if refused: unfiltered sockets distort the workload.
+                attach_arp_reply_filter(sock, hosts[host]['ip'])
                 self.arp[host] = sock
         except BaseException:
             self.close()
