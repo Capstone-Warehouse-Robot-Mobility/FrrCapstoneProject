@@ -140,6 +140,25 @@ per move scaled exactly with spine count (18, 36, 54 per route type). On this
 VM, more spines also means more routers sharing the same 4 CPUs, so these runs
 cannot separate the effect of fan-out from CPU contention.
 
+**Correction: build speed matters a lot.** All runs above used an FRR build
+configured with `--enable-gcov` (coverage instrumentation), which slows every
+daemon. Rebuilt from FrrCapstone with the cookbook's options plus
+`--enable-dev-build` (no gcov), the same 64-robot burst tests on the same VM
+gave:
+
+| Test | gcov build | normal build |
+|---|---|---|
+| 2 spines, 3 ARPs | 3.5% (`00d20b009818`) | 0 of 256 (`44712d03806f`) |
+| 2 spines, 1 ARP | 57% (`84e093cca599`) | 136 of 256, 53% (`e3b49a6baf45`) |
+| 4 spines, 3 ARPs | 29% (`76988c4ecd3c`) | 7 of 256, 2.7% (`17556598458b`) |
+
+With the faster build the old leaf's withdrawal reaches the new leaf sooner
+(median 286 ms with 2 spines, 310 ms with 4, against 353 and 571 ms), usually
+before the robot's third ARP, so the race is rarely lost when the host sends
+three ARPs. Most of the earlier "more spines" effect was the slow build and
+CPU contention. With a single ARP there is no later ARP to win the race, so
+about half of the moves still lose the IP on the normal build.
+
 **Expected scaling behavior.** Anything that slows withdrawal propagation
 (burst moves, more robots, more spines) should raise the failure rate. Tracked
 per run below.
@@ -208,6 +227,59 @@ robot is attached to that leaf.
 (`d8df6b28da5d`, `15ed7f2fddca`, `3b96ae3d2f76`), more than staggered runs,
 as expected if slower withdrawals widen the race.
 
+### Fix tested: do not install remote neighbors, and re-read the kernel
+
+Patrice's patch makes `zebra_evpn_rem_neigh_install` stop installing remote
+L2VNI neighbors in the kernel, so no `NOARP` entry blocks the host's ARP.
+
+**On its own it did not fix the problem** (normal build, 64 robots, burst):
+134 of 256 moves (52%) still lost the IP with one ARP (`2bdd3c886776`),
+against 136 unpatched. zebra's debug log (`frr-debug-leaf2.log`, run
+`8ad4cbf7ed29`, robot5 moving leaf1 to leaf2) shows why:
+
+- 22:30:51.23 `Rx RTM_NEWNEIGH ... IP 45.0.1.5 ... state 0x4`: before the
+  move, leaf2's kernel had already learned robot5's IP from ARP traffic
+  flooded from leaf1 (the patch now allows that).
+- 22:31:12.30 robot5 arrives: MAC learned, MAC-only route sent. Its ARP
+  produces no neighbor event, because the kernel entry already has that IP
+  and MAC, so zebra is not told.
+- 22:31:12.53 `Recv MACIP DEL ... IP 45.0.1.5`: the old leaf's withdrawal.
+- 22:31:12.55 `Tx RTM_DELNEIGH ... Neigh 45.0.1.5`: zebra still deletes the
+  remote neighbor from the kernel, which removes the entry for the host.
+
+**Extension** (`patches/zebra-remote-neigh-no-install-plus-relearn.diff`,
+includes Patrice's change):
+1. `zebra_evpn_neigh_uninstall`: do not delete remote neighbors from the
+   kernel, since they are no longer installed.
+2. `zebra_evpn_neigh_remote_uninstall`: after removing a remote neighbor whose
+   MAC is now local, call `dplane_neigh_read_specific_ip` so an entry the
+   kernel already learned from the host is taken as local and advertised.
+
+| Test (64 robots, burst) | Unpatched | Patrice's patch | Patch + extension |
+|---|---|---|---|
+| 2 spines, 1 ARP | 136 of 256 (`e3b49a6baf45`) | 134 (`2bdd3c886776`) | **0** (`d600ef40104c`) |
+| 2 spines, 3 ARPs | 0 (`44712d03806f`) | 6 (`e814a94bb8c8`) | **0** (`9ac77cbe83e1`) |
+| 4 spines, 3 ARPs | 7 (`17556598458b`) | 34 (`1e50437be7f9`) | **0** (`0a6535afccc0`) |
+
+With the extension, 252 of 256 single-ARP moves had the withdrawal arrive
+after the robot's only ARP and all of them kept the IP; route churn stayed
+36/36 per move (72/72 with 4 spines); the 10 lab tests passed in every run.
+
+FRR's own EVPN topotests on the patched build: `bgp_evpn_rt5` (28 passed),
+`bgp_evpn_vxlan_macvrf_soo_topo1` (19 passed) and `bgp_evpn_vxlan_topo1` (25
+passed, 1 failed); `bgp_evpn_overlay_index_gateway` skipped here. The failure
+is `test_remote_neigh_uninstall_on_vxlan_down`, which asserts that the remote
+neighbor is installed in the kernel ("PE1 missing extern_learn neighbor
+10.10.1.56 on br101"). That is the behavior the patch removes on purpose, so
+the test would need changing if the patch is adopted; it also shows upstream
+relies on these kernel entries.
+
+Not covered: ARP/ND suppression (not enabled in this lab; without remote
+neighbors in the kernel, a leaf can no longer answer ARP for remote hosts),
+IPv6/ND, EVPN multihoming, and a host that sends nothing at all after moving
+(the extension only adopts an entry the kernel already has; it sends no probe).
+Finding 4 is unaffected.
+
 ## 2. Under investigation: a leaf re-advertises a stale MAC and wins
 
 **Classification:** probable FRR control-plane defect; cause not yet proven.
@@ -275,6 +347,9 @@ only at shutdown. Deleting a peer while it is still clearing a large table
 would freeze bgpd's event loop for as long as the queue takes to free; a
 freeze longer than the hold time would drop the router's other BGP sessions.
 Not yet reproduced outside shutdown.
+
+**Reproduced.** The same forced core dump happened on leaf1 at the end of a
+second 16,000-host run with 4 spines (`a2ee02c41725`, started from the UI).
 
 **Running-router test: no impact seen.** With 16,000 hosts loaded
 (`c5b2b1d6e774`), deleting leaf1's BGP peer to spine1 (`no neighbor eth-spine1
@@ -351,6 +426,9 @@ Not yet demonstrated here.
 | 84e093cca599 (1 ARP per move) | 64 | 2 | burst | 256 | 141 of 248 within 2 s | 504/111 of 768 | 33.5/29.5+15.5 (stray MAC aging included) | 27.0 | 116 |
 | 76988c4ecd3c (4 spines) | 64 | 4 | burst | 256 | 74 within 2 s | 226/86 of 768 | 68.0/71.2 | 63.7 | 86 |
 | 513b923f3fac (6 spines) | 64 | 6 | burst | 256 | 129 within 2 s | 420/136 of 768 | 98.5/103.1 | 92.3 | 125 |
+| 44712d03806f (normal build) | 64 | 2 | burst | 256 | 0 | 0/0 of 768 | 36.0/36.0 | 27.8 | 38 |
+| e3b49a6baf45 (normal build, 1 ARP) | 64 | 2 | burst | 256 | 136 | 352/32 of 768 | 35.4/35.4 | 24.9 | 27 |
+| 17556598458b (normal build) | 64 | 4 | burst | 256 | 7 | 18/3 of 768 | 71.9/71.9 | 59.5 | 52 |
 
 ## Appendix A: raw zebra log evidence for finding 1
 

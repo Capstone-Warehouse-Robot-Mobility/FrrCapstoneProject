@@ -205,7 +205,7 @@ def experiment_runs():
 # injected_churn.py), so the load lands on FRR rather than on the robot harness.
 INJECT_ROOT = Path(os.environ.get('EVPN_INJECT_OUTPUT', '/tmp/capstone-inject'))
 INJECT_CACHE = Path(os.environ.get('EVPN_INJECT_CACHE', '/tmp/capstone-ui-cache'))
-INJECT_SCENARIOS = ('flap', 'move', 'reset', 'peerdel')
+INJECT_SCENARIOS = ('flap', 'move', 'reset', 'dup', 'restart', 'peerdel')
 INJECT_MIN_MEMORY_KB = 400000
 inject_counting = set()
 

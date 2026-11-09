@@ -96,7 +96,9 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
     if leaf and os.environ.get('CAPSTONE_EVPN_DEBUG') == '1':
         # Diagnostic runs only: zebra's EVPN MAC/neighbor decisions and the
         # bgpd-zebra exchange. Logging adds load, so keep it off for measurements.
-        lines = lines[:4] + ['debug zebra vxlan', 'debug zebra kernel', 'debug bgp zebra'] + lines[4:]
+        # An absolute path: some builds cannot open the relative log file topotests passes.
+        lines = lines[:4] + [f'log file /tmp/frr-debug-{name}.log debugging',
+                             'debug zebra vxlan', 'debug zebra kernel', 'debug bgp zebra'] + lines[4:]
     if leaf:
         lines += ['vrf VRF500', ' vni 500', 'exit-vrf']
     lines += [f'router bgp {asn}', f' bgp router-id {lo}', ' no bgp default ipv4-unicast',

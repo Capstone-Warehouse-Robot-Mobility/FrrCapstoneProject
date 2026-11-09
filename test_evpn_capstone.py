@@ -1046,6 +1046,12 @@ def test_injected_churn():
                 out[name] = session_reset_test(tgen, leaves, {leaf: LEAVES[leaf]["lo"] for leaf in leaves},
                                                summary["placement"], spine=spine, settle=90 if spine is None else 300,
                                                workdir=Path(tgen.logdir) / "injected")
+        from injected_churn import bgpd_restart_test, duplicate_host_test
+        vteps = {leaf: LEAVES[leaf]["lo"] for leaf in leaves}
+        if "dup" in scenarios:
+            out["dup"] = duplicate_host_test(tgen, leaves, vteps, summary["placement"], workdir=Path(tgen.logdir) / "injected")
+        if "restart" in scenarios:
+            out["restart"] = bgpd_restart_test(tgen, leaves, vteps, summary["placement"], workdir=Path(tgen.logdir) / "injected")
         if "peerdel" in scenarios:  # destructive: last
             out["peerdel"] = peer_delete_test(tgen)
         (Path(_monitor.path if _monitor else tgen.logdir) / "scenarios.json").write_text(_json.dumps(out, indent=1, default=str))

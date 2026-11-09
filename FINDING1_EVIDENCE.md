@@ -14,6 +14,12 @@ arrival do not create a local neighbor. FRR issue #14156 (open since
 2023-08-06) reports this root cause:
 https://github.com/FRRouting/frr/issues/14156
 
+> **Correction (later the same day).** The rates in section 3 were measured
+> on an FRR build with `--enable-gcov`, which slows every daemon. On a normal
+> build the same tests lost the IP in 0% of moves with 3 ARPs and 2 spines,
+> 2.7% with 4 spines, and 53% with 1 ARP. See "Correction: build speed
+> matters a lot" in `CONTROL_PLANE_FINDINGS.md`.
+
 ## 1. It is a race with BGP timing
 
 The host's IP is learned only if the old leaf's MAC+IP withdrawal reaches the

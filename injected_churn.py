@@ -332,3 +332,69 @@ def session_reset_test(tgen, leaves, vteps, placement, spine='spine1', after=1.0
                 wrong={leaf: len(b) for leaf, b in wrong.items()}, stale={leaf: len(b) for leaf, b in stale.items()},
                 wrong_hosts={leaf: [(i, seen, placement[i]) for i, seen in b[:12]] for leaf, b in wrong.items()},
                 prefixes_per_spine=per_spine, detail=detail)
+
+
+def bgpd_restart_test(tgen, leaves, vteps, placement, victim='leaf2', after=2.0, down=5.0, settle=300, workdir=None):
+    """Kill a leaf's bgpd while every host moves one leaf, restart it, and check
+    every host on every leaf plus each leaf's route counts per spine."""
+    for i in placement:
+        placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
+    node = tgen.gears[victim]
+    t0 = time.monotonic()
+    for leaf in leaves:
+        _learn(tgen.gears[leaf], [host(i) for i, at in placement.items() if at == leaf], workdir, 'restart-' + leaf)
+    time.sleep(max(0, after - (time.monotonic() - t0)))
+    killed_at = time.monotonic() - t0
+    node.killDaemons(['bgpd'])
+    time.sleep(down)
+    node.startDaemons(['bgpd'])
+    restarted_at = time.monotonic() - t0
+    converged, wrong, stale = None, {}, {}
+    while time.monotonic() - t0 < settle:
+        wrong, stale = _identity(tgen, leaves, vteps, placement)
+        if not wrong and not stale:
+            converged = time.monotonic() - t0
+            break
+        time.sleep(3)
+    per_spine = {}
+    for leaf in leaves:
+        out = tgen.gears[leaf].vtysh_cmd('show bgp l2vpn evpn summary json', isjson=True) or {}
+        per_spine[leaf] = {k: (v.get('state'), v.get('pfxRcd')) for k, v in (out.get('peers') or {}).items()}
+    sample = sorted({i for bad in wrong.values() for i, _ in bad})[:2]
+    detail = [dict(host=i, mac=host(i)[0], expected=placement[i], views={leaf: dict(
+        fdb=tgen.gears[leaf].cmd('bridge fdb show | grep -i {}'.format(host(i)[0])).splitlines(),
+        zebra=tgen.gears[leaf].cmd('vtysh -c "show evpn mac vni 1000 mac {}"'.format(host(i)[0])).strip()[:300])
+        for leaf in leaves}) for i in sample]
+    return dict(moves=len(placement), victim=victim, killed_at_s=round(killed_at, 2), restarted_at_s=round(restarted_at, 2),
+                converged_s=None if converged is None else round(converged, 2),
+                wrong={leaf: len(b) for leaf, b in wrong.items()}, stale={leaf: len(b) for leaf, b in stale.items()},
+                wrong_hosts={leaf: [(i, seen, placement[i]) for i, seen in b[:10]] for leaf, b in wrong.items()},
+                peers_after=per_spine, detail=detail)
+
+
+def duplicate_host_test(tgen, leaves, vteps, placement, count=50, settle=120, workdir=None):
+    """Learn the same hosts on a second leaf at the same time (a cloned or looped
+    host) and record what FRR decides: duplicate detection, and which leaf wins."""
+    ids = list(range(count))
+    second = {i: leaves[(leaves.index(placement[i]) + 2) % len(leaves)] for i in ids}
+    for leaf in leaves:
+        batch = [host(i) for i in ids if second[i] == leaf]
+        if batch:
+            _learn(tgen.gears[leaf], batch, workdir, 'dup-' + leaf)
+    time.sleep(settle)
+    winners = {}
+    leaf_of = {ip: leaf for leaf, ip in vteps.items()}
+    observer = next(l for l in leaves if l not in (placement[0], second[0]))
+    for i in ids:
+        master, selfdst = _fdb(tgen.gears[observer], {host(i)[0]: i})
+        m = host(i)[0]
+        winners[i] = leaf_of.get(selfdst.get(m)) if master.get(m) == 'vxlan' else observer
+    tally = {}
+    for i, w in winners.items():
+        key = 'original' if w == placement[i] else 'duplicate' if w == second[i] else str(w)
+        tally[key] = tally.get(key, 0) + 1
+    sample = host(ids[0])[0]
+    return dict(hosts=count, observer=observer, winner=tally,
+                dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves},
+                duplicate_list={leaf: tgen.gears[leaf].cmd('vtysh -c "show evpn mac vni 1000 duplicate"').strip()[:400] for leaf in leaves},
+                sample={leaf: tgen.gears[leaf].cmd('vtysh -c "show evpn mac vni 1000 mac {}"'.format(sample)).strip()[:300] for leaf in leaves})
