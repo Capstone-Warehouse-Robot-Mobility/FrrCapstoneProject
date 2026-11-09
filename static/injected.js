@@ -113,6 +113,21 @@
         [[fmt(r.moves), key === 'reset' ? fmt(r.reset_at_s, 1) + ' s' : '', r.converged_s == null ? 'not within window' : fmt(r.converged_s, 1) + ' s', fmt(bad), fmt(stale)]]));
       const p = document.createElement('p'); p.textContent = 'EVPN routes received from each spine, per leaf: ' + peers; d.appendChild(p);
     }
+    if (sc.restart) {
+      const r = sc.restart, bad = total(r.wrong), stale = total(r.stale);
+      const d = section(`Kill and restart ${r.victim}'s bgpd mid-move`, bad ? 'misforwarded hosts' : stale ? 'stale VXLAN entries' : 'clean', bad ? 'bad' : stale ? 'warn' : 'ok');
+      d.appendChild(table(['Hosts moved', 'Killed at', 'Restarted at', 'Misforwarded (leaf × host)', 'Stale VXLAN entries'],
+        [[fmt(r.moves), fmt(r.killed_at_s, 1) + ' s', fmt(r.restarted_at_s, 1) + ' s', fmt(bad), fmt(stale)]]));
+      const p = document.createElement('p');
+      p.textContent = 'Sessions and EVPN routes per spine after restart: ' + Object.entries(r.peers_after || {}).map(([leaf, peers]) => leaf + ': ' + Object.values(peers).map((v) => v.join(' ')).join(' / ')).join(' · ');
+      d.appendChild(p);
+    }
+    if (sc.dup) {
+      const r = sc.dup, dad = total(r.dad_macs);
+      const d = section('Duplicate hosts on two leaves', dad ? 'duplicates detected' : 'no detection', dad ? 'ok' : 'warn');
+      d.appendChild(table(['Hosts', 'Winner seen from ' + r.observer, 'Flagged by duplicate detection'],
+        [[fmt(r.hosts), Object.entries(r.winner || {}).map(([k, v]) => `${k}: ${v}`).join(', '), fmt(dad)]]));
+    }
     if (sc.peerdel) {
       const r = sc.peerdel, a = r.after || {}, drops = (a.other_from_leaf || {}).drops || 0;
       const up = (a.other_from_leaf || {}).state === 'Established' && (a.leaf_from_other || {}).state === 'Established';
