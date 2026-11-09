@@ -35,6 +35,7 @@ class Assessment:
         self.last_time = 0
         self.delivery_lags = []
         self.attached_leaf = {h['host']: h.get('home_leaf') for h in meta.get('hosts', [])}
+        self.home_leaf = dict(self.attached_leaf)
         self.route_origin = {}
         self.unexplained_withdrawals = 0
         # Without BMP collection, an absent route is unmeasured rather than missing.
@@ -161,10 +162,20 @@ class Assessment:
             self.route_origin[key] = r.get('next_hop')
         elif r.get('operation') == 'withdraw':
             origin = self.route_origin.pop(key, None)
-            leaf = self.attached_leaf.get(r.get('host'))
+            leaf = self._leaf_at(r.get('host'), r['elapsed'])
             vtep = self.meta.get('vteps', {}).get(leaf)
             if vtep and origin == vtep and r.get('observer') == leaf:
                 self.unexplained_withdrawals += 1
+
+    def _leaf_at(self, host, elapsed):
+        # Deferred BMP is ingested after every move, so the latest attachment
+        # is the robot's final leaf. Use the leaf it was attached to when the
+        # route changed instead.
+        leaf = self.home_leaf.get(host)
+        for move in self.by_host.get(host, []):
+            if move['started'] <= elapsed:
+                leaf = move['new_leaf']
+        return leaf
 
     def _bmp(self, r):
         # A MAC-only route does not show that the moved robot's IP was learned.

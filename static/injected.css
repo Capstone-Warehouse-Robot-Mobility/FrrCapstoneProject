@@ -1,0 +1,24 @@
+.results-column>.panel{margin-bottom:20px}
+.inj-chart{padding:4px 22px 6px;position:relative;min-height:120px}
+.inj-chart svg{display:block;width:100%;height:auto;overflow:visible}
+.inj-chart svg text{font-family:inherit;fill:#8090a6;font-size:10px}
+.inj-chart svg .val{fill:#354e6b;font-weight:600}
+.inj-legend{padding:0 23px 4px}
+.table-wrap{overflow-x:auto;padding:0 12px 6px}
+.table-wrap table{border-collapse:collapse;width:100%;font-size:11px;font-variant-numeric:tabular-nums}
+.table-wrap th,.table-wrap td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+.table-wrap th:first-child,.table-wrap td:first-child{text-align:left}
+.table-wrap th{font-size:10px;color:#7c899e;font-weight:650}
+.table-note{padding:4px 23px 14px;font-size:10px}
+.tip{position:absolute;pointer-events:none;background:#fff;border:1px solid #dce3ec;box-shadow:0 4px 14px rgba(16,28,48,.12);border-radius:7px;padding:7px 9px;font-size:11px;color:var(--ink);z-index:4;white-space:nowrap}
+.scenario-body{padding:0 23px 18px;display:grid;gap:14px}
+.scenario-body h3{margin:0 0 6px;font-size:13px}
+.scenario-body .table-wrap{padding:0}
+.verdict{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.4px;padding:2px 8px;border-radius:10px;margin-left:8px}
+.verdict.ok{color:#147d67;background:#e7f7f1}
+.verdict.warn{color:#8a662d;background:#fff4dc}
+.verdict.bad{color:#b84a46;background:#fff0ed}
+.scenario-pick{border:1px solid var(--line);border-radius:8px;padding:10px 12px 2px;margin:0 0 14px}
+.scenario-pick legend{font-size:11px;color:#586c85;font-weight:550;padding:0 4px}
+.controls .check{gap:8px;margin-bottom:10px;font-weight:500}
+code{font-size:10.5px;background:#f1f4f8;padding:1px 4px;border-radius:4px}

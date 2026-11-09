@@ -1,5 +1,6 @@
 """Generate repeatable robot populations without changing checked-in configs."""
 from ipaddress import IPv4Address
+import os
 import math
 
 
@@ -92,6 +93,10 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
     asn = 65010 + int(name[4:]) if leaf else 65000
     lines = ['frr defaults datacenter', f'hostname {name}', 'log timestamp precision 6',
              'no log commands', 'interface lo', f' ip address {lo}/32', '!']
+    if leaf and os.environ.get('CAPSTONE_EVPN_DEBUG') == '1':
+        # Diagnostic runs only: zebra's EVPN MAC/neighbor decisions and the
+        # bgpd-zebra exchange. Logging adds load, so keep it off for measurements.
+        lines = lines[:4] + ['debug zebra vxlan', 'debug zebra kernel', 'debug bgp zebra'] + lines[4:]
     if leaf:
         lines += ['vrf VRF500', ' vni 500', 'exit-vrf']
     lines += [f'router bgp {asn}', f' bgp router-id {lo}', ' no bgp default ipv4-unicast',

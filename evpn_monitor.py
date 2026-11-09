@@ -171,14 +171,16 @@ class EvpnMonitor:
             record = dict(kind=kind, run_id=self.run_id, sequence=self.sequence,
                           monotonic=now, elapsed=now-self.started,
                           utc=datetime.now(timezone.utc).isoformat(), gaps_total=self.gaps, **fields)
-            try:
-                if blocking:
-                    self.queue.put(record)
-                else:
+            if not blocking:
+                try:
                     self.queue.put_nowait(record)
-            except queue.Full:
-                self.lost += 1
-                self.history.entries.clear()
+                except queue.Full:
+                    self.lost += 1
+                    self.history.entries.clear()
+                return
+        # Wait for space without holding the lock: the writer takes the lock
+        # between batches, so blocking here under it deadlocks a full queue.
+        self.queue.put(record)
 
     def move_callback(self, moves, move_id=None, scheduled=None):
         if move_id is None:
@@ -565,7 +567,9 @@ class EvpnMonitor:
             log = Path(self.tgen.gears[leaf].gearlogdir) / 'bgpd.log'
             if log.is_file():
                 shutil.copyfile(log, self.path / (leaf + '.bgpd.log'))
-        if self.defer_bmp and self.collect_bmp:
+        # Very large runs can skip this and count the raw captures offline: the
+        # decoded journal would be several GB.
+        if self.defer_bmp and self.collect_bmp and os.environ.get('CAPSTONE_SKIP_BMP_DECODE') != '1':
             self._decode_captured_bmp()
         self.record('health', status='ended', detail='Run finished')
         self.writer_stop.set()

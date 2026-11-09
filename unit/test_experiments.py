@@ -200,6 +200,33 @@ class ProtocolTests(unittest.TestCase):
         a.ingest(dict(kind='health', elapsed=1, **recorded[0][1]))
         self.assertEqual(a.gaps, 0)
 
+    def test_blocking_record_on_full_queue_does_not_hold_lock(self):
+        # Deferred BMP decode records with blocking=True; the writer takes the
+        # lock between batches, so waiting for space under it deadlocks.
+        import queue
+        from evpn_monitor import EvpnMonitor
+        monitor = EvpnMonitor.__new__(EvpnMonitor)
+        monitor.lock = threading.Lock()
+        monitor.queue = queue.Queue(maxsize=1)
+        monitor.sequence = monitor.gaps = monitor.lost = 0
+        monitor.run_id, monitor.started = 'x', time.monotonic()
+        monitor.queue.put('full')
+        producer = threading.Thread(target=monitor.record, args=('rt2',), kwargs=dict(blocking=True), daemon=True)
+        producer.start()
+        time.sleep(.05)
+        drained = threading.Event()
+
+        def writer():
+            with monitor.lock:
+                pass
+            monitor.queue.get()
+            drained.set()
+        threading.Thread(target=writer, daemon=True).start()
+        self.assertTrue(drained.wait(2), 'writer could not take the lock')
+        producer.join(2)
+        self.assertFalse(producer.is_alive())
+        self.assertEqual(monitor.queue.get_nowait()['kind'], 'rt2')
+
     def test_settle_wait_lasts_until_routes_stop_changing(self):
         from evpn_monitor import EvpnMonitor
         monitor = EvpnMonitor.__new__(EvpnMonitor)
@@ -356,6 +383,21 @@ class AssessmentTests(unittest.TestCase):
         self.event('move', 2, host='robot2', move_id=7, phase='started', old_leaf='leaf1', new_leaf='leaf2')
         self.route(2.1, 'withdraw', 'leaf2')
         self.assertEqual(self.a.summary()['unexplained_withdrawals'], 0)
+
+    def test_deferred_bmp_withdrawal_uses_leaf_at_route_time(self):
+        # Deferred BMP arrives after every move; the robot is back home by then,
+        # but the withdrawal happened when it had left that leaf.
+        self.meta['hosts'] = [dict(host='robot2', home_leaf='leaf1')]
+        self.meta['vteps']['leaf1'] = '10.0.0.1'
+        self.a = Assessment(self.meta)
+        self.event('move', 2, host='robot2', move_id=1, phase='started', old_leaf='leaf1', new_leaf='leaf2')
+        self.event('move', 4, host='robot2', move_id=2, phase='started', old_leaf='leaf2', new_leaf='leaf1')
+        self.route(1, 'advertise', 'leaf1', '10.0.0.1')
+        self.route(2.1, 'withdraw', 'leaf1')
+        self.assertEqual(self.a.summary()['unexplained_withdrawals'], 0)
+        self.route(4.5, 'advertise', 'leaf1', '10.0.0.1')
+        self.route(5, 'withdraw', 'leaf1')
+        self.assertEqual(self.a.summary()['unexplained_withdrawals'], 1)
 
     def test_teardown_withdrawals_after_run_end_are_ignored(self):
         self.idle_robot()

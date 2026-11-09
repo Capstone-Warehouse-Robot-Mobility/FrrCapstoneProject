@@ -438,7 +438,8 @@ async function load() {
     if (id !== state.run) return;
     state.data = data; state.curve = curve.points;
     render();
-    if (!data.ended) setTimeout(load, 5000);
+    // Each refresh rebuilds this run's graphs on the server; keep that off the routers' CPU.
+    if (!data.ended) setTimeout(load, 15000);
   } catch (error) {
     if (id === state.run) {
       state.data = null; render();

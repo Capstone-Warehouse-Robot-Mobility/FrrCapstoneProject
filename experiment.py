@@ -32,6 +32,7 @@ class Experiment:
     robots: int = 8
     active: int = 8
     leaves: int = 4
+    spines: int = 2
     cycles: int = 5
     interval: float = 10.0
     pattern: str = "burst"
@@ -52,7 +53,7 @@ class Experiment:
             raise ValueError("Unknown settings: " + ', '.join(sorted(unknown)))
         result = cls(**value)
         for name, low, high in (("robots", 1, 4096), ("active", 1, result.robots),
-                                ("leaves", 2, 16), ("cycles", 1, 1000), ("seed", 0, 2**31-1)):
+                                ("leaves", 2, 16), ("spines", 1, 8), ("cycles", 1, 1000), ("seed", 0, 2**31-1)):
             v = getattr(result, name)
             if type(v) is not int or not low <= v <= high:
                 raise ValueError(f"{name} must be an integer between {low} and {high}")

@@ -1,0 +1,334 @@
+"""Mass EVPN host churn injected into the leaves' kernels.
+
+Robots cost a namespace, links and a Python thread each, so at scale the test
+harness, not FRR, saturates the machine. Here each leaf gets one dummy bridge
+port, and thousands of hosts are "learned" on it with batched `bridge fdb` and
+`ip neigh` commands. Moving every host to the next leaf at once drives the real
+control-plane path: zebra local learn, MAC-mobility sequence bump, BGP RT-2
+advertisement through the spines, remote install on every leaf, and the old
+leaf's withdrawal.
+
+Caveat: `ip neigh replace` is an administrative update, so it overrides the
+remote NOARP neighbor that blocks ARP learning after a real move. This test
+measures scale, not the NOARP race.
+
+Each host moves once per wave; keep waves at 4 or fewer so no MAC moves 5 times
+within 180 s (FRR's default duplicate-address detection).
+"""
+import json
+from pathlib import Path
+import time
+
+PORT = 'inj0'
+VXLAN = 'vni1000'
+MAC_PREFIX = '02:42:00:'
+
+
+def host(i):
+    return MAC_PREFIX + '{:02x}:{:02x}:01'.format(i >> 8, i & 255), '45.1.{}.{}'.format(i // 250, i % 250 + 1)
+
+
+def _cpu_seconds(node, daemon):
+    # Each router has a private /var/run/frr, so the pid file names its own daemon.
+    pid = node.cmd('cat /var/run/frr/{}.pid 2>/dev/null'.format(daemon)).strip()
+    fields = node.cmd('cat /proc/{}/stat 2>/dev/null'.format(pid)).split() if pid.isdigit() else []
+    # utime and stime are fields 14 and 15, in clock ticks (100 per second).
+    return (int(fields[13]) + int(fields[14])) / 100 if len(fields) > 15 else None
+
+
+def _bgp_counters(router):
+    out = router.vtysh_cmd('show bgp neighbors json', isjson=True) or {}
+    upd = drops = 0
+    for peer in out.values():
+        if isinstance(peer, dict):
+            stats = peer.get('messageStats', {})
+            upd += stats.get('updatesRecv', 0)
+            drops += peer.get('connectionsDropped', 0)
+    return upd, drops
+
+
+def _dad_count(router):
+    out = router.vtysh_cmd('show evpn mac vni 1000 duplicate json', isjson=True) or {}
+    return out.get('numMacs', 0) if isinstance(out, dict) else 0
+
+
+def _view(node, vteps):
+    """Injected hosts per remote VTEP in the kernel FDB, and injected neighbors."""
+    leaf_of = {ip: leaf for leaf, ip in vteps.items()}
+    where = {}
+    for line in node.cmd('bridge fdb show dev {}'.format(VXLAN)).splitlines():
+        parts = line.split()
+        if parts and parts[0].startswith(MAC_PREFIX) and 'dst' in parts:
+            leaf = leaf_of.get(parts[parts.index('dst') + 1])
+            if leaf:
+                where[parts[0]] = leaf
+    # Remote neighbors are zebra's extern_learn entries; local ones are ours.
+    neighbors = sum(1 for line in node.cmd('ip -4 neigh show dev br1000').splitlines()
+                    if line.startswith('45.1.') and 'extern_learn' in line)
+    counts = {}
+    for leaf in where.values():
+        counts[leaf] = counts.get(leaf, 0) + 1
+    return counts, neighbors
+
+
+def _correct(tgen, leaves, vteps, placement, n):
+    expected = {leaf: sum(1 for v in placement.values() if v == leaf) for leaf in leaves}
+    good = 0
+    for leaf in leaves:
+        counts, neighbors = _view(tgen.gears[leaf], vteps)
+        good += sum(min(counts.get(other, 0), expected[other]) for other in leaves if other != leaf)
+        good += min(neighbors, n - expected[leaf])
+    # Remote MACs and remote MAC+IP neighbors expected at each leaf.
+    return good, 2 * sum(n - expected[leaf] for leaf in leaves)
+
+
+def _learn(node, hosts, workdir, tag):
+    fdb, neigh = workdir / (tag + '.fdb'), workdir / (tag + '.neigh')
+    fdb.write_text(''.join('fdb replace {} dev {} master dynamic\n'.format(mac, PORT) for mac, _ in hosts))
+    neigh.write_text(''.join('neigh replace {} lladdr {} dev br1000 nud reachable protocol boot\n'.format(ip, mac) for mac, ip in hosts))
+    node.cmd_raises('bridge -batch {}'.format(fdb))
+    node.cmd_raises('ip -batch {}'.format(neigh))
+
+
+def _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0):
+    good = total = 0
+    while time.monotonic() - t0 < timeout:
+        good, total = _correct(tgen, leaves, vteps, placement, n)
+        samples.append((round(time.monotonic() - t0, 2), good, total))
+        if good >= total:
+            return time.monotonic() - t0
+        time.sleep(.5)
+    return None
+
+
+def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=None, out_dir=None):
+    leaves = list(leaves)
+    workdir = Path(tgen.logdir) / 'injected'
+    workdir.mkdir(parents=True, exist_ok=True)
+    routers = {name: tgen.gears[name] for name in tgen.routers()}
+    for leaf in leaves:
+        node = tgen.gears[leaf]
+        # The neighbor table limit is global to the kernel, shared by every
+        # namespace, and only settable from the host. Past it the kernel drops
+        # neighbors, which would look like a control-plane failure.
+        # Not visible inside a non-initial namespace; then the host must be checked by hand.
+        value = node.cmd('cat /proc/sys/net/ipv4/neigh/default/gc_thresh3 2>/dev/null').strip()
+        limit = int(value) if value.isdigit() else None
+        if limit is not None and limit < 2 * n * len(leaves):
+            raise RuntimeError('Raise net.ipv4.neigh.default.gc_thresh1-3 on the host above {} '
+                               '(gc_thresh3 is {})'.format(2 * n * len(leaves), limit))
+        node.cmd_raises('ip link add {p} type dummy && ip link set {p} master br1000 && ip link set {p} up'.format(p=PORT))
+    placement = {i: leaves[i % len(leaves)] for i in range(n)}
+    summary = dict(hosts=n, leaves=leaves, waves=[])
+
+    def snapshot():
+        cpu = {name: {d: _cpu_seconds(r, d) for d in ('bgpd', 'zebra')} for name, r in routers.items()}
+        bgp = {name: _bgp_counters(r) for name, r in routers.items()}
+        return cpu, bgp
+
+    def phase(index, moves):
+        cpu0, bgp0 = snapshot()
+        if record:
+            record('inject', phase='wave_start', wave=index, hosts=n)
+        t0 = time.monotonic()
+        for leaf in leaves:
+            arriving = [host(i) for i, at in placement.items() if at == leaf and (index < 0 or i in moves)]
+            if arriving:
+                _learn(tgen.gears[leaf], arriving, workdir, 'w{}-{}'.format(index, leaf))
+        applied = time.monotonic() - t0
+        samples = []
+        converged = _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0)
+        if record:
+            record('inject', phase='wave_converged', wave=index, seconds=converged)
+        time.sleep(settle)  # Let late work (withdrawals, queues) finish inside the measurement.
+        cpu1, bgp1 = snapshot()
+        cpu = {name: {d: (round(cpu1[name][d] - cpu0[name][d], 2) if cpu1[name][d] is not None and cpu0[name][d] is not None else None)
+                      for d in ('bgpd', 'zebra')} for name in routers}
+        updates = sum(bgp1[name][0] - bgp0[name][0] for name in routers)
+        drops = sum(bgp1[name][1] - bgp0[name][1] for name in routers)
+        result = dict(wave=index, moves=len(moves), apply_seconds=round(applied, 2),
+                      converge_seconds=None if converged is None else round(converged, 2),
+                      updates_received=updates, session_drops=drops,
+                      bgpd_cpu_seconds=round(sum(c['bgpd'] or 0 for c in cpu.values()), 2),
+                      zebra_cpu_seconds=round(sum(c['zebra'] or 0 for c in cpu.values()), 2),
+                      cpu=cpu, dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves},
+                      progress=samples)
+        summary['waves'].append(result)
+        if out_dir:
+            (Path(out_dir) / 'injected_churn.json').write_text(json.dumps(summary, indent=2))
+        return result
+
+    phase(-1, set(range(n)))  # Initial learn: every host appears on its first leaf.
+    summary['placement'] = placement
+    for wave in range(waves):
+        for i in placement:
+            placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
+        phase(wave, set(range(n)))
+    return summary
+
+
+# ---------------------------------------------------------------- scenarios
+# Run after run_waves(..., waves=0) has learned every host on its first leaf.
+
+def _fdb(node, macs):
+    """Per MAC: where the bridge forwards ('local' or remote VTEP) and stale VXLAN 'self' entries."""
+    # Unfiltered output always names the device; `show dev X` leaves the
+    # `dev` column out, which made remote entries look local.
+    master, selfdst = {}, {}
+    for line in node.cmd('bridge fdb show br br1000').splitlines():
+        p = line.split()
+        if not p or p[0] not in macs or 'dev' not in p:
+            continue
+        port = p[p.index('dev') + 1]
+        if 'master' in p and 'vlan' not in p:
+            master[p[0]] = 'vxlan' if port == VXLAN else 'local'
+        elif 'self' in p and 'dst' in p and port == VXLAN:
+            selfdst[p[0]] = p[p.index('dst') + 1]
+    return master, selfdst
+
+
+def _identity(tgen, leaves, vteps, placement):
+    """Per leaf: hosts the bridge forwards to the wrong place, and stale VXLAN entries."""
+    leaf_of = {ip: leaf for leaf, ip in vteps.items()}
+    index = {host(i)[0]: i for i in placement}
+    wrong, stale = {}, {}
+    for leaf in leaves:
+        master, selfdst = _fdb(tgen.gears[leaf], index)
+        for mac, i in index.items():
+            where = leaf if master.get(mac) == 'local' else leaf_of.get(selfdst.get(mac)) if master.get(mac) == 'vxlan' else None
+            if where != placement[i]:
+                wrong.setdefault(leaf, []).append((i, where))
+            elif master.get(mac) == 'local' and mac in selfdst:
+                stale.setdefault(leaf, []).append((i, leaf_of.get(selfdst[mac], selfdst[mac])))
+    return wrong, stale
+
+
+def flap_test(tgen, leaves, vteps, placement, delays=(1.0, 3.0, 10.0), group=50, settle=60, workdir=None):
+    """Move groups A->B and straight back after each delay; check every host on every leaf."""
+    results = []
+    start = 0
+    for delay in delays:
+        ids = list(range(start, start + group))
+        start += group
+        home = {i: placement[i] for i in ids}
+        away = {i: leaves[(leaves.index(home[i]) + 1) % len(leaves)] for i in ids}
+        t0 = time.monotonic()
+        for leaf in leaves:
+            batch = [host(i) for i in ids if away[i] == leaf]
+            if batch:
+                _learn(tgen.gears[leaf], batch, workdir, 'flap{}-out-{}'.format(delay, leaf))
+        time.sleep(delay)
+        for leaf in leaves:
+            batch = [host(i) for i in ids if home[i] == leaf]
+            if batch:
+                _learn(tgen.gears[leaf], batch, workdir, 'flap{}-back-{}'.format(delay, leaf))
+        back = time.monotonic() - t0
+        converged, wrong, stale = None, {}, {}
+        while time.monotonic() - t0 < settle:
+            all_wrong, all_stale = _identity(tgen, leaves, vteps, placement)
+            wrong = {leaf: [w for w in bad if w[0] in home] for leaf, bad in all_wrong.items()}
+            wrong = {leaf: bad for leaf, bad in wrong.items() if bad}
+            stale = {leaf: [w for w in bad if w[0] in home] for leaf, bad in all_stale.items()}
+            stale = {leaf: bad for leaf, bad in stale.items() if bad}
+            if not wrong and not stale:
+                converged = time.monotonic() - t0
+                break
+            time.sleep(1)
+        detail = []
+        samples = sorted({i for bad in list(wrong.values()) + list(stale.values()) for i, _ in bad})[:2]
+        for i in samples:
+            mac = host(i)[0]
+            views = {}
+            for leaf in leaves:
+                node = tgen.gears[leaf]
+                views[leaf] = dict(
+                    fdb=[l for l in node.cmd('bridge fdb show | grep -i {}'.format(mac)).splitlines()],
+                    zebra=node.cmd('vtysh -c "show evpn mac vni 1000 mac {}"'.format(mac)).strip()[:400],
+                    bgp=node.cmd('vtysh -c "show bgp l2vpn evpn route mac {}"'.format(mac)).strip()[:1500])
+            detail.append(dict(host=i, mac=mac, home=home[i], away=away[i], views=views))
+        results.append(dict(delay=delay, hosts=group, back_issued_s=round(back, 3),
+                            converged_s=None if converged is None else round(converged, 2),
+                            wrong_after_settle={leaf: len(bad) for leaf, bad in wrong.items()},
+                            stale_vxlan_after_settle={leaf: len(bad) for leaf, bad in stale.items()},
+                            dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves}, detail=detail))
+    return results
+
+
+def peer_delete_test(tgen, leaf='leaf1', victim='spine1', other='spine2', probe_s=90):
+    """Delete a loaded peer on a running router; measure bgpd stall and other sessions."""
+    import threading
+    router = tgen.gears[leaf]
+    asn = 65010 + int(leaf[4:])
+    samples = []
+    stop = threading.Event()
+
+    def probe():
+        while not stop.is_set():
+            t = time.monotonic()
+            router.cmd('vtysh -c "show bgp summary json" >/dev/null 2>&1')
+            samples.append((t, time.monotonic() - t))
+            time.sleep(.2)
+
+    def peer_state(node, peer):
+        out = node.vtysh_cmd('show bgp neighbors {} json'.format(peer), isjson=True) or {}
+        p = out.get(peer, {})
+        return dict(state=p.get('bgpState'), drops=p.get('connectionsDropped'), established=p.get('connectionsEstablished'),
+                    hold_ms=p.get('bgpTimerHoldTimeMsecs'))
+
+    before = dict(other_from_leaf=peer_state(router, 'eth-' + other),
+                  leaf_from_other=peer_state(tgen.gears[other], 'eth-' + leaf))
+    prefixes = router.vtysh_cmd('show bgp l2vpn evpn summary json', isjson=True) or {}
+    thread = threading.Thread(target=probe, daemon=True)
+    thread.start()
+    time.sleep(3)
+    t0 = time.monotonic()
+    router.cmd('vtysh -c "configure terminal" -c "router bgp {}" -c "no neighbor eth-{} interface"'.format(asn, victim))
+    command_s = time.monotonic() - t0
+    time.sleep(probe_s)
+    stop.set()
+    thread.join(10)
+    after = dict(other_from_leaf=peer_state(router, 'eth-' + other),
+                 leaf_from_other=peer_state(tgen.gears[other], 'eth-' + leaf))
+    worst = max((d for t, d in samples if t >= t0 - 1), default=None)
+    return dict(leaf=leaf, deleted=victim, command_seconds=round(command_s, 2),
+                worst_vtysh_response_s=None if worst is None else round(worst, 2),
+                slow_responses=[(round(t - t0, 1), round(d, 2)) for t, d in samples if d > 1],
+                before=before, after=after,
+                evpn_peers=str({k: v.get('pfxRcd') for k, v in (prefixes.get('peers') or {}).items()})[:300])
+
+
+def session_reset_test(tgen, leaves, vteps, placement, spine='spine1', after=1.0, settle=300, workdir=None):
+    """Move every host one leaf, hard-reset a spine's BGP sessions mid-move, then
+    check every host on every leaf and that each leaf has the same routes from both spines."""
+    for i in placement:
+        placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
+    t0 = time.monotonic()
+    for leaf in leaves:
+        _learn(tgen.gears[leaf], [host(i) for i, at in placement.items() if at == leaf], workdir, 'reset-' + leaf)
+    time.sleep(max(0, after - (time.monotonic() - t0)))
+    reset_at = time.monotonic() - t0
+    if spine:
+        tgen.gears[spine].cmd('vtysh -c "clear bgp *"')
+    converged, wrong, stale = None, {}, {}
+    while time.monotonic() - t0 < settle:
+        wrong, stale = _identity(tgen, leaves, vteps, placement)
+        if not wrong and not stale:
+            converged = time.monotonic() - t0
+            break
+        time.sleep(2)
+    per_spine = {}
+    for leaf in leaves:
+        out = tgen.gears[leaf].vtysh_cmd('show bgp l2vpn evpn summary json', isjson=True) or {}
+        per_spine[leaf] = {k: v.get('pfxRcd') for k, v in (out.get('peers') or {}).items()}
+    sample = sorted({i for bad in wrong.values() for i, _ in bad})[:2] or sorted({i for bad in stale.values() for i, _ in bad})[:1]
+    detail = []
+    for i in sample:
+        mac = host(i)[0]
+        detail.append(dict(host=i, mac=mac, expected=placement[i], views={leaf: dict(
+            fdb=tgen.gears[leaf].cmd('bridge fdb show | grep -i {}'.format(mac)).splitlines(),
+            zebra=tgen.gears[leaf].cmd('vtysh -c "show evpn mac vni 1000 mac {}"'.format(mac)).strip()[:200]) for leaf in leaves}))
+    return dict(moves=len(placement), reset_spine=spine, reset_at_s=round(reset_at, 2),
+                converged_s=None if converged is None else round(converged, 2),
+                wrong={leaf: len(b) for leaf, b in wrong.items()}, stale={leaf: len(b) for leaf, b in stale.items()},
+                wrong_hosts={leaf: [(i, seen, placement[i]) for i, seen in b[:12]] for leaf, b in wrong.items()},
+                prefixes_per_spine=per_spine, detail=detail)

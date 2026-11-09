@@ -239,11 +239,29 @@ class StoreTests(unittest.TestCase):
             path = Path(name)
             (path / 'run.json').write_text(json.dumps(journal.meta))
             (path / 'observations.jsonl').write_text('')
-            store = TimeseriesStore()
+            now = [0.0]
+            store = TimeseriesStore(clock=lambda: now[0])
             self.assertEqual(store.read(path)['series'], {})
             journal.move()
-            (path / 'observations.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in journal.records) + '{"partial')
+            lines = [json.dumps(r) + '\n' for r in journal.records]
+            with (path / 'observations.jsonl').open('a') as stream:
+                stream.write(''.join(lines[:3]) + lines[3][:10])  # last line only partly written
+            # A live run is rebuilt at most every MIN_REBUILD_SECONDS, however often it is polled.
+            self.assertEqual(store.read(path)['series'], {})
+            now[0] += store.MIN_REBUILD_SECONDS
+            store.read(path)
+            self.assertEqual(len(store.runs[path]['records']), 3)
+            with (path / 'observations.jsonl').open('a') as stream:
+                stream.write(lines[3][10:] + ''.join(lines[4:]))
+            now[0] += store.MIN_REBUILD_SECONDS
             self.assertEqual(store.read(path)['series']['moves_per_second'][0], 1)
+            # Only new lines were parsed: every record appears exactly once.
+            self.assertEqual(len(store.runs[path]['records']), len(journal.records))
+            # A rewritten (truncated) journal starts over.
+            (path / 'observations.jsonl').write_text(lines[0])
+            now[0] += store.MIN_REBUILD_SECONDS
+            store.read(path)
+            self.assertEqual(len(store.runs[path]['records']), 1)
 
     def test_load_point_marks_untrusted_runs(self):
         run = dict(run_id='0123456789ab', ended=True, experiment=dict(robots=8, active=8, leaves=4, profile='bmp'),

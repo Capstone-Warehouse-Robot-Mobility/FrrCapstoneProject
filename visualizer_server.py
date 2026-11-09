@@ -200,6 +200,143 @@ def experiment_runs():
                 log_path=TEST_LOG)
 
 
+# ------------------------------------------------------------ injected churn
+# Thousands of hosts are learned straight into the leaves' kernels (see
+# injected_churn.py), so the load lands on FRR rather than on the robot harness.
+INJECT_ROOT = Path(os.environ.get('EVPN_INJECT_OUTPUT', '/tmp/capstone-inject'))
+INJECT_CACHE = Path(os.environ.get('EVPN_INJECT_CACHE', '/tmp/capstone-ui-cache'))
+INJECT_SCENARIOS = ('flap', 'move', 'reset', 'peerdel')
+INJECT_MIN_MEMORY_KB = 400000
+inject_counting = set()
+
+
+def _mem_available_kb():
+    with open('/proc/meminfo') as stream:
+        for line in stream:
+            if line.startswith('MemAvailable:'):
+                return int(line.split()[1])
+    return None
+
+
+def _guard_memory(process):
+    """Stop a run before the VM swaps itself into a freeze."""
+    global experiment_stopping
+    while process.poll() is None:
+        available = _mem_available_kb()
+        if available is not None and available < INJECT_MIN_MEMORY_KB and not experiment_stopping:
+            subprocess.run(['sudo', '-n', '/bin/kill', '-INT', '--', '-' + str(process.pid)], capture_output=True)
+            experiment_stopping = True
+            (INJECT_CACHE / 'last_stop.txt').write_text('Stopped: only %d kB of memory left' % available)
+        time.sleep(2)
+
+
+@app.route('/injected')
+def injected_page():
+    return render_template('injected.html')
+
+
+@app.route('/injected/run', methods=['POST'])
+def injected_run():
+    global experiment_process, experiment_started_utc, experiment_settings, experiment_stopping, TEST_LOG
+    body = request.get_json(silent=True) or {}
+    try:
+        hosts, waves, spines = int(body.get('hosts', 4000)), int(body.get('waves', 3)), int(body.get('spines', 2))
+        timeout = float(body.get('timeout', 600))
+        scenarios = [str(x) for x in body.get('scenarios', [])]
+        counting = bool(body.get('count_routes', True))
+    except (TypeError, ValueError):
+        return {'error': 'Hosts, waves, spines and timeout must be numbers.'}, 400
+    if not 100 <= hosts <= 16000 or hosts % 4:
+        return {'error': 'Hosts must be a multiple of 4 between 100 and 16,000.'}, 400
+    if not 0 <= waves <= 4:
+        return {'error': 'Waves must be 0 to 4; a fifth move of the same host within 180 s would trigger duplicate-address detection.'}, 400
+    if not 1 <= spines <= 8 or not 30 <= timeout <= 1800:
+        return {'error': 'Spines must be 1 to 8 and the wave timeout 30 to 1,800 s.'}, 400
+    if any(x not in INJECT_SCENARIOS for x in scenarios):
+        return {'error': 'Unknown scenario. Choose from: ' + ', '.join(INJECT_SCENARIOS)}, 400
+    if 'flap' in scenarios and hosts < 200:
+        return {'error': 'The flap scenario needs at least 200 hosts.'}, 400
+    settings = Experiment.parse(dict(robots=4, active=4, leaves=4, spines=spines, cycles=1, interval=10,
+                                     recovery=5, pattern='burst', profile='bmp' if counting else 'reference',
+                                     capture=False, mobility='prewired'))
+    with experiment_lock:
+        if experiment_process and experiment_process.poll() is None or test_is_running():
+            return {'error': 'A lab test is running. Wait for it to finish before starting another topology.'}, 409
+        INJECT_ROOT.mkdir(parents=True, exist_ok=True)
+        INJECT_CACHE.mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ, CAPSTONE_EXPERIMENT=json.dumps(settings.as_dict()), MOBILITY_HOLD_SECONDS='0',
+                   ENABLE_LIVE_ROUTE_GRAPH='false', EVPN_MONITOR_OUTPUT=str(INJECT_ROOT),
+                   CAPSTONE_INJECT_HOSTS=str(hosts), CAPSTONE_INJECT_WAVES=str(waves),
+                   CAPSTONE_INJECT_SCENARIOS=','.join(scenarios), CAPSTONE_INJECT_TIMEOUT=str(timeout))
+        if counting:
+            # Route counts come from the raw captures afterwards; the full decode would be several GB.
+            env.update(CAPSTONE_DEFER_BMP='1', CAPSTONE_SKIP_BMP_DECODE='1')
+        test_log_path, stream = _fresh_log()
+        TEST_LOG = test_log_path
+        experiment_process = subprocess.Popen(['sudo', '-n', '-E', 'pytest', '-s', TEST_FILE],
+            cwd=os.path.dirname(TEST_DIR), env=env, stdin=subprocess.DEVNULL,
+            stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+        experiment_started_utc = time.time()
+        experiment_settings = dict(kind='injected', hosts=hosts, waves=waves, spines=spines,
+                                   scenarios=scenarios, count_routes=counting)
+        experiment_stopping = False
+        (INJECT_CACHE / 'last_stop.txt').unlink(missing_ok=True)
+        threading.Thread(target=_guard_memory, args=(experiment_process,), daemon=True).start()
+    return {'status': 'starting', 'settings': experiment_settings}, 202
+
+
+def _read_json(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _count_routes(run):
+    """Count mirrored routes per wave from the raw captures, once, in the background."""
+    try:
+        from inject_count import main as count
+        out = INJECT_CACHE / run.name / 'inject_count.json'
+        out.parent.mkdir(parents=True, exist_ok=True)
+        count(run, out)
+    except Exception as error:  # A broken capture must not take the page down.
+        (INJECT_CACHE / run.name).mkdir(parents=True, exist_ok=True)
+        (INJECT_CACHE / run.name / 'count_error.txt').write_text(str(error))
+    finally:
+        inject_counting.discard(run.name)
+
+
+@app.route('/injected/runs')
+def injected_runs():
+    managed = bool(experiment_process and experiment_process.poll() is None)
+    running = managed or test_is_running()
+    runs = []
+    if INJECT_ROOT.exists():
+        for run in sorted(INJECT_ROOT.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)[:60]:
+            churn = _read_json(run / 'injected_churn.json') if run.is_dir() else None
+            if not churn:
+                continue
+            for wave in churn.get('waves', []):
+                wave.pop('progress', None)
+            churn.pop('placement', None)
+            meta = _read_json(run / 'run.json') or {}
+            counts = _read_json(INJECT_CACHE / run.name / 'inject_count.json') or _read_json(run / 'inject_count.json')
+            has_capture = any(run.glob('*.bmp'))
+            latest = runs == [] and running
+            if counts is None and has_capture and not latest and run.name not in inject_counting:
+                if not (INJECT_CACHE / run.name / 'count_error.txt').exists():
+                    inject_counting.add(run.name)
+                    threading.Thread(target=_count_routes, args=(run,), daemon=True).start()
+            runs.append(dict(run_id=run.name, started=run.stat().st_ctime, experiment=meta.get('experiment', {}),
+                             churn=churn, scenarios=_read_json(run / 'scenarios.json'), counts=counts,
+                             counting=run.name in inject_counting, has_capture=has_capture, in_progress=latest))
+    stop_note = (INJECT_CACHE / 'last_stop.txt').read_text() if (INJECT_CACHE / 'last_stop.txt').exists() else None
+    return dict(runs=runs, running=running, managed=managed, stopping=experiment_stopping and managed,
+                settings=experiment_settings, started_utc=experiment_started_utc,
+                exit_code=experiment_process.returncode if experiment_process else None,
+                memory_available_kb=_mem_available_kb(), stop_note=stop_note)
+
+
 @app.route('/experiments/stop', methods=['POST'])
 def experiment_stop():
     global experiment_stopping

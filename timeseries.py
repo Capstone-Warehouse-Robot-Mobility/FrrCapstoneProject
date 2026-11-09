@@ -6,6 +6,7 @@ measured in that bin. It is never zero, so missing evidence cannot look healthy.
 import json
 import math
 import threading
+import time
 from collections import OrderedDict
 from pathlib import Path
 
@@ -304,11 +305,34 @@ def build(meta, records):
 
 
 class TimeseriesStore:
-    """Build each run once per journal version, keeping only recent runs."""
-    def __init__(self, size=4):
+    """Build each run's graphs from its journal, reading only lines added since last time.
+
+    While a run is live its journal changes constantly; re-parsing it whole on
+    every poll cost about a second of CPU, competing with the routers being
+    measured. Parsed records are kept, and a live run is rebuilt at most once
+    per MIN_REBUILD_SECONDS however many pages poll it.
+    """
+    MIN_REBUILD_SECONDS = 10
+
+    def __init__(self, size=4, clock=time.monotonic):
         self.lock = threading.Lock()
         self.size = size
+        self.clock = clock
         self.runs = OrderedDict()
+
+    def _parse_new(self, entry, journal, inode):
+        if entry.get('inode') != inode or journal.stat().st_size < entry.get('offset', 0):
+            entry.update(inode=inode, offset=0, records=[])  # new or truncated journal
+        with journal.open('rb') as stream:
+            stream.seek(entry['offset'])
+            data = stream.read()
+        end = data.rfind(b'\n') + 1  # a partly written last line waits for the next read
+        for line in data[:end].splitlines():
+            try:
+                entry['records'].append(json.loads(line))
+            except ValueError:
+                continue
+        entry['offset'] += end
 
     def read(self, directory):
         directory = Path(directory)
@@ -316,25 +340,22 @@ class TimeseriesStore:
         stat = journal.stat()
         version = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
         with self.lock:
-            cached = self.runs.get(directory)
-            if cached and cached[0] == version:
-                self.runs.move_to_end(directory)
-                return cached[1]
-            meta = json.loads((directory / 'run.json').read_text())
-            records = []
-            with journal.open() as stream:
-                for line in stream:
-                    if line.endswith('\n'):
-                        try:
-                            records.append(json.loads(line))
-                        except ValueError:
-                            continue
-            view = build(meta, records)
-            self.runs[directory] = version, view
+            entry = self.runs.get(directory)
+            if entry and 'view' in entry:
+                fresh = entry['version'] == version
+                throttled = not entry['view'].get('ended') and self.clock() - entry['built'] < self.MIN_REBUILD_SECONDS
+                if fresh or throttled:
+                    self.runs.move_to_end(directory)
+                    return entry['view']
+            if entry is None:
+                entry = self.runs[directory] = {}
+            entry.setdefault('meta', json.loads((directory / 'run.json').read_text()))
+            self._parse_new(entry, journal, stat.st_ino)
+            entry.update(view=build(entry['meta'], entry['records']), version=version, built=self.clock())
             self.runs.move_to_end(directory)
             while len(self.runs) > self.size:
                 self.runs.popitem(last=False)
-            return view
+            return entry['view']
 
 
 _points = {}

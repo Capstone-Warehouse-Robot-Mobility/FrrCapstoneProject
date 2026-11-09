@@ -118,7 +118,7 @@ function updatePlayLabel(){$('play').textContent=state.playing?'Ⅱ Pause replay
 $('play').addEventListener('click',()=>{if(!state.data?.ended)return;if(state.time>=state.data.end-.01)state.time=state.data.start;state.playing=!state.playing;state.lastFrame=0;updatePlayLabel();});
 $('scrub').addEventListener('input',()=>{if(!state.data)return;state.playing=false;state.time=state.data.start+Number($('scrub').value);updatePlayLabel();drawTopology();});
 let lastDraw=0;function frame(now){if(state.playing&&state.data?.ended){if(state.lastFrame)state.time=Math.min(state.data.end,state.time+(now-state.lastFrame)/1000*Number($('speed').value));state.lastFrame=now;if(now-lastDraw>40){drawTopology();lastDraw=now;}if(state.time>=state.data.end){state.playing=false;updatePlayLabel();}}requestAnimationFrame(frame);}requestAnimationFrame(frame);
-refreshRuns();setInterval(refreshRuns,2000);setInterval(()=>{if(state.selected&&(!state.data||!state.data.ended))loadPerformance();},800);
+refreshRuns();setInterval(refreshRuns,2000);setInterval(()=>{if(state.selected&&(!state.data||!state.data.ended))loadPerformance();},3000);
 
 function renderBreakdown(){
  const d=state.data;if(!d.overhead||!d.control_plane)return;

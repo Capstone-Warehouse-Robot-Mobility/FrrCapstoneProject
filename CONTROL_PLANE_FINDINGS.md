@@ -1,0 +1,426 @@
+# Control-plane findings from the scale experiments
+
+Running notes from the scale sweep started 2026-11-09. Each finding lists
+where the fault is, the evidence, and how sure we are. Run IDs refer to
+directories under `/tmp/capstone-auto` in the `frr-dev` container.
+
+Setup: 4 leaves, 2 spines, FRR `10.8.0-dev`, prewired robot mobility, BMP with
+route mirroring (`CAPSTONE_DEFER_BMP=1`), staggered and burst move patterns at
+2 moves/s on average.
+
+## 1. FRR control plane: IP not re-learned after a move (MAC+IP RT-2 missing)
+
+**Classification:** FRR control-plane defect (zebra EVPN neighbor handling).
+Impact is in the data plane: the moved host's IP is unreachable fabric-wide.
+
+**Symptom.** After a robot moves to a new leaf, that leaf advertises the
+robot's MAC-only RT-2 within ~70 ms, but does not advertise the MAC+IP RT-2.
+The old leaf correctly withdraws its MAC+IP route, so for that window no leaf
+advertises a host route for the robot's IP. The MAC+IP route appears only when
+the robot next sends ARP. In our harness that is the robot's next move, so the
+outage equals the per-robot move interval (8 s at 16 robots, 32 s at 64).
+
+**Mechanism.**
+
+1. Before the move, the new leaf holds the robot's IP as a *remote* neighbor.
+   zebra installs remote neighbors as `NUD_NOARP`
+   (`zebra/zebra_dplane.c`, remote neigh install, `DPLANE_NUD_NOARP`).
+2. Linux does not let a received ARP override a `NOARP` entry; only an
+   administrative (netlink) update can. The robot's arrival ARPs therefore do
+   not create a local neighbor while the remote entry exists. The MAC is still
+   learned in the bridge FDB, which is why the MAC-only route is sent.
+3. When the MAC becomes local, zebra intentionally leaves remote neighbors in
+   place (`zebra/zebra_evpn_neigh.c`,
+   `zebra_evpn_process_neigh_on_local_mac_change`): *"The action for remote
+   neighbors is TBD. NOTE: We can't simply uninstall remote neighbors as the
+   kernel may accidentally end up deleting a just-learnt local neighbor."*
+4. When the old leaf's withdrawal arrives, zebra deletes the remote neighbor
+   (`zebra_evpn_neigh_remote_uninstall`) and does not probe the host. If the
+   host has stopped ARPing, nothing re-learns the IP. FRR's comments expect
+   *"the dataplane component or an external neighmgr daemon to probe existing
+   hosts"*. Cumulus Linux ships such a daemon (`neighmgrd`); plain FRR does not.
+
+**Trigger.** A race between BGP convergence and the host's ARP burst. The
+failure happens when the old leaf's withdrawal reaches the new leaf after the
+host's last ARP.
+
+**Evidence** (16- and 64-robot staggered runs `9260b0eb9bab`, `cc6439e81659`):
+
+| Old leaf's withdrawal reached the new leaf | IP learned < 2 s | IP not learned |
+|---|---|---|
+| before the robot's last ARP | 306 | 0 |
+| after the robot's last ARP | 4 | 10 |
+
+Nine of the ten failures had the withdrawal arrive 20 to 250 ms after the
+last ARP (the harness sends 3 ARPs over ~400 ms). The tenth (robot32) saw the
+withdrawal ~32 s late; see finding 2. Failure rate from this mechanism: 3/64
+moves (4.7%) at 16 robots, 6/256 (2.3%) at 64 robots staggered. Route churn per move was
+unchanged (36 RT-2 advertisements and 36 withdrawals per move), so this is a
+correctness problem, not overload.
+
+**Confirmed in zebra's debug log** (diagnostic run `854adb83969f`, with
+`debug zebra vxlan` and `debug zebra kernel`; robot5 moving leaf1 to leaf2,
+times on leaf2, UTC 15:26):
+
+| Time (s) | zebra log on leaf2 |
+|---|---|
+| 41.051 | robot5 sends its first ARP (harness record) |
+| 41.067 | `Rx RTM_NEWNEIGH AF_BRIDGE ... MAC 02:00:00:00:00:05`: kernel learns the MAC on eth-robot5 |
+| 41.070 | `UPD MAC ... curFlags REM` then `Send MACIP Add ... IP (null) seq 1`: MAC-only route sent |
+| 41.070 | `Processing neighbors on local MAC ... ADD`: the TBD function; nothing done for the remote IP |
+| 41.05-41.45 | robot5's three ARPs: no `RTM_NEWNEIGH` for 45.0.1.5 at all; the kernel ignored them |
+| 41.865 | `Recv MACIP DEL ... IP 45.0.1.5 Remote VTEP 10.0.0.1 from bgp`: old leaf's withdrawal arrives |
+| 41.882 | `Tx RTM_DELNEIGH ... Neigh 45.0.1.5`: zebra deletes the stale neighbor |
+| after | no probe and no further neighbor event; the IP stays unadvertised |
+
+The kernel `NOARP` behavior is confirmed empirically here: three ARPs from the
+host produced no neighbor update while the remote entry existed.
+
+**Slower control plane, more failures.** With debug logging on, zebra is
+slower and withdrawals are processed later. The failure rate in the otherwise
+identical 64-robot burst rose from 9/256 (3.5%) to 55/256 (21%). This run's
+timings are not used as measurements.
+
+**Every move is affected, not just the failures.** Time from the robot's
+first ARP to the destination leaf advertising each route, 255 moves in
+`cc6439e81659` (ARPs are sent at 0, 200 and 400 ms):
+
+| Destination leaf advertises | 0-100 ms | 400-500 ms | 500-700 ms |
+|---|---|---|---|
+| MAC route | 250 | 1 | 0 |
+| MAC+IP route | 6 | 227 | 16 |
+
+In 227 of 255 moves the first two ARPs were ignored and the IP was learned
+only from the third and last ARP: the stale remote entry was still present for
+the first two, and the old leaf's withdrawal usually lands between the second
+and third. So every move pays about 400 ms extra for IP learning, which is most
+of the end-to-end median (592 ms). BGP propagation itself, from the
+destination leaf to the other leaves, is 116 ms median, 177 ms P95, 420 ms
+max, with no outliers and no drift across burst waves.
+
+Implication: a typical host sends a single gratuitous ARP when it moves. With
+plain FRR the first ARP is almost always ignored, so nearly every move would
+leave the IP unadvertised until the host next sends ARP. The harness's three
+spaced ARPs hide most of this.
+
+**Burst run** (`00d20b009818`, 64 robots, all moving at once every 32 s):
+9 of 256 moves (3.5%) not learned. Seven fit the split above. In the other two
+the old route's withdrawal reached the new leaf's bgpd 3 ms and 68 ms before
+the last ARP. The kernel neighbor is removed only after bgpd hands the
+withdrawal to zebra and zebra programs the kernel, which can lag under a
+64-move burst, so these likely fit the same mechanism. Not yet proven: needs
+zebra timestamps from a debug run.
+
+**A host that sends one gratuitous ARP usually loses its IP.** Run
+`84e093cca599` repeated the 64-robot burst with each robot sending a single ARP
+per move instead of three (`CAPSTONE_ARP_ATTEMPTS=1`). On the lab VM, 141 of
+248 classifiable moves (57%) did not get the destination leaf's MAC+IP route
+within 2 s, against 9 of 256 (3.5%) with three ARPs; 33 moves never got it
+before the run ended. MAC+IP advertisements fell to 15.5 per move (from 18)
+while MAC advertisements stayed at 18. The rate is specific to this machine;
+the direction confirms that the three-ARP harness hides most of the problem.
+
+**Worse with scale.** At 128 robots in burst (`6b87c6fad6fd`, all 128 move
+at once every 64 s, same 2 moves/s average), 66 of 512 moves (12.9%) did not
+learn the IP, up from 3.5% at 64 robots. Route churn per move stayed flat
+(36 RT-2 advertisements and 36 withdrawals per move for robot routes), but
+BGP propagation from the destination leaf to the other leaves slowed at the
+tail (P50 121 to 150 ms, P95 205 to 420 ms, max 335 to 764 ms), so
+withdrawals arrive later and lose the race more often.
+
+**Worse with more spines.** The same 64-robot burst with 4 spines instead of
+2 (`76988c4ecd3c`, three ARPs per move) left 74 of 256 moves (29%) without the
+destination leaf's MAC+IP route within 2 s, against 9 of 256 (3.5%) with 2
+spines; 28 moves never got it. Leaf-to-leaf propagation slowed (P50 121 to
+145 ms, P95 205 to 361 ms). Route churn per move doubled as expected (72
+MAC/MAC+IP routes per move instead of 36, minus the missing MAC+IP adverts).
+With 6 spines (`513b923f3fac`) it rose to 129 of 256 (50%), 44 never
+learned, and propagation slowed further (P50 391 ms, P95 1,035 ms). MAC routes
+per move scaled exactly with spine count (18, 36, 54 per route type). On this
+VM, more spines also means more routers sharing the same 4 CPUs, so these runs
+cannot separate the effect of fan-out from CPU contention.
+
+**Expected scaling behavior.** Anything that slows withdrawal propagation
+(burst moves, more robots, more spines) should raise the failure rate. Tracked
+per run below.
+
+**Possible fixes** (not yet applied):
+- zebra: in `zebra_evpn_neigh_remote_uninstall`, if the MAC is now local,
+  install the neighbor as `NUD_PROBE` instead of deleting it, so the kernel
+  ARPs the host and learns it locally.
+- Without patching FRR: a small neighbor-manager helper on each leaf that
+  probes the host when a remote neighbor is removed while its MAC is local.
+
+**Confidence.** High: timing correlation across runs, the FRR code path, and
+zebra's own debug log of a failing move all agree.
+
+**Known upstream: FRR issue #14156**, "EVPN VM Mobility - question to replace
+NOARP neighbor" (opened 2023-08-06, still open, no fix merged).
+https://github.com/FRRouting/frr/issues/14156
+It reports the same root cause: the remote neighbor installed as `NOARP` from
+an EVPN type-2 route is not replaced by the migrated host's gratuitous ARP.
+pbrisset reopened it in February 2025 ("The problem is still there and proper
+solution is needed"). In August and September 2025 louis-6wind confirmed the
+kernel never updates `NOARP` entries from ARP and proposed switching zebra's
+entries to `STALE` with the `extern_valid` flag (Linux 6.17 or later), or
+delegating to an external daemon (neighsnoopd); pbrisset objected to relying
+on neighsnoopd (November 2025).
+
+What these experiments add to #14156:
+- It is a race, not a deterministic failure: the host recovers when the old
+  leaf's BGP withdrawal reaches the new leaf before the host's last ARP, and
+  loses its IP otherwise (306/306 versus 10/14), with paired success and
+  failure traces from the same run (Appendix A).
+- zebra never recovers on its own: it deletes the stale entry and sends no
+  probe (Appendix A.1).
+- Rates under load: 2 to 5% of moves normally, 21% when zebra is slowed,
+  burst worse than staggered.
+- Every move pays ~400 ms: the IP is learned only from the host's last ARP
+  in 227 of 255 moves, so a host sending one gratuitous ARP would almost
+  always lose its IP.
+- The old leaf later re-advertises a stale MAC+IP when the host moves on.
+- The lab kernel is 5.15, so the `extern_valid` approach would not apply
+  here; a zebra-side probe (as RFC 9721 suggests) would.
+
+**Related upstream reports and standards.**
+- RFC 9721 (EVPN-IRB extended mobility) says that after a host move a PE MAY
+  trigger an ARP/ND probe to clear or re-learn a stale neighbor. FRR does not
+  probe here; the fix above is the standards-suggested behavior.
+  https://www.rfc-editor.org/info/rfc9721/
+- FRR issue #21473: after VM live migration, a stale FDB entry and no MAC/IP
+  route left the VM unreachable. Same symptom in production.
+  https://github.com/FRRouting/frr/issues/21473
+- SONiC PR #30398 changes how zebra handles remote EVPN neighbors so the kernel
+  learns a normal neighbor when the host answers; it hits the same
+  remote-versus-local neighbor conflict on a host move.
+  https://github.com/sonic-net/sonic-buildimage/pull/30398
+
+**Refinement.** The late MAC+IP advertisements in the runs come from the leaf
+the robot has already left (for example leaf2 advertised robot9's IP at
+96.45 s, after robot9 had moved on to leaf3). The robot's ARP at its next leaf
+floods over VXLAN back to the previous leaf, where the remote neighbor is
+already gone and the stale MAC is still local, so zebra finally advertises a
+stale MAC+IP with the older sequence number. The IP is never learned while the
+robot is attached to that leaf.
+
+**Also present in burst runs.** Earlier 64-robot burst runs in
+`/tmp/capstone-clean` show 13 to 20 such stale advertisements each
+(`d8df6b28da5d`, `15ed7f2fddca`, `3b96ae3d2f76`), more than staggered runs,
+as expected if slower withdrawals widen the race.
+
+## 2. Under investigation: a leaf re-advertises a stale MAC and wins
+
+**Classification:** probable FRR control-plane defect; cause not yet proven.
+
+**Symptom.** A leaf that does not host the robot advertises the robot's MAC
+(and MAC+IP) as local, with a sequence number equal to or higher than the
+robot's true leaf, so the fabric points the robot at the wrong VTEP until its
+next move.
+
+**Cases** (scan of 42 archived runs, 2 found):
+- `cc6439e81659` (64 staggered): robot32 moved leaf4 to leaf1 at 169.3 s (its
+  first move; it had never been on leaf2). leaf1 advertised MAC+IP with
+  sequence 1. About 500 ms later leaf2 advertised robot32's MAC and MAC+IP as
+  its own with sequence 2. The higher sequence won: leaf1 withdrew its own
+  route and every leaf pointed robot32's IP at leaf2 for 32 s, until the next
+  move.
+- `d8df6b28da5d` (64 burst, with FDB recording): robot37 moved to leaf1 at
+  180.8 s; leaf2 advertised robot37's MAC as local with sequence 4 at 180.87 s.
+  The FDB record shows leaf2's bridge learned robot37's MAC on an access port
+  only once, at 132 s, when the robot was really there. No new local learn on
+  leaf2 at 180.8 s. So leaf2's control plane re-advertised a stale local entry
+  about 70 ms after the true leaf advertised, rather than a port wrongly
+  forwarding (a harness fault).
+
+**Not yet known.** Why zebra on leaf2 treats the MAC as local at that moment.
+Candidates: a stale local FDB entry left on the disabled access port (the
+harness roams silently, without link down, so the old leaf's FDB entry is not
+flushed), or zebra's handling of a remote update for a MAC it still holds as
+local. Next step: a diagnostic run with zebra EVPN and kernel debug logging
+(`CAPSTONE_EVPN_DEBUG=1`) and FDB recording, to capture zebra's decision.
+
+Closest upstream item: FRR PR #23629 (sequence and sticky handling when a
+remote MAC is learned locally). https://github.com/FRRouting/frr/pull/23629
+
+## 3. bgpd blocks for tens of seconds freeing a large clear-node queue
+
+**Classification:** FRR performance defect in bgpd (`lib/workqueue.c`), a
+potential control-plane problem. As observed it only delayed shutdown, after
+the router's BGP sessions were already down, so it did not affect routing. It
+would become a control-plane problem if the same blocking happens when a peer
+is deleted on a running router (not yet reproduced).
+
+**Symptom.** In the 16,000-host injected-churn run (`fa290098ce95`, on the lab
+VM), leaf1's bgpd did not exit within 15 s of SIGTERM. The topotest framework
+then sent SIGBUS to force a core dump (`exec.log`: `16:48:01,404 WARN: topo:
+leaf1: sending SIGBUS to: bgpd`), which pytest reported as a bgpd crash. The
+other routers exited normally.
+
+**Where it was stuck.** The core shows bgpd in
+`bgp_exit -> bgp_delete -> peer_group_delete -> peer_delete ->
+bgp_clear_node_queue_drain (bgpd/bgp_route.c) -> work_queue_free_and_null ->
+work_queue_item_remove -> work_queue_item_dequeue (lib/workqueue.c:51)`,
+freeing the work queue `clear eth-spine1` with 15,960 items still queued. The
+queue itself was intact: all 15,961 items walked cleanly in the core, so this
+is not memory corruption.
+
+**Cause.** `work_queue_free_and_null` removes items from the tail
+(`work_queue_last_item`), and `STAILQ_REMOVE` of the last element of a
+singly-linked tail queue walks the list from its head. Freeing an n-item queue
+therefore takes about n^2/2 steps: about 127 million list walks for 16,000
+items, all on bgpd's single event-loop thread.
+
+**Why it matters.** `bgp_clear_node_queue_drain` runs from `peer_delete`, not
+only at shutdown. Deleting a peer while it is still clearing a large table
+would freeze bgpd's event loop for as long as the queue takes to free; a
+freeze longer than the hold time would drop the router's other BGP sessions.
+Not yet reproduced outside shutdown.
+
+**Running-router test: no impact seen.** With 16,000 hosts loaded
+(`c5b2b1d6e774`), deleting leaf1's BGP peer to spine1 (`no neighbor eth-spine1
+interface`) took 0.1 s; bgpd answered every probe within 0.76 s during the
+following 90 s, and leaf1's session to spine2 stayed up with no drops. So the
+blocking was not reproduced on a running router; as observed it only affects
+shutdown.
+
+**Possible fix** (not yet tested): remove from the head
+(`STAILQ_FIRST`) in `work_queue_free_and_null`, which makes each removal O(1).
+
+**Evidence.** Core dump, leaf1 bgpd log, pytest log and run results are kept in
+`~/capstone-evidence/fa290098ce95-bgpd-crash/` on the lab VM. The bgpd build
+also carries local, uncommitted changes to `bgpd/bgp_bmp.c`; the stuck code
+path does not involve BMP.
+
+## 4. Stale remote VXLAN FDB entry left when a host becomes local on a leaf
+
+**Classification:** probable FRR control-plane defect (zebra does not remove
+its remote FDB entry when a MAC becomes local again). Routing state is
+otherwise correct; data-plane impact not yet shown.
+
+**Symptom.** Whenever a MAC changes from remote to local on a leaf (a host
+arriving, including one returning to a leaf it had left), that leaf's kernel
+keeps zebra's old remote entry on the VXLAN device
+(`<mac> dev vni1000 dst <B's VTEP> self extern_learn`) next to the new local
+entry. zebra itself shows the MAC as local with the correct, higher sequence,
+and every other leaf points at A with that sequence.
+
+**Evidence.**
+- Injected hosts (`flap` scenario, 400 hosts, run under `/tmp/capstone-inject`):
+  50 of 50 hosts returned after 1 s, 3 s and 10 s all left the stale entry, so
+  it is not a timing race. Example, host 02:42:00:00:64:01 back on leaf1 after
+  visiting leaf2: leaf1 zebra `Intf: inj0 ... Local Seq: 2 Remote Seq: 1`;
+  leaf1 kernel still has `dev vni1000 dst 10.0.0.2 self extern_learn`; leaves
+  2-4 show `Remote VTEP: 10.0.0.1 ... Remote Seq: 2`. The injection uses
+  administrative `bridge fdb replace`, which keeps zebra's `extern_learn` flag
+  on the local entry, so this alone could be a test artifact.
+- One-way moves (`move` scenario, 400 hosts): every host that became local on
+  a leaf, 100 of 100 per leaf, kept its old remote VXLAN entry. Raw entries
+  for host 02:42:00:00:00:01 moved leaf1 to leaf2: leaf2 has `dev inj0 master
+  br1000` and also `dev vni1000 dst 10.0.0.1 self`; leaves 1, 3 and 4 have
+  `dev vni1000 dst 10.0.0.2 self`, correct.
+- Real robots (`84e093cca599`, 64 robots, learned by the bridge itself): the
+  end-of-run audit found the same stale entry. That run's counts are not
+  reliable (the audit's parser misread device-filtered `bridge fdb` output).
+  With the parser fixed, the 4-spine run (`76988c4ecd3c`) found it on 16 of
+  16 robots back on their home leaf, on every leaf: 64 of 64. Example, robot1 on leaf1: zebra `Intf: eth-robot1 ...
+  Local Seq: 4 Remote Seq: 3`; kernel has `dev eth-robot1 master br1000` and
+  also `dev vni1000 dst 10.0.0.4 self extern_learn` (leaf4, its previous leaf).
+
+**Remote leaves are correct.** After one-way moves, and after a hard reset of
+spine1's BGP sessions 1 s into a move of 400 or 4,000 hosts, every other leaf
+tunnels each host to its new leaf, zebra agrees on every leaf, and each leaf
+has the same number of EVPN routes from both spines. No misdirected traffic or
+stale routes from the session reset were found.
+
+**Why it may matter.** While the local bridge entry exists, traffic is
+forwarded locally and the stale entry is unused. If the local entry ages out
+(an idle host), frames for the MAC that reach the VXLAN device could be sent
+to the stale VTEP instead of being flooded. This matches the symptom in open
+FRR issue #21473 (VM unreachable after live migration with a stale FDB entry).
+Not yet demonstrated here.
+
+## Per-run tracking
+
+| Run | Robots | Spines | Pattern | Moves | IP-not-learned | Late/unknown outcomes | RT-2 ads/wd per move | Msgs/move | bgpd CPU ms/move |
+|---|---|---|---|---|---|---|---|---|---|
+| 9260b0eb9bab | 16 | 2 | staggered | 64 | 3 | 9/0 of 192 | 36/36 | 55.7 | 232 |
+| cc6439e81659 | 64 | 2 | staggered | 256 | 6 (+1 finding 2) | 18/3 of 768 | 36/36 | 54.2 | 207 |
+| 00d20b009818 | 64 | 2 | burst | 256 | 9 | 48/6 of 768 | 35.9/36 | 30.0 | 48 |
+| 854adb83969f (diagnostic, debug on) | 64 | 2 | burst | 256 | 55 | 287/35 of 768 | 35.2/35.7 | 31.8 | 63 (debug load) |
+| 6b87c6fad6fd | 128 | 2 | burst | 512 | 66 | 786/55 of 1536 | 35.4/36.0 (robot routes) | 32.6 | 61 |
+| 84e093cca599 (1 ARP per move) | 64 | 2 | burst | 256 | 141 of 248 within 2 s | 504/111 of 768 | 33.5/29.5+15.5 (stray MAC aging included) | 27.0 | 116 |
+| 76988c4ecd3c (4 spines) | 64 | 4 | burst | 256 | 74 within 2 s | 226/86 of 768 | 68.0/71.2 | 63.7 | 86 |
+| 513b923f3fac (6 spines) | 64 | 6 | burst | 256 | 129 within 2 s | 420/136 of 768 | 98.5/103.1 | 92.3 | 125 |
+
+## Appendix A: raw zebra log evidence for finding 1
+
+Source: leaf2's zebra debug log from diagnostic run `854adb83969f` (64 robots,
+burst, `debug zebra vxlan` and `debug zebra kernel`). A copy of the full logs
+and run data is kept in `~/capstone-evidence/854adb83969f/` on the lab VM.
+Line numbers refer to `leaf2.zebra.log`. Excerpts drop the date
+(2026/11/09), the `ZEBRA:` prefix and the message ID for width; the text is
+otherwise unchanged.
+
+Flag values: `state 0x40` is `NUD_NOARP`; `flags 0x10` is `NTF_EXT_LEARNED`;
+`state 0x4` is `NUD_STALE` (an entry learned from a received ARP).
+
+### A.1 Failure: robot5 (45.0.1.5) moves leaf1 to leaf2, IP never learned
+
+Before the move, leaf2 installs robot5's IP as a remote, `NOARP` neighbor:
+
+```
+4536 15:25:26.943295 Recv MACIP ADD VNI 1000 MAC 02:00:00:00:00:05 IP 45.0.1.5 flags 0x0 seq 0 VTEP 10.0.0.1 ESI - from bgp
+4539 15:25:26.952887 Tx RTM_NEWNEIGH family ipv4 IF br1000(71) Neigh 45.0.1.5 MAC 02:00:00:00:00:05 flags 0x10 state 0x40 ext_flags 0x0
+```
+
+The move. The robot's frames arrive (its MAC is learned on its access port),
+but its ARPs produce no neighbor update for 45.0.1.5:
+
+```
+5990 15:26:41.066757 Rx RTM_NEWNEIGH AF_BRIDGE IF 5 st 0x2 fl 0x0 MAC 02:00:00:00:00:05 nhg 0 vni 0
+5994 15:26:41.069606 UPD MAC 02:00:00:00:00:05 intf eth-robot5(5) VID 0 -> VNI 1000 curFlags REM
+5996 15:26:41.069649 Send MACIP Add f None  state 1 MAC 02:00:00:00:00:05 IP (null) seq 1 L2-VNI 1000 ESI - to bgp
+5997 15:26:41.069864 Processing neighbors on local MAC 02:00:00:00:00:05 ADD, VNI 1000
+```
+
+The old leaf's MAC+IP withdrawal arrives ~800 ms after the first ARP (the
+robot's three ARPs span ~400 ms), and zebra deletes the stale entry:
+
+```
+6356 15:26:41.865441 Recv MACIP DEL VNI 1000 MAC 02:00:00:00:00:05 IP 45.0.1.5 Remote VTEP 10.0.0.1 from bgp
+6378 15:26:41.882308 Tx RTM_DELNEIGH family ipv4 IF br1000(71) Neigh 45.0.1.5 MAC null flags 0x10 state 0x0 ext_flags 0x0
+6409 15:26:41.887591 Del neighbor 45.0.1.5 intf br1000(71) -> L2-VNI 1000
+```
+
+Nothing more for 45.0.1.5 for 31 s. No probe is sent, so no local neighbor
+and no MAC+IP route exist while the robot is attached to leaf2. The next event
+is at the robot's next move away, when its ARP at leaf3 floods back over VXLAN
+and leaf2 finally learns and advertises a stale entry, which loses at once to
+leaf3's higher sequence:
+
+```
+8350 15:27:12.276763 Rx RTM_NEWNEIGH family ipv4 IF 71 NSID 0 IP 45.0.1.5 MAC 02:00:00:00:00:05 state 0x4 flags 0x0 ext_flags 0x0, proto 0
+8363 15:27:12.278515 Send MACIP Add f None  state 1 MAC 02:00:00:00:00:05 IP 45.0.1.5 seq 1 L2-VNI 1000 ESI - to bgp
+8633 15:27:12.548294 Recv MACIP ADD VNI 1000 MAC 02:00:00:00:00:05 IP 45.0.1.5 flags 0x0 seq 2 VTEP 10.0.0.3 ESI - from bgp
+8641 15:27:12.571848 Send MACIP Del f None  state 1 MAC 02:00:00:00:00:05 IP 45.0.1.5 seq 0 L2-VNI 1000 ESI - to bgp
+```
+
+### A.2 Success: robot8 (45.0.1.8) moves leaf1 to leaf2, same run
+
+Same sequence, but the withdrawal (and the stale entry's deletion) lands
+before the robot's last ARP, so that ARP creates the local neighbor ~220 ms
+later and the MAC+IP route is sent:
+
+```
+7589 15:27:10.012689 Send MACIP Add f None  state 1 MAC 02:00:00:00:00:08 IP (null) seq 2 L2-VNI 1000 ESI - to bgp
+7590 15:27:10.013961 Processing neighbors on local MAC 02:00:00:00:00:08 ADD, VNI 1000
+7659 15:27:10.338165 Recv MACIP DEL VNI 1000 MAC 02:00:00:00:00:08 IP 45.0.1.8 Remote VTEP 10.0.0.1 from bgp
+7671 15:27:10.355091 Del neighbor 45.0.1.8 intf br1000(71) -> L2-VNI 1000
+7761 15:27:10.574272 Rx RTM_NEWNEIGH family ipv4 IF 71 NSID 0 IP 45.0.1.8 MAC 02:00:00:00:00:08 state 0x4 flags 0x0 ext_flags 0x0, proto 0
+7765 15:27:10.574560 Send MACIP Add f None  state 1 MAC 02:00:00:00:00:08 IP 45.0.1.8 seq 2 L2-VNI 1000 ESI - to bgp
+```
+
+The only difference between A.1 and A.2 is whether a host ARP arrives after
+zebra deletes the stale `NOARP` entry: a race between BGP withdrawal
+propagation and the host's ARPs, with no recovery path in FRR when the host
+loses.

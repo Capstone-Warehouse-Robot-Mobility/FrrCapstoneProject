@@ -24,6 +24,7 @@ def main():
     parser.add_argument('--robots', type=int, nargs='+', default=[8])
     parser.add_argument('--intervals', type=float, nargs='+', default=[10])
     parser.add_argument('--leaves', type=int, default=4)
+    parser.add_argument('--spines', type=int, default=2)
     parser.add_argument('--active', type=int)
     parser.add_argument('--cycles', type=int, default=5)
     parser.add_argument('--recovery', type=float, default=30)
@@ -48,7 +49,7 @@ def main():
                 # Alternate profile order to reduce systematic order effects.
                 profiles = args.profiles if repeat % 2 == 0 else list(reversed(args.profiles))
                 for profile in profiles:
-                    plans.append(Experiment.parse(dict(robots=n, active=args.active or n, leaves=args.leaves,
+                    plans.append(Experiment.parse(dict(robots=n, active=args.active or n, leaves=args.leaves, spines=args.spines,
                         cycles=args.cycles, interval=interval, recovery=args.recovery, deadline=args.deadline,
                         pattern=args.pattern, mobility=args.mobility, profile=profile, seed=args.seed+repeat, capture=not args.no_capture)))
     for i, plan in enumerate(plans, 1):

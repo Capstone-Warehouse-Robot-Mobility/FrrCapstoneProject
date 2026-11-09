@@ -84,10 +84,9 @@ SETTLE_QUIET_SECONDS = 5.0
 # How long a leaf may stay in BMP initial sync before its capture is reconnected.
 BMP_SYNC_RETRY_SECONDS = 10.0
 
-SPINES = {
-    "spine1": "10.0.0.101",
-    "spine2": "10.0.0.102",
-}
+# Spine count comes from the experiment; the default fabric has two spines.
+SPINES = {"spine{}".format(i): "10.0.0.{}".format(100 + i)
+          for i in range(1, (EXPERIMENT.spines if EXPERIMENT else 2) + 1)}
 
 # Per-leaf description. "hosts" maps host name -> (ip/prefix, mac).
 LEAVES = {
@@ -984,7 +983,9 @@ def _run_experiment(tgen, placement):
             io.move(host, old, new, observe)
             placement[host] = new
             observe(host, 'announcement_started')
+            # CAPSTONE_ARP_ATTEMPTS=1 models a host that sends one gratuitous ARP.
             announce(hosts[host]['mac'], hosts[host]['ip'], MOBILE_GW,
+                     attempts=int(os.environ.get('CAPSTONE_ARP_ATTEMPTS', '3')),
                      sock=io.arp[host],
                      on_send=lambda stamp: observe(host, 'stimulus_sent', monotonic=stamp))
             observe(host, 'announcement_finished')
@@ -1011,6 +1012,68 @@ def _run_experiment(tgen, placement):
         _monitor.record('experiment', phase='ended')
     if failures:
         raise RuntimeError(f'{len(failures)} generator moves failed; first failures: {failures[:3]}')
+
+
+def test_injected_churn():
+    """Mass host churn injected into the leaves' kernels (opt-in).
+
+    Set CAPSTONE_INJECT_HOSTS to the number of hosts; see injected_churn.py.
+    """
+    hosts = int(os.environ.get("CAPSTONE_INJECT_HOSTS", "0"))
+    if not hosts:
+        pytest.skip("Set CAPSTONE_INJECT_HOSTS to run the injected churn test")
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+    from injected_churn import run_waves
+    leaves = _mobile_leaves()
+    summary = run_waves(tgen, leaves, {leaf: LEAVES[leaf]["lo"] for leaf in leaves}, hosts,
+                        waves=int(os.environ.get("CAPSTONE_INJECT_WAVES", "4")),
+                        timeout=float(os.environ.get("CAPSTONE_INJECT_TIMEOUT", "240")),
+                        record=_monitor.record if _monitor else None,
+                        out_dir=_monitor.path if _monitor else tgen.logdir)
+    scenarios = [s for s in os.environ.get("CAPSTONE_INJECT_SCENARIOS", "").split(",") if s]
+    if scenarios:
+        import json as _json
+        from injected_churn import flap_test, peer_delete_test
+        out = {}
+        if "flap" in scenarios:
+            out["flap"] = flap_test(tgen, leaves, {leaf: LEAVES[leaf]["lo"] for leaf in leaves},
+                                    summary["placement"], workdir=Path(tgen.logdir) / "injected")
+        from injected_churn import session_reset_test
+        for name, spine in (("move", None), ("reset", "spine1")):
+            if name in scenarios:
+                out[name] = session_reset_test(tgen, leaves, {leaf: LEAVES[leaf]["lo"] for leaf in leaves},
+                                               summary["placement"], spine=spine, settle=90 if spine is None else 300,
+                                               workdir=Path(tgen.logdir) / "injected")
+        if "peerdel" in scenarios:  # destructive: last
+            out["peerdel"] = peer_delete_test(tgen)
+        (Path(_monitor.path if _monitor else tgen.logdir) / "scenarios.json").write_text(_json.dumps(out, indent=1, default=str))
+    stuck = [w["wave"] for w in summary["waves"] if w["converge_seconds"] is None]
+    assert not stuck, "Waves did not converge: {}".format(stuck)
+
+
+def test_fdb_audit():
+    """Opt-in (CAPSTONE_FDB_AUDIT=1): after mobility, find robots whose home leaf
+    forwards locally but still keeps a remote VXLAN entry for them."""
+    if os.environ.get("CAPSTONE_FDB_AUDIT") != "1":
+        pytest.skip("Set CAPSTONE_FDB_AUDIT=1 to audit robot FDB entries")
+    tgen = get_topogen()
+    from injected_churn import _fdb
+    out = {}
+    for leaf in _mobile_leaves():
+        macs = {mac: host for spec in (LEAVES[l] for l in _mobile_leaves())
+                for host, (_, mac) in spec["hosts"].items()}
+        node = tgen.gears[leaf]
+        master, selfdst = _fdb(node, macs)
+        stale = sorted(macs[m] for m in macs if master.get(m) == "local" and m in selfdst)
+        sample = stale[0] if stale else None
+        out[leaf] = dict(local=sum(1 for m in macs if master.get(m) == "local"), stale_vxlan=len(stale), hosts=stale[:10])
+        if sample:
+            mac = next(m for m, h in macs.items() if h == sample)
+            out[leaf]["sample"] = dict(host=sample, fdb=node.cmd("bridge fdb show | grep -i {}".format(mac)).splitlines(),
+                                       zebra=node.cmd('vtysh -c "show evpn mac vni 1000 mac {}"'.format(mac)).strip()[:400])
+    (Path(_monitor.path if _monitor else tgen.logdir) / "fdb_audit.json").write_text(json.dumps(out, indent=1))
 
 
 if __name__ == "__main__":
