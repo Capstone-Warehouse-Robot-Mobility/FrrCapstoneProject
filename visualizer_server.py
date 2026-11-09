@@ -322,7 +322,8 @@ def injected_runs():
             meta = _read_json(run / 'run.json') or {}
             counts = _read_json(INJECT_CACHE / run.name / 'inject_count.json') or _read_json(run / 'inject_count.json')
             has_capture = any(run.glob('*.bmp'))
-            latest = runs == [] and running
+            # Only a run created after the current run started is the one in progress.
+            latest = running and runs == [] and run.stat().st_ctime >= (experiment_started_utc or 0) - 5
             if counts is None and has_capture and not latest and run.name not in inject_counting:
                 if not (INJECT_CACHE / run.name / 'count_error.txt').exists():
                     inject_counting.add(run.name)
