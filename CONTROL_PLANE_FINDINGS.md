@@ -414,6 +414,39 @@ to the stale VTEP instead of being flooded. This matches the symptom in open
 FRR issue #21473 (VM unreachable after live migration with a stale FDB entry).
 Not yet demonstrated here.
 
+## Control-plane checks with no defect found
+
+All on the lab VM, stock FRR built from FrrCapstone (normal build).
+
+- **bgpd killed mid-move** (`32d544be3e10`, 4,000 injected hosts): leaf2's
+  bgpd was killed 2 s into a move of every host and restarted 7 s later. Every
+  host ended at the correct VTEP on every leaf, all sessions re-established,
+  and each leaf received the same number of EVPN routes from both spines
+  (6,008 to 6,009). Only finding 4's stale VXLAN entries remained.
+- **Spine BGP reset mid-move** (400 and 4,000 hosts): see finding 4; every
+  host ended correct on every leaf.
+- **Duplicate host** (same run, 50 hosts learned on a second leaf): the leaf
+  that learned last won with a higher sequence number and the other gave way,
+  as RFC 7432 specifies. No duplicate-address detection, which is expected:
+  injected hosts send no traffic, so each MAC moved only once.
+- **Deleting a loaded peer** (finding 3): no stall on a running router.
+
+## Observation: duplicate-address detection is per leaf
+
+FRR's DAD defaults (5 moves in 180 s, freeze off) count moves at each leaf.
+In `0249ef8ee71e`, 16 robots each moved 7 times in about 105 s around the 4
+leaves, but no leaf counted more than 4 moves for any robot (from `show evpn
+mac` polling: maximum detection counts 0 to 4), so nothing was flagged. A MAC
+rotating across three or more leaves can therefore move well over 5 times in
+180 s fabric-wide without being detected. This follows RFC 7432, which defines
+detection per PE; it is a design limit rather than an FRR defect.
+
+Moving faster does trigger it: in `82d050e66490` (16 robots, 12 moves each,
+10 s apart) every robot was flagged on every leaf (64 entries, detection
+count 5). With the default policy (freeze off) routing continued normally:
+189 of 192 moves learned the IP within 2 s and route churn stayed at 36/36 per
+move. By default DAD only detects and warns.
+
 ## Per-run tracking
 
 | Run | Robots | Spines | Pattern | Moves | IP-not-learned | Late/unknown outcomes | RT-2 ads/wd per move | Msgs/move | bgpd CPU ms/move |
