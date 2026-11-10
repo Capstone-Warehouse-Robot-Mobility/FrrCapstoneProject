@@ -181,6 +181,10 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
             raise RuntimeError('Raise net.ipv4.neigh.default.gc_thresh1-3 on the host above {} '
                                '(gc_thresh3 is {})'.format(2 * n * len(leaves), limit))
         node.cmd_raises('ip link add {p} type dummy && ip link set {p} master br1000 && ip link set {p} up'.format(p=PORT))
+        # Injected hosts send no traffic, so the kernel would age their FDB
+        # entries out after the default 300 s and zebra would correctly withdraw
+        # them; that is not churn we injected. Model hosts that keep talking.
+        node.cmd_raises('ip link set br1000 type bridge ageing_time 8640000')
     placement = {i: leaves[i % len(leaves)] for i in range(n)}
     summary = dict(hosts=n, leaves=leaves, waves=[])
 
