@@ -476,6 +476,90 @@ mismatches at the end, and no robot was without an IP route on any leaf for
 more than a second in total. When recovery removes the remote entry, the
 patch reads the kernel's local entry for the IP and advertises it.
 
+## 6. zebra silently loses kernel events when its netlink socket overflows
+
+**Classification:** FRR control-plane defect in zebra
+(`zebra/kernel_netlink.c`, `netlink_recv_msg()`), root cause shown. Present
+since commit `2cf7651f0b` (2022-02-02, "zebra: Make netlink buffer reads
+resizeable when needed"). Seen with zebra's default socket buffer; not yet
+tested with the packaged `-s 90000000` setting (see "Not yet known").
+
+**Symptom.** When 4,000 hosts appear on a leaf at once, that leaf's zebra
+learns the first part of the burst and none of the rest. The kernel holds
+every bridge entry. zebra holds the missing MACs only as placeholder
+(`Auto Mac`) entries created from the neighbor events, so it sends nothing to
+BGP and no other leaf learns those hosts. zebra logs no error and keeps
+running. It never re-reads the kernel: a host stays missing until the kernel
+sends a new event for it (for example, it moves).
+
+**Runs** (16,000 injected hosts, 4,000 per leaf, 2 spines, normal build):
+
+| Run | Leaf | Local MACs missed | Position in the 4,000-entry burst |
+|---|---|---|---|
+| `b8af7c6fec61` | leaf2 | 3,149 | 851 to 3,999, one block |
+| `93bf075e8f7d` | leaf2 | 633 | 3,367 to 3,999, one block |
+| `2da50fe00974` (zebra debug on) | leaf4 | 2,954 | 1,046 to 3,999, one block |
+| `cbdbee3ae688` | none | 0 | converged in 25 s |
+
+Three of four attempts failed. In `b8af7c6fec61`, 120 waves of moves followed;
+8 hosts that no wave happened to move were still unknown to the fabric 45
+minutes after the burst.
+
+**Evidence** (`2da50fe00974`, leaf4, `frr-debug.log` with `debug zebra kernel`
+and `debug zebra vxlan`):
+- zebra's dataplane thread logged `Rx RTM_NEWNEIGH AF_BRIDGE IF 13` (the host
+  port) for exactly 1,046 MACs, the same 1,046 that zebra learned. The last
+  one, at 22:09:22.279349, is the first of a MAC's two kernel messages; its
+  second message never arrived.
+- The thread's next read is at 22:09:22.551388, 272 ms later, and carries
+  later events. Nothing from the rest of the burst was ever read.
+- No `recvmsg overrun` error was logged and zebra did not exit, which is what
+  `netlink_recv_msg()` does when the kernel reports an overflow (`ENOBUFS`).
+- The harness is ruled out: one `bridge -batch` call wrote the entries and the
+  kernel held all 4,000 on the host port when the run timed out.
+
+**Cause.** Before each read, `netlink_recv_msg()` probes the size of the next
+message:
+
+```c
+bytes = recv(nl->sock, NULL, 0, MSG_PEEK | MSG_TRUNC);
+if (bytes >= 0 && (size_t)bytes > nl->buflen) { ... grow the buffer ... }
+status = recvmsg(nl->sock, msg, 0);
+```
+
+The kernel reports a receive-buffer overflow once, as `ENOBUFS` on the next
+receive call, and then clears it. The probe is that next call. Its error is
+ignored, the `recvmsg()` after it succeeds, and the overflow check that
+follows never sees `ENOBUFS`. zebra therefore cannot tell that events were
+dropped.
+
+`repro/netlink_enobufs_probe.py` shows this without FRR: a netlink socket
+with a 64 KB buffer, 4,000 bridge entries added, nothing read.
+
+| Order of calls | First call | Second call | Messages then read, of 4,000 sent |
+|---|---|---|---|
+| Probe, then read (zebra) | probe: `ENOBUFS` | read: 76 bytes, no error | 169, no error |
+| Read only | read: `ENOBUFS` | | 170 |
+
+**Impact.** The same function reads every zebra netlink socket, so a dropped
+link, address, neighbor, bridge or route event is lost the same way. Before
+2022 zebra exited on this error; now it continues with a kernel view that is
+wrong and stays wrong.
+
+**Not yet known.**
+- Whether it occurs with the buffer size FRR's packaging sets
+  (`zebra -s 90000000`, in `tools/etc/frr/daemons`). The topotests start zebra
+  without `-s`, so the buffer is the kernel default (212,992 bytes here). A
+  larger buffer needs a larger burst or a longer stall, but the overflow would
+  still go unseen.
+- What stalls the dataplane thread for 272 ms during the burst.
+- A fix has not been tested. Checking the probe's error is enough to detect
+  the overflow; recovering needs zebra to re-read the kernel's link, neighbor
+  and bridge tables, which the fix tested for finding 1 already does for
+  neighbors.
+
+No matching upstream issue found.
+
 ## Control-plane checks with no defect found
 
 All on the lab VM, stock FRR built from FrrCapstone (normal build).

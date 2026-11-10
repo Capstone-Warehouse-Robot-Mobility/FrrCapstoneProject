@@ -35,7 +35,7 @@ each one, and test a fix. Written 2026-11-10 after the first churn campaign.
 
 | Item | Question to answer | Run |
 |---|---|---|
-| Candidate 6: zebra misses local MACs in a learn burst | Does zebra receive the kernel events and drop them, or never receive them? What burst size triggers it? Does it ever recover without a new kernel event? | 16,000-host learn with debug; then bursts of 250, 500, 1,000, 2,000, 4,000 per leaf, 10 repeats each; then hold 30 min with no moves |
+| Finding 6: zebra loses kernel events on a netlink overflow (cause found) | Does it occur with `zebra -s 90000000`? What burst size triggers it at each buffer size? Does a fix that checks the probe error and re-reads the kernel recover? | Bursts of 250 to 4,000 per leaf, 10 repeats, default and 90 MB buffers; then the same with the fix |
 | Finding 2: a leaf re-advertises a stale MAC and wins | What makes zebra treat the MAC as local? | 64 robots, random moves, debug and FDB recording, seeds 1 to 10 |
 | Finding 3: bgpd blocks freeing a clear-node queue | Does it block a running router? | 16,000 routes; `clear bgp *`, peer shutdown, peer-group delete; measure main-thread stall and whether other sessions hit hold time |
 | Finding 4: stale remote VXLAN entry | Does traffic to the returned host fail? | Robot leaves and returns; ping from a host on another leaf and on the same leaf |
