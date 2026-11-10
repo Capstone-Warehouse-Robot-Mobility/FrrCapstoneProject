@@ -45,6 +45,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import random
 import threading
 import time
 import urllib.error
@@ -377,6 +378,10 @@ ip link set vni{l2vni} up
 
     if EXPERIMENT:
         node.cmd_raises(f'sysctl -w net.ipv4.neigh.{l2br}.gc_stale_time={neighbor_stale_seconds(EXPERIMENT)}')
+    if os.environ.get('CAPSTONE_NEIGH_SUPPRESS') == '1':
+        # ARP/ND suppression, as most EVPN deployments run it: the leaf answers
+        # ARP for remote hosts from its neighbor table instead of flooding.
+        node.cmd_raises(f'bridge link set dev vni{l2vni} neigh_suppress on')
 
     homes = mobile_homes(LEAVES)
     prewired = EXPERIMENT and EXPERIMENT.mobility == 'prewired' and spec['l2vni'] == 1000
@@ -968,9 +973,17 @@ def _run_experiment(tgen, placement):
                     mode=EXPERIMENT.mobility, placement=placement)
     failures = []
 
+    last_move = {}
+    rng = random.Random(EXPERIMENT.seed)
+
     def move(host, move_id, scheduled):
         old = placement[host]
-        new = ring[(ring.index(old) + 1) % len(ring)]
+        if os.environ.get('CAPSTONE_RANDOM_MOVES') == '1':
+            # Any other leaf, so moves arrive in orders the ring never makes.
+            new = rng.choice([leaf for leaf in ring if leaf != old])
+        else:
+            new = ring[(ring.index(old) + 1) % len(ring)]
+        last_move[host] = time.monotonic()
         record_move = _monitor.move_callback({host: (old, new)}, move_id, scheduled)
         def observe(host, phase, error=None, monotonic=None):
             if ((EXPERIMENT.mobility == 'namespace' and phase == 'detached')
@@ -995,6 +1008,51 @@ def _run_experiment(tgen, placement):
             # Preserve the run and remaining evidence instead of stopping at the
             # first generator failure. These are not control-plane failures.
 
+    # CAPSTONE_CONSISTENCY=1: every 5 s, compare each leaf's zebra view of every
+    # robot with where the robot really is, and record each disagreement with the
+    # time since that robot last moved. A disagreement that outlives a move by
+    # seconds is a control-plane fault, not convergence.
+    checker_stop = threading.Event()
+
+    def consistency():
+        macs = {hosts[h]['mac']: h for h in placement}
+        vteps = {leaf: LEAVES[leaf]['lo'] for leaf in ring}
+        while not checker_stop.wait(5):
+            now, bad = time.monotonic(), []
+            for leaf in ring:
+                out = tgen.gears[leaf].vtysh_cmd('show evpn mac vni 1000 json', isjson=True) or {}
+                table = out.get('macs', out) if isinstance(out, dict) else {}
+                for mac, h in macs.items():
+                    entry = table.get(mac) if isinstance(table, dict) else None
+                    if entry is None:
+                        seen = None
+                    elif entry.get('type') == 'local':
+                        seen = leaf
+                    else:
+                        seen = next((l for l, ip in vteps.items() if ip == entry.get('remoteVtep')), entry.get('remoteVtep'))
+                    if seen != placement[h]:
+                        bad.append(dict(leaf=leaf, host=h, kind='mac', seen=seen, expected=placement[h],
+                                        since_move=round(now - last_move[h], 1) if h in last_move else None,
+                                        local_seq=entry.get('localSequence') if entry else None,
+                                        remote_seq=entry.get('remoteSequence') if entry else None))
+                ips = tgen.gears[leaf].vtysh_cmd('show evpn arp-cache vni 1000 json', isjson=True) or {}
+                for mac, h in macs.items():
+                    entry = ips.get(hosts[h]['ip']) if isinstance(ips, dict) else None
+                    if entry is None:
+                        seen = None
+                    elif entry.get('type') == 'local':
+                        seen = leaf
+                    else:
+                        seen = next((l for l, ip in vteps.items() if ip == entry.get('remoteVtep')), entry.get('remoteVtep'))
+                    if seen != placement[h]:
+                        bad.append(dict(leaf=leaf, host=h, kind='ip', seen=seen, expected=placement[h],
+                                        since_move=round(now - last_move[h], 1) if h in last_move else None))
+            _monitor.record('consistency', checked=2 * len(macs) * len(ring), count=len(bad), mismatches=bad[:300])
+
+    checker = None
+    if os.environ.get('CAPSTONE_CONSISTENCY') == '1':
+        checker = threading.Thread(target=consistency, daemon=True)
+        checker.start()
     try:
         _monitor.record('experiment', phase='started', settings=EXPERIMENT.as_dict(),
                         generator=io.generator)
@@ -1010,6 +1068,11 @@ def _run_experiment(tgen, placement):
         _monitor.record('experiment', phase='recovery', seconds=EXPERIMENT.recovery)
         time.sleep(EXPERIMENT.recovery)
         _monitor.record('experiment', phase='ended')
+    if checker:
+        # Keep checking after the routes settle: lasting faults show here.
+        time.sleep(float(os.environ.get('CAPSTONE_CONSISTENCY_TAIL', '20')))
+        checker_stop.set()
+        checker.join(30)
     if failures:
         raise RuntimeError(f'{len(failures)} generator moves failed; first failures: {failures[:3]}')
 
@@ -1048,6 +1111,12 @@ def test_injected_churn():
                                                workdir=Path(tgen.logdir) / "injected")
         from injected_churn import bgpd_restart_test, duplicate_host_test
         vteps = {leaf: LEAVES[leaf]["lo"] for leaf in leaves}
+        if "dadcheck" in scenarios:
+            from injected_churn import dad_config_check
+            out["dadcheck"] = dad_config_check(tgen, leaves)
+        if "linkflap" in scenarios:
+            from injected_churn import link_flap_test
+            out["linkflap"] = link_flap_test(tgen, leaves, vteps, summary["placement"], workdir=Path(tgen.logdir) / "injected")
         # Restart first: the duplicate test leaves hosts learned on two leaves.
         if "restart" in scenarios:
             out["restart"] = bgpd_restart_test(tgen, leaves, vteps, summary["placement"], workdir=Path(tgen.logdir) / "injected")

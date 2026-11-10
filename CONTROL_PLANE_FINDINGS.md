@@ -274,7 +274,26 @@ neighbor is installed in the kernel ("PE1 missing extern_learn neighbor
 the test would need changing if the patch is adopted; it also shows upstream
 relies on these kernel entries.
 
-Not covered: ARP/ND suppression (not enabled in this lab; without remote
+**How long robots were unreachable by IP.** For each robot, the time during
+the workload when no leaf's BGP table (BMP Loc-RIB) held its MAC+IP route
+(normal build, 64 robots, burst, about 105 s of moves):
+
+| Run | Robot-time with no IP route on any leaf |
+|---|---|
+| Stock, 1 ARP (`e3b49a6baf45`) | 61%, up to 65 s per robot |
+| Stock, 1 ARP, ARP suppression on (`e6cbda856748`) | 61% |
+| Stock, 3 ARPs, ARP suppression on (`390c5f9993f3`) | 1%; 2 robots still missing at the end |
+| Stock, 3 ARPs (`44712d03806f`) | 1% |
+| Patch + extension, 1 ARP (`d600ef40104c`) | under 0.1% (4 robot-seconds) |
+| Patch + extension, 3 ARPs (`9ac77cbe83e1`) | under 0.1% |
+
+ARP suppression (`neigh_suppress on` on the L2VNI VXLAN port) changes how the
+failure looks but not how much: without it, the old leaf later re-advertises a
+stale MAC+IP when the robot's next ARP floods back to it (pointing at the wrong
+leaf); with it, that flood is suppressed and 128 of 256 single-ARP moves never
+got a MAC+IP advertisement from any leaf until the robot moved again.
+
+Not covered with the patch: ARP/ND suppression (not enabled in this lab; without remote
 neighbors in the kernel, a leaf can no longer answer ARP for remote hosts),
 IPv6/ND, EVPN multihoming, and a host that sends nothing at all after moving
 (the extension only adopts an entry the kernel already has; it sends no probe).
@@ -414,6 +433,41 @@ to the stale VTEP instead of being flooded. This matches the symptom in open
 FRR issue #21473 (VM unreachable after live migration with a stale FDB entry).
 Not yet demonstrated here.
 
+## 5. With DAD freeze on, a moving host can stay pointed at the wrong leaf after recovery
+
+**Classification:** probable FRR control-plane defect (duplicate-address
+detection freeze and recovery). Seen with `dup-addr-detection freeze 30`;
+FRR's default is freeze off.
+
+**Run** `6b98840ab610` (normal build, stock FRR, 16 robots, 12 moves each,
+10 s apart, `dup-addr-detection freeze 30` confirmed in zebra: `show evpn json`
+reports `isDetectionFreeze: true, detectionFreezeTime: 30`; live checker every
+5 s comparing each leaf's zebra MAC and ARP tables with each robot's real leaf).
+
+**What happened.** No lasting mismatch until duplicate detection fired (about
+150 s into the run); then 109 lasting mismatches, falling to 52 that never
+cleared through the end of the observation, about 80 s after the last move and
+well past the 30 s freeze. FRR's auto-recovery did clear the duplicate flags
+(none remained after about 210 s), but the wrong state stayed.
+
+Example, robot1, really on leaf3 at the end:
+- leaf1 (last sample 193.7 s): `local`, local seq 10, flagged duplicate: leaf1
+  kept its frozen local entry after the robot left.
+- leaf3 (211.8 s): `remote` at VTEP 10.0.0.1, local seq 10, remote seq 10: the
+  leaf the robot is attached to treats it as remote at leaf1.
+- leaf2 and leaf4: `remote` at 10.0.0.1, remote seq 10.
+
+So leaf3's local claim tied leaf1's frozen one at sequence 10, the tie went to
+the lower VTEP address (leaf1), and nothing re-evaluated the MAC after recovery.
+The robot is unreachable through the fabric until it next sends traffic that
+re-learns it, or moves. This matches the equal-sequence case in finding 2
+(robot37), which happened without freeze.
+
+**Confidence.** Medium: the checker and the state samples agree, but the state
+samples are taken a few seconds apart per leaf, and there is no zebra debug
+trace of the tie yet. Next step: rerun with `CAPSTONE_EVPN_DEBUG=1` and trace
+one robot through detection, freeze, recovery and the tie.
+
 ## Control-plane checks with no defect found
 
 All on the lab VM, stock FRR built from FrrCapstone (normal build).
@@ -430,6 +484,15 @@ All on the lab VM, stock FRR built from FrrCapstone (normal build).
   as RFC 7432 specifies. No duplicate-address detection, which is expected:
   injected hosts send no traffic, so each MAC moved only once.
 - **Deleting a loaded peer** (finding 3): no stall on a running router.
+- **Underlay link flap mid-move** (`af13a74d7657`, 4,000 hosts): leaf2's link to
+  spine1 went down 1.3 s into a move of every host and came back 10 s later.
+  Every host was correct on every leaf 16 s after the start; both sessions
+  re-established and each leaf had the same routes from both spines.
+- **Random-move soak** (`0000eb2181a2`, 32 robots, 640 moves to random leaves,
+  3 ARPs, live checker every 5 s): 7 moves (1.1%) lost the IP (finding 1);
+  robots had no IP route on any leaf for 2% of robot-time. The 7 wrong-leaf
+  MAC+IP advertisements seen were finding 1's stale re-advertisement by a
+  previous leaf; no wrong-leaf MAC claim (finding 2) occurred.
 
 ## Observation: duplicate-address detection is per leaf
 

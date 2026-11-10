@@ -398,3 +398,58 @@ def duplicate_host_test(tgen, leaves, vteps, placement, count=50, settle=120, wo
                 dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves},
                 duplicate_list={leaf: tgen.gears[leaf].cmd('vtysh -c "show evpn mac vni 1000 duplicate"').strip()[:400] for leaf in leaves},
                 sample={leaf: tgen.gears[leaf].cmd('vtysh -c "show evpn mac vni 1000 mac {}"'.format(sample)).strip()[:300] for leaf in leaves})
+
+
+def link_flap_test(tgen, leaves, vteps, placement, leaf='leaf2', spine='spine1', after=1.0, down=10.0, settle=300, workdir=None):
+    """Move every host one leaf, take one leaf-spine link down mid-move, bring it
+    back, then check every host on every leaf and the routes from each spine."""
+    for i in placement:
+        placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
+    node = tgen.gears[leaf]
+    t0 = time.monotonic()
+    for l in leaves:
+        _learn(tgen.gears[l], [host(i) for i, at in placement.items() if at == l], workdir, 'flaplink-' + l)
+    time.sleep(max(0, after - (time.monotonic() - t0)))
+    down_at = time.monotonic() - t0
+    node.cmd_raises('ip link set eth-{} down'.format(spine))
+    time.sleep(down)
+    node.cmd_raises('ip link set eth-{} up'.format(spine))
+    up_at = time.monotonic() - t0
+    converged, wrong, stale = None, {}, {}
+    while time.monotonic() - t0 < settle:
+        wrong, stale = _identity(tgen, leaves, vteps, placement)
+        peers = (tgen.gears[leaf].vtysh_cmd('show bgp l2vpn evpn summary json', isjson=True) or {}).get('peers') or {}
+        if not wrong and all(p.get('state') == 'Established' for p in peers.values()) and len(peers) >= 2:
+            converged = time.monotonic() - t0
+            break
+        time.sleep(3)
+    per_spine = {}
+    for l in leaves:
+        out = tgen.gears[l].vtysh_cmd('show bgp l2vpn evpn summary json', isjson=True) or {}
+        per_spine[l] = {k: (v.get('state'), v.get('pfxRcd')) for k, v in (out.get('peers') or {}).items()}
+    return dict(moves=len(placement), leaf=leaf, spine=spine, down_at_s=round(down_at, 2), up_at_s=round(up_at, 2),
+                converged_s=None if converged is None else round(converged, 2),
+                wrong={l: len(b) for l, b in wrong.items()}, stale={l: len(b) for l, b in stale.items()},
+                wrong_hosts={l: [(i, seen, placement[i]) for i, seen in b[:10]] for l, b in wrong.items()},
+                peers_after=per_spine)
+
+
+def dad_config_check(tgen, leaves):
+    """Compare the duplicate-address-detection settings in bgpd's config with
+    what zebra actually uses, then re-enter the same commands at runtime and
+    compare again."""
+    out = {}
+    for leaf in leaves:
+        node = tgen.gears[leaf]
+        asn = 65010 + int(leaf[4:])
+        running = [l.strip() for l in node.vtysh_cmd('show running-config').splitlines() if 'dup-addr-detection' in l]
+
+        def zebra_view():
+            z = node.vtysh_cmd('show evpn json', isjson=True) or {}
+            return {k: z.get(k) for k in ('isDuplicateAddrDetection', 'maxMoves', 'detectionTime',
+                                          'isDetectionFreeze', 'detectionFreezeTime')}
+        before = zebra_view()
+        node.vtysh_cmd('configure terminal\nrouter bgp {}\naddress-family l2vpn evpn\n{}'.format(asn, '\n'.join(running)))
+        time.sleep(2)
+        out[leaf] = dict(bgpd_config=running, zebra_at_start=before, zebra_after_reentering=zebra_view())
+    return out

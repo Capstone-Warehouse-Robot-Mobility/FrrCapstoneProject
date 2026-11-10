@@ -118,6 +118,14 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
         vni = leaves[name]['l2vni']
         lines += ['  advertise-all-vni', f'  vni {vni}', f'   rd {lo}:{vni}',
                   f'   route-target import {vni}:{vni}', f'   route-target export {vni}:{vni}', '  exit-vni']
+        freeze = os.environ.get('CAPSTONE_DAD_FREEZE')
+        if freeze:
+            # After advertise-all-vni, which these commands require.
+            # Duplicate-address detection with freeze: a flagged MAC/IP is held for
+            # this many seconds ('permanent' holds it until cleared by hand).
+            lines += ['  dup-addr-detection max-moves {} time {}'.format(
+                          os.environ.get('CAPSTONE_DAD_MOVES', '5'), os.environ.get('CAPSTONE_DAD_TIME', '180')),
+                      '  dup-addr-detection freeze ' + freeze]
     lines += [' exit-address-family', '!']
     if leaf:
         lines += [f'router bgp {asn} vrf VRF500', f' bgp router-id {lo}',
