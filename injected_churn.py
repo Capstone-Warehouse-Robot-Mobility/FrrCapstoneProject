@@ -17,6 +17,7 @@ within 180 s (FRR's default duplicate-address detection).
 """
 import json
 from pathlib import Path
+import os
 import random
 import time
 
@@ -35,6 +36,20 @@ def _cpu_seconds(node, daemon):
     fields = node.cmd('cat /proc/{}/stat 2>/dev/null'.format(pid)).split() if pid.isdigit() else []
     # utime and stime are fields 14 and 15, in clock ticks (100 per second).
     return (int(fields[13]) + int(fields[14])) / 100 if len(fields) > 15 else None
+
+
+def _big(node, command):
+    """Run a command with large output through a file, so the topotest command
+    logs (exec.log, <node>.log) do not record every line; at tens of thousands of
+    hosts, polled twice a second, they filled the disk."""
+    import tempfile
+    fd, path = tempfile.mkstemp(prefix='inj-', suffix='.out')
+    os.close(fd)
+    try:
+        node.cmd('{} > {} 2>/dev/null'.format(command, path))
+        return Path(path).read_text()
+    finally:
+        os.unlink(path)
 
 
 def _rss_kb(node, daemon):
@@ -65,14 +80,14 @@ def _view(node, vteps):
     """Injected hosts per remote VTEP in the kernel FDB, and injected neighbors."""
     leaf_of = {ip: leaf for leaf, ip in vteps.items()}
     where = {}
-    for line in node.cmd('bridge fdb show dev {}'.format(VXLAN)).splitlines():
+    for line in _big(node, 'bridge fdb show dev {}'.format(VXLAN)).splitlines():
         parts = line.split()
         if parts and parts[0].startswith(MAC_PREFIX) and 'dst' in parts:
             leaf = leaf_of.get(parts[parts.index('dst') + 1])
             if leaf:
                 where[parts[0]] = leaf
     # Remote neighbors are zebra's extern_learn entries; local ones are ours.
-    neighbors = sum(1 for line in node.cmd('ip -4 neigh show dev br1000').splitlines()
+    neighbors = sum(1 for line in _big(node, 'ip -4 neigh show dev br1000').splitlines()
                     if line.startswith('45.') and not line.startswith('45.0.') and 'extern_learn' in line)
     counts = {}
     for leaf in where.values():
@@ -106,12 +121,12 @@ def _stuck_dump(tgen, leaves, vteps, placement, path, limit=12):
     for leaf in leaves:
         node = tgen.gears[leaf]
         fdb = {}
-        for line in node.cmd('bridge fdb show dev {}'.format(VXLAN)).splitlines():
+        for line in _big(node, 'bridge fdb show dev {}'.format(VXLAN)).splitlines():
             parts = line.split()
             if parts and parts[0].startswith(MAC_PREFIX) and 'dst' in parts:
                 fdb[parts[0]] = leaf_of.get(parts[parts.index('dst') + 1], parts[parts.index('dst') + 1])
         neigh = {}
-        for line in node.cmd('ip -4 neigh show dev br1000').splitlines():
+        for line in _big(node, 'ip -4 neigh show dev br1000').splitlines():
             parts = line.split()
             if parts and 'lladdr' in parts:
                 neigh[parts[0]] = (parts[parts.index('lladdr') + 1], 'extern_learn' in line, parts[-1])
@@ -241,7 +256,7 @@ def _fdb(node, macs):
     # Unfiltered output always names the device; `show dev X` leaves the
     # `dev` column out, which made remote entries look local.
     master, selfdst = {}, {}
-    for line in node.cmd('bridge fdb show br br1000').splitlines():
+    for line in _big(node, 'bridge fdb show br br1000').splitlines():
         p = line.split()
         if not p or p[0] not in macs or 'dev' not in p:
             continue
