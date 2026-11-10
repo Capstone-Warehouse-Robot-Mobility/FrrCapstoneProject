@@ -17,6 +17,7 @@ within 180 s (FRR's default duplicate-address detection).
 """
 import json
 from pathlib import Path
+import random
 import time
 
 PORT = 'inj0'
@@ -25,7 +26,7 @@ MAC_PREFIX = '02:42:00:'
 
 
 def host(i):
-    return MAC_PREFIX + '{:02x}:{:02x}:01'.format(i >> 8, i & 255), '45.1.{}.{}'.format(i // 250, i % 250 + 1)
+    return MAC_PREFIX + '{:02x}:{:02x}:01'.format(i >> 8, i & 255), '45.{}.{}.{}'.format(1 + i // 62500, (i % 62500) // 250, i % 250 + 1)
 
 
 def _cpu_seconds(node, daemon):
@@ -34,6 +35,14 @@ def _cpu_seconds(node, daemon):
     fields = node.cmd('cat /proc/{}/stat 2>/dev/null'.format(pid)).split() if pid.isdigit() else []
     # utime and stime are fields 14 and 15, in clock ticks (100 per second).
     return (int(fields[13]) + int(fields[14])) / 100 if len(fields) > 15 else None
+
+
+def _rss_kb(node, daemon):
+    pid = node.cmd('cat /var/run/frr/{}.pid 2>/dev/null'.format(daemon)).strip()
+    for line in (node.cmd('cat /proc/{}/status 2>/dev/null'.format(pid)) if pid.isdigit() else '').splitlines():
+        if line.startswith('VmRSS:'):
+            return int(line.split()[1])
+    return None
 
 
 def _bgp_counters(router):
@@ -64,7 +73,7 @@ def _view(node, vteps):
                 where[parts[0]] = leaf
     # Remote neighbors are zebra's extern_learn entries; local ones are ours.
     neighbors = sum(1 for line in node.cmd('ip -4 neigh show dev br1000').splitlines()
-                    if line.startswith('45.1.') and 'extern_learn' in line)
+                    if line.startswith('45.') and not line.startswith('45.0.') and 'extern_learn' in line)
     counts = {}
     for leaf in where.values():
         counts[leaf] = counts.get(leaf, 0) + 1
@@ -90,6 +99,44 @@ def _learn(node, hosts, workdir, tag):
     node.cmd_raises('ip -batch {}'.format(neigh))
 
 
+def _stuck_dump(tgen, leaves, vteps, placement, path, limit=12):
+    """Which hosts are wrong where, with zebra's and bgpd's view of each (written on a timeout)."""
+    leaf_of = {ip: leaf for leaf, ip in vteps.items()}
+    out, bad = [], []
+    for leaf in leaves:
+        node = tgen.gears[leaf]
+        fdb = {}
+        for line in node.cmd('bridge fdb show dev {}'.format(VXLAN)).splitlines():
+            parts = line.split()
+            if parts and parts[0].startswith(MAC_PREFIX) and 'dst' in parts:
+                fdb[parts[0]] = leaf_of.get(parts[parts.index('dst') + 1], parts[parts.index('dst') + 1])
+        neigh = {}
+        for line in node.cmd('ip -4 neigh show dev br1000').splitlines():
+            parts = line.split()
+            if parts and 'lladdr' in parts:
+                neigh[parts[0]] = (parts[parts.index('lladdr') + 1], 'extern_learn' in line, parts[-1])
+        for i, at in placement.items():
+            if at == leaf:
+                continue
+            mac, ip = host(i)
+            n_ = neigh.get(ip)
+            if fdb.get(mac) != at or not n_ or not n_[1] or n_[0] != mac:
+                bad.append((leaf, i, at, fdb.get(mac), n_))
+    out.append('{} wrong (observer, host, expected leaf, fdb says, neigh)'.format(len(bad)))
+    out += [repr(b) for b in bad]
+    for leaf, i, at, _, _ in bad[:limit]:
+        mac, ip = host(i)
+        for name in sorted({leaf, at}):
+            node = tgen.gears[name]
+            out.append('---- {} view of host {} {} {} (expected on {})'.format(name, i, mac, ip, at))
+            out.append(node.vtysh_cmd('show evpn mac vni 1000 mac {}'.format(mac)))
+            out.append(node.vtysh_cmd('show evpn arp-cache vni 1000 ip {}'.format(ip)))
+            out.append(node.vtysh_cmd('show bgp l2vpn evpn route mac {}'.format(mac)))
+            out.append(node.cmd('bridge fdb show | grep -i {}; ip neigh show {}'.format(mac, ip)))
+    Path(path).write_text('\n'.join(str(x) for x in out))
+    return len(bad)
+
+
 def _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0):
     good = total = 0
     while time.monotonic() - t0 < timeout:
@@ -101,7 +148,8 @@ def _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0):
     return None
 
 
-def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=None, out_dir=None):
+def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=None, out_dir=None,
+              fraction=1.0, period=0.0, seed=1):
     leaves = list(leaves)
     workdir = Path(tgen.logdir) / 'injected'
     workdir.mkdir(parents=True, exist_ok=True)
@@ -124,10 +172,11 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     def snapshot():
         cpu = {name: {d: _cpu_seconds(r, d) for d in ('bgpd', 'zebra')} for name, r in routers.items()}
         bgp = {name: _bgp_counters(r) for name, r in routers.items()}
-        return cpu, bgp
+        rss = {name: {d: _rss_kb(r, d) for d in ('bgpd', 'zebra')} for name, r in routers.items()}
+        return cpu, bgp, rss
 
-    def phase(index, moves):
-        cpu0, bgp0 = snapshot()
+    def phase(index, moves, wait=True):
+        cpu0, bgp0, _ = snapshot()
         if record:
             record('inject', phase='wave_start', wave=index, hosts=n)
         t0 = time.monotonic()
@@ -137,11 +186,18 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
                 _learn(tgen.gears[leaf], arriving, workdir, 'w{}-{}'.format(index, leaf))
         applied = time.monotonic() - t0
         samples = []
-        converged = _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0)
-        if record:
-            record('inject', phase='wave_converged', wave=index, seconds=converged)
-        time.sleep(settle)  # Let late work (withdrawals, queues) finish inside the measurement.
-        cpu1, bgp1 = snapshot()
+        if wait:
+            converged = _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0)
+            if converged is None:
+                _stuck_dump(tgen, leaves, vteps, placement, Path(out_dir or workdir) / 'stuck-wave{}.txt'.format(index))
+            if record:
+                record('inject', phase='wave_converged', wave=index, seconds=converged)
+            time.sleep(settle)  # Let late work (withdrawals, queues) finish inside the measurement.
+        else:
+            # Overlapping churn: the next wave starts after `period` seconds, converged or not.
+            converged = -1
+            time.sleep(max(0.0, period - (time.monotonic() - t0)))
+        cpu1, bgp1, rss = snapshot()
         cpu = {name: {d: (round(cpu1[name][d] - cpu0[name][d], 2) if cpu1[name][d] is not None and cpu0[name][d] is not None else None)
                       for d in ('bgpd', 'zebra')} for name in routers}
         updates = sum(bgp1[name][0] - bgp0[name][0] for name in routers)
@@ -149,9 +205,10 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         result = dict(wave=index, moves=len(moves), apply_seconds=round(applied, 2),
                       converge_seconds=None if converged is None else round(converged, 2),
                       updates_received=updates, session_drops=drops,
+                      updates_by_router={name: bgp1[name][0] - bgp0[name][0] for name in routers},
                       bgpd_cpu_seconds=round(sum(c['bgpd'] or 0 for c in cpu.values()), 2),
                       zebra_cpu_seconds=round(sum(c['zebra'] or 0 for c in cpu.values()), 2),
-                      cpu=cpu, dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves},
+                      cpu=cpu, rss_kb=rss, dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves},
                       progress=samples)
         summary['waves'].append(result)
         if out_dir:
@@ -160,10 +217,19 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
 
     phase(-1, set(range(n)))  # Initial learn: every host appears on its first leaf.
     summary['placement'] = placement
+    rng = random.Random(seed)
     for wave in range(waves):
-        for i in placement:
-            placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
-        phase(wave, set(range(n)))
+        # fraction < 1 moves a random subset each wave, each to a random other leaf.
+        moved = set(range(n)) if fraction >= 1 else set(rng.sample(range(n), max(1, int(n * fraction))))
+        for i in moved:
+            if fraction >= 1:
+                placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
+            else:
+                placement[i] = rng.choice([leaf for leaf in leaves if leaf != placement[i]])
+        phase(wave, moved, wait=not period)
+    if period:
+        # Final wait: does the fabric reach the last placement after overlapping churn?
+        phase(waves, set(), wait=True)
     return summary
 
 

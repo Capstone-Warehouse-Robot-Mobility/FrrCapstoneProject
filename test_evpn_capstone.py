@@ -1094,7 +1094,11 @@ def test_injected_churn():
                         waves=int(os.environ.get("CAPSTONE_INJECT_WAVES", "4")),
                         timeout=float(os.environ.get("CAPSTONE_INJECT_TIMEOUT", "240")),
                         record=_monitor.record if _monitor else None,
-                        out_dir=_monitor.path if _monitor else tgen.logdir)
+                        out_dir=_monitor.path if _monitor else tgen.logdir,
+                        settle=float(os.environ.get("CAPSTONE_INJECT_SETTLE", "15")),
+                        fraction=float(os.environ.get("CAPSTONE_INJECT_FRACTION", "1")),
+                        period=float(os.environ.get("CAPSTONE_INJECT_PERIOD", "0")),
+                        seed=int(os.environ.get("CAPSTONE_INJECT_SEED", "1")))
     scenarios = [s for s in os.environ.get("CAPSTONE_INJECT_SCENARIOS", "").split(",") if s]
     if scenarios:
         import json as _json
