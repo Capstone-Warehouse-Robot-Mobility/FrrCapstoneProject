@@ -180,6 +180,16 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         if limit is not None and limit < 2 * n * len(leaves):
             raise RuntimeError('Raise net.ipv4.neigh.default.gc_thresh1-3 on the host above {} '
                                '(gc_thresh3 is {})'.format(2 * n * len(leaves), limit))
+        if os.environ.get('CAPSTONE_INJECT_DEBUG'):
+            # Diagnosis aid: zebra's own record of the kernel events it handled.
+                        # Logging config is applied through mgmtd in this FRR, so it must go
+            # through plain vtysh; "vtysh -d zebra" accepts it and does nothing.
+            out = node.cmd('vtysh -c "conf t" -c "log file {}/{}/frr-debug.log debugging" -c "end"'.format(tgen.logdir, leaf))
+            out += node.cmd('vtysh -d zebra -c "debug zebra kernel" -c "debug zebra vxlan"')
+            if '%' in out:
+                raise RuntimeError('enabling zebra debug on {} failed: {}'.format(leaf, out.strip()))
+            (workdir / '{}-zebra-logging.txt'.format(leaf)).write_text(
+                out + node.cmd('vtysh -d zebra -c "show logging" -c "show debugging"'))
         node.cmd_raises('ip link add {p} type dummy && ip link set {p} master br1000 && ip link set {p} up'.format(p=PORT))
         # Injected hosts send no traffic, so the kernel would age their FDB
         # entries out after the default 300 s and zebra would correctly withdraw
