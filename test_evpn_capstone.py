@@ -453,7 +453,7 @@ def setup_module(mod):
         config_path = Path(tgen.logdir) / (rname + '-capstone.conf')
         config_path.write_text(router_config(rname, LEAVES, SPINES, bmp=bmp,
                                              mirror=bmp and bmp_mirror_enabled()))
-        router.load_frr_config(str(config_path), daemons=['zebra', ('bgpd', '-M bmp' if bmp else '')])
+        router.load_frr_config(str(config_path), daemons=[('zebra', os.environ.get('CAPSTONE_ZEBRA_OPTS', '')), ('bgpd', '-M bmp' if bmp else '')])
 
     _monitor = EvpnMonitor(tgen, LEAVES, _viz_post, VISUALIZER_URL, EXPERIMENT, SPINES)
     mod.capture = None
@@ -1115,6 +1115,11 @@ def test_injected_churn():
                                                workdir=Path(tgen.logdir) / "injected")
         from injected_churn import bgpd_restart_test, duplicate_host_test
         vteps = {leaf: LEAVES[leaf]["lo"] for leaf in leaves}
+        if "burst" in scenarios:
+            from injected_churn import burst_test
+            out["burst"] = burst_test(tgen, leaves, hosts, workdir=Path(tgen.logdir) / "injected",
+                                      sizes=[int(x) for x in os.environ.get("CAPSTONE_BURST_SIZES", "250,500,1000,2000,4000").split(",")],
+                                      repeats=int(os.environ.get("CAPSTONE_BURST_REPEATS", "10")))
         if "dadcheck" in scenarios:
             from injected_churn import dad_config_check
             out["dadcheck"] = dad_config_check(tgen, leaves)

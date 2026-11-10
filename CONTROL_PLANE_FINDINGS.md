@@ -481,8 +481,9 @@ patch reads the kernel's local entry for the IP and advertises it.
 **Classification:** FRR control-plane defect in zebra
 (`zebra/kernel_netlink.c`, `netlink_recv_msg()`), root cause shown. Present
 since commit `2cf7651f0b` (2022-02-02, "zebra: Make netlink buffer reads
-resizeable when needed"). Seen with zebra's default socket buffer; not yet
-tested with the packaged `-s 90000000` setting (see "Not yet known").
+resizeable when needed"). Occurs with zebra's default socket buffer, which is
+what the topotests and any zebra started without `-s` use; not seen with the
+packaged `-s 90000000` setting.
 
 **Symptom.** When 4,000 hosts appear on a leaf at once, that leaf's zebra
 learns the first part of the burst and none of the rest. The kernel holds
@@ -546,17 +547,34 @@ link, address, neighbor, bridge or route event is lost the same way. Before
 2022 zebra exited on this error; now it continues with a kernel view that is
 wrong and stays wrong.
 
+**How large a burst triggers it** (`2813df12f4d3` and `31707c334890`, 400 base
+hosts; each round adds N new hosts on every leaf in one kernel batch per leaf,
+then compares the kernel bridge with zebra's local MACs; 10 rounds per size):
+
+| New hosts per leaf | Default buffer (212,992 bytes): rounds that lost hosts | Hosts lost | `zebra -s 90000000`: rounds that lost hosts |
+|---|---|---|---|
+| 1,000 | 0 of 10 | 0 | 0 of 10 |
+| 2,000 | 0 of 10 | 0 | 0 of 10 |
+| 4,000 | 6 of 10 | 14,540 of 160,000 | 0 of 10 |
+| 8,000 | 10 of 10 | 96,209 of 320,000 | 0 of 10 |
+
+- leaf1 never lost a host in 40 rounds; leaf2, leaf3 and leaf4 did. leaf1's
+  burst is applied first, so the other leaves are also installing leaf1's
+  hosts as remote entries while their own burst arrives. The loss needs both
+  loads at once.
+- With the default buffer, removal events were lost too: after the hosts were
+  removed from the kernel (100 at a time), zebra still held 200 (4,000 size)
+  and 400 (8,000 size) of them as local across the 10 rounds, so it kept
+  advertising hosts that no longer existed.
+- The 90 MB buffer that FRR's packaging sets (`tools/etc/frr/daemons`)
+  prevented the loss at every size tested. It makes an overflow unlikely; it
+  does not make one visible if it happens.
+
 **Not yet known.**
-- Whether it occurs with the buffer size FRR's packaging sets
-  (`zebra -s 90000000`, in `tools/etc/frr/daemons`). The topotests start zebra
-  without `-s`, so the buffer is the kernel default (212,992 bytes here). A
-  larger buffer needs a larger burst or a longer stall, but the overflow would
-  still go unseen.
 - What stalls the dataplane thread for 272 ms during the burst.
-- A fix has not been tested. Checking the probe's error is enough to detect
-  the overflow; recovering needs zebra to re-read the kernel's link, neighbor
-  and bridge tables, which the fix tested for finding 1 already does for
-  neighbors.
+- The burst size or stall needed to overflow a 90 MB buffer.
+- No fix has been tested. zebra would need to act on the probe's `ENOBUFS`
+  and re-read the kernel's tables.
 
 No matching upstream issue found.
 

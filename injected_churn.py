@@ -60,6 +60,31 @@ def _rss_kb(node, daemon):
     return None
 
 
+def _event_cpu(node, daemon):
+    """FRR's own per-callback accounting (`show event cpu`): {(pthread, callback): (cpu ms, calls, max wall us)}."""
+    out, pthread = {}, ''
+    for line in node.cmd('vtysh -d {} -c "show event cpu" 2>/dev/null'.format(daemon)).splitlines():
+        if line.startswith('Showing statistics for pthread'):
+            pthread = line.split('pthread', 1)[1].strip()
+        f = line.split()
+        if len(f) >= 12 and f[0].isdigit() and f[2].isdigit():
+            try:
+                out[(pthread, f[-1])] = (float(f[1]), int(f[2]), int(f[6]))
+            except ValueError:
+                pass
+    return out
+
+
+def _event_cpu_delta(before, after, top=8):
+    """Callbacks that used the most CPU between two snapshots: [pthread, callback, cpu ms, calls, max wall ms so far]."""
+    rows = []
+    for key, (ms, calls, max_us) in after.items():
+        ms0, calls0, _ = before.get(key, (0.0, 0, 0))
+        if ms - ms0 >= 1:
+            rows.append([key[0], key[1], round(ms - ms0, 1), calls - calls0, round(max_us / 1000.0, 1)])
+    return sorted(rows, key=lambda r: -r[2])[:top]
+
+
 def _bgp_counters(router):
     out = router.vtysh_cmd('show bgp neighbors json', isjson=True) or {}
     upd = drops = 0
@@ -204,8 +229,16 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         rss = {name: {d: _rss_kb(r, d) for d in ('bgpd', 'zebra')} for name, r in routers.items()}
         return cpu, bgp, rss
 
+    # Per-callback CPU on one leaf and one spine: where inside bgpd and zebra a wave's time goes.
+    profiled = [leaves[0]] + sorted(name for name in routers if name.startswith('spine'))[:1]
+    profile = bool(os.environ.get('CAPSTONE_INJECT_PROFILE'))
+
+    def events():
+        return {name: {d: _event_cpu(routers[name], d) for d in ('bgpd', 'zebra')} for name in profiled} if profile else {}
+
     def phase(index, moves, wait=True):
         cpu0, bgp0, _ = snapshot()
+        ev0 = events()
         if record:
             record('inject', phase='wave_start', wave=index, hosts=n)
         t0 = time.monotonic()
@@ -227,6 +260,7 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
             converged = -1
             time.sleep(max(0.0, period - (time.monotonic() - t0)))
         cpu1, bgp1, rss = snapshot()
+        ev1 = events()
         cpu = {name: {d: (round(cpu1[name][d] - cpu0[name][d], 2) if cpu1[name][d] is not None and cpu0[name][d] is not None else None)
                       for d in ('bgpd', 'zebra')} for name in routers}
         updates = sum(bgp1[name][0] - bgp0[name][0] for name in routers)
@@ -239,6 +273,9 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
                       zebra_cpu_seconds=round(sum(c['zebra'] or 0 for c in cpu.values()), 2),
                       cpu=cpu, rss_kb=rss, dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves},
                       progress=samples)
+        if profile:
+            result['event_cpu'] = {name: {d: _event_cpu_delta(ev0[name][d], ev1[name][d]) for d in ('bgpd', 'zebra')}
+                                   for name in profiled}
         summary['waves'].append(result)
         if out_dir:
             (Path(out_dir) / 'injected_churn.json').write_text(json.dumps(summary, indent=2))
@@ -527,6 +564,57 @@ def link_flap_test(tgen, leaves, vteps, placement, leaf='leaf2', spine='spine1',
                 wrong={l: len(b) for l, b in wrong.items()}, stale={l: len(b) for l, b in stale.items()},
                 wrong_hosts={l: [(i, seen, placement[i]) for i, seen in b[:10]] for l, b in wrong.items()},
                 peers_after=per_spine)
+
+
+def burst_test(tgen, leaves, base, sizes=(250, 500, 1000, 2000, 4000), repeats=10, settle=30, workdir=None):
+    """Finding 6: does zebra learn every host of a burst of new local hosts?
+
+    Each round adds `size` new hosts on every leaf, one kernel batch per leaf,
+    then compares the kernel bridge with zebra's local MACs. Hosts are removed
+    slowly afterwards so the removal cannot itself overflow zebra's socket.
+    """
+    rounds = []
+    def zebra_local(node, macs):
+        return {line.split()[0] for line in _big(node, 'vtysh -c "show evpn mac vni 1000"').splitlines()
+                if line[:len(MAC_PREFIX)] == MAC_PREFIX and ' local ' in line and PORT in line} & macs
+    def kernel_local(node, macs):
+        return {m for m, where in _fdb(node, macs)[0].items() if where == 'local'}
+    for size in sizes:
+        for rep in range(repeats):
+            ids = {leaf: [base + j * len(leaves) + k for j in range(size)] for k, leaf in enumerate(leaves)}
+            macs = {leaf: {host(i)[0] for i in ids[leaf]} for leaf in leaves}
+            t0 = time.monotonic()
+            for leaf in leaves:
+                _learn(tgen.gears[leaf], [host(i) for i in ids[leaf]], workdir, 'burst-{}'.format(leaf))
+            applied = time.monotonic() - t0
+            learned, last = {}, None
+            while time.monotonic() - t0 < settle:
+                learned = {leaf: len(zebra_local(tgen.gears[leaf], macs[leaf])) for leaf in leaves}
+                if all(learned[leaf] == size for leaf in leaves) or learned == last:
+                    break
+                last = learned
+                time.sleep(2)
+            kernel = {leaf: len(kernel_local(tgen.gears[leaf], macs[leaf])) for leaf in leaves}
+            for leaf in leaves:
+                node, todo = tgen.gears[leaf], [host(i) for i in ids[leaf]]
+                for start in range(0, len(todo), 100):
+                    chunk = todo[start:start + 100]
+                    batch = workdir / 'burst-del-{}'.format(leaf)
+                    batch.write_text(''.join('fdb del {} dev {} master\n'.format(mac, PORT) for mac, _ in chunk))
+                    node.cmd('bridge -force -batch {} 2>/dev/null'.format(batch))
+                    batch.write_text(''.join('neigh del {} dev br1000\n'.format(ip) for _, ip in chunk))
+                    node.cmd('ip -force -batch {} 2>/dev/null'.format(batch))
+                    time.sleep(.05)
+            deadline, stale = time.monotonic() + 30, {}
+            while time.monotonic() < deadline:
+                stale = {leaf: len(zebra_local(tgen.gears[leaf], macs[leaf])) for leaf in leaves}
+                if not any(stale.values()):
+                    break
+                time.sleep(2)
+            rounds.append(dict(size=size, rep=rep, apply_seconds=round(applied, 2), kernel=kernel, zebra=learned,
+                               missed={leaf: kernel[leaf] - learned[leaf] for leaf in leaves}, stale_after_delete=stale))
+    sockets = tgen.gears[leaves[0]].cmd('ss -f netlink -m -p 2>/dev/null | grep -A1 zebra | head -12')
+    return dict(rounds=rounds, zebra_netlink_sockets=sockets)
 
 
 def dad_config_check(tgen, leaves):
