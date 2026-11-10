@@ -433,40 +433,40 @@ to the stale VTEP instead of being flooded. This matches the symptom in open
 FRR issue #21473 (VM unreachable after live migration with a stale FDB entry).
 Not yet demonstrated here.
 
-## 5. With DAD freeze on, a moving host can stay pointed at the wrong leaf after recovery
+## 5. With DAD freeze on, a moving host's IP is lost for good when the freeze ends
 
-**Classification:** probable FRR control-plane defect (duplicate-address
-detection freeze and recovery). Seen with `dup-addr-detection freeze 30`;
-FRR's default is freeze off.
+**Classification:** FRR control-plane defect (duplicate-address detection
+freeze recovery). Seen with `dup-addr-detection freeze 30`; FRR's default is
+freeze off. Reproduced twice with the same result.
 
-**Run** `6b98840ab610` (normal build, stock FRR, 16 robots, 12 moves each,
-10 s apart, `dup-addr-detection freeze 30` confirmed in zebra: `show evpn json`
-reports `isDetectionFreeze: true, detectionFreezeTime: 30`; live checker every
-5 s comparing each leaf's zebra MAC and ARP tables with each robot's real leaf).
+**Runs.** `6b98840ab610` and `f7cb581bd0ea` (diagnostic, with zebra debug logging), normal
+build, stock FRR: 16 robots, 12 moves each, 10 s apart. zebra confirmed the
+setting (`show evpn json`: `isDetectionFreeze: true, detectionFreezeTime: 30`).
+A live checker compared each leaf's zebra MAC and ARP tables with each robot's
+real leaf every 5 s.
 
-**What happened.** No lasting mismatch until duplicate detection fired (about
-150 s into the run); then 109 lasting mismatches, falling to 52 that never
-cleared through the end of the observation, about 80 s after the last move and
-well past the 30 s freeze. FRR's auto-recovery did clear the duplicate flags
-(none remained after about 210 s), but the wrong state stayed.
+**Result.** No lasting mismatch until duplicate detection fired, then 52 that
+never cleared, still present about 93 s after the last move and long after the
+30 s freeze. At the end every one of the 52 was an IP entry (39 missing, 13
+stale local entries on leaves the robot had left); the MAC entries had
+recovered.
 
-Example, robot1, really on leaf3 at the end:
-- leaf1 (last sample 193.7 s): `local`, local seq 10, flagged duplicate: leaf1
-  kept its frozen local entry after the robot left.
-- leaf3 (211.8 s): `remote` at VTEP 10.0.0.1, local seq 10, remote seq 10: the
-  leaf the robot is attached to treats it as remote at leaf1.
-- leaf2 and leaf4: `remote` at 10.0.0.1, remote seq 10.
+**zebra debug log** (`~/capstone-evidence/f7cb581bd0ea/frr-debug-leaf*.log` on the lab VM),
+robot1, IP 45.0.1.1, on leaf2 at detection and on leaf1 at the end:
 
-So leaf3's local claim tied leaf1's frozen one at sequence 10, the tie went to
-the lower VTEP address (leaf1), and nothing re-evaluated the MAC after recovery.
-The robot is unreachable through the fabric until it next sends traffic that
-re-learns it, or moves. This matches the equal-sequence case in finding 2
-(robot37), which happened without freeze.
+| Time (UTC) | Log |
+|---|---|
+| 01:52:49.04 | leaf2: `Send MACIP Add ... IP 45.0.1.1 seq 9` |
+| 01:52:49.14 | leaf1, leaf3, leaf4: `zebra_evpn_dup_addr_detect_for_neigh: duplicate addr MAC 02:00:00:00:00:01 IP 45.0.1.1 flags 0x22 skip installing, learn count 0 recover time 30` |
+| during freeze | robot1 moves to leaf1; its IP is frozen there, so leaf1 does not advertise it |
+| 01:53:19.10 | 30 s later, leaf2: `Send MACIP Del ... IP 45.0.1.1 seq 0` |
+| 01:53:19.22-.24 | leaf1, leaf3, leaf4: `Recv MACIP DEL ... IP 45.0.1.1 Remote VTEP 10.0.0.2`, then `Del neighbor 45.0.1.1`, including leaf1, which hosts the robot |
+| after | nothing for 45.0.1.1 on any leaf: no leaf advertises the IP |
 
-**Confidence.** Medium: the checker and the state samples agree, but the state
-samples are taken a few seconds apart per leaf, and there is no zebra debug
-trace of the tie yet. Next step: rerun with `CAPSTONE_EVPN_DEBUG=1` and trace
-one robot through detection, freeze, recovery and the tie.
+When the freeze ends, the old leaf withdraws the frozen IP and every leaf
+deletes it, the robot's current leaf included, and nothing re-learns it: the
+same missing re-probe as finding 1, triggered by freeze recovery instead of a
+move. The robot stays unreachable by IP until it next sends ARP.
 
 ## Control-plane checks with no defect found
 
