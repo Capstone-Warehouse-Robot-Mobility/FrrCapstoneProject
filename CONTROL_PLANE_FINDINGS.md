@@ -468,6 +468,14 @@ deletes it, the robot's current leaf included, and nothing re-learns it: the
 same missing re-probe as finding 1, triggered by freeze recovery instead of a
 move. The robot stays unreachable by IP until it next sends ARP.
 
+**The finding-1 patch fixes this too.** The same run with
+`patches/zebra-remote-neigh-no-install-plus-relearn.diff` applied
+(`e43c3fac0ddd`): robots were held at stale locations during the freeze (up to
+25 s, which is what freeze is for), then every one recovered: 0 lasting
+mismatches at the end, and no robot was without an IP route on any leaf for
+more than a second in total. When recovery removes the remote entry, the
+patch reads the kernel's local entry for the IP and advertises it.
+
 ## Control-plane checks with no defect found
 
 All on the lab VM, stock FRR built from FrrCapstone (normal build).
