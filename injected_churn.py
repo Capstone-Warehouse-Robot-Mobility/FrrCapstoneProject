@@ -639,10 +639,31 @@ def fault_test(tgen, leaves, vteps, placement, fault, after=1.5, settle=180, wor
             break
         time.sleep(3)
     sample = sorted({i for bad in wrong.values() for i, _ in bad})[:1]
+    sample += sorted({i for i, _ in wrong.get(leaves[0], [])} - {i for i, _ in wrong.get(routers[0], [])})[:1]
     detail = [dict(host=i, mac=host(i)[0], expected=placement[i], views={leaf: dict(
         fdb=tgen.gears[leaf].cmd('bridge fdb show | grep -i {}'.format(host(i)[0])).splitlines(),
-        zebra=tgen.gears[leaf].cmd('vtysh -c "show evpn mac vni 1000 mac {}"'.format(host(i)[0])).strip()[:300])
-        for leaf in leaves}) for i in sample]
+        zebra=tgen.gears[leaf].cmd('vtysh -c "show evpn mac vni 1000 mac {}"'.format(host(i)[0])).strip()[:300],
+        bgp_vni=tgen.gears[leaf].cmd('vtysh -c "show bgp l2vpn evpn route vni 1000 mac {}"'.format(host(i)[0])).strip()[:900],
+        bgp_global=tgen.gears[leaf].cmd('vtysh -c "show bgp l2vpn evpn route type macip" | grep -i -A3 "{}"'.format(host(i)[0])).strip()[:900])
+        for leaf in list(leaves) + ['spine1']}) for i in dict.fromkeys(sample)]
+    # A real host keeps sending frames. Learn the still-wrong hosts again where they are and
+    # see whether the fabric then recovers.
+    wrong_after_speaks, spoke_fixed_s = None, None
+    if wrong:
+        bad_ids = {i for bad in wrong.values() for i, _ in bad}
+        for leaf in leaves:
+            batch = [host(i) for i in bad_ids if placement[i] == leaf]
+            if batch:
+                tgen.gears[leaf].cmd('bridge fdb del {} dev inj0 master 2>/dev/null'.format(batch[0][0]))
+                _learn(tgen.gears[leaf], batch, workdir, 'fault-speak-' + leaf)
+        t1 = time.monotonic()
+        while time.monotonic() - t1 < 40:
+            again, _ = _identity(tgen, leaves, vteps, placement)
+            wrong_after_speaks = {leaf: len(b) for leaf, b in again.items()}
+            if not again:
+                spoke_fixed_s = round(time.monotonic() - t1, 2)
+                break
+            time.sleep(3)
     peers = {}
     for name in tgen.routers():
         out = tgen.gears[name].vtysh_cmd('show bgp l2vpn evpn summary json', isjson=True) or {}
@@ -653,6 +674,7 @@ def fault_test(tgen, leaves, vteps, placement, fault, after=1.5, settle=180, wor
                 wrong_from_to=str(collections_counter((placement[i], seen) for b in wrong.values() for i, seen in b))[:400],
                 session_drops={name: _bgp_counters(tgen.gears[name])[1] - drops0[name] for name in tgen.routers()},
                 not_established={n: p for n, p in peers.items() if any(v != 'Established' for v in p.values())},
+                wrong_after_host_speaks=wrong_after_speaks, fixed_after_host_speaks_s=spoke_fixed_s,
                 detail=detail)
 
 
@@ -703,7 +725,20 @@ def pingpong_test(tgen, leaves, vteps, placement, ids, interval, rounds=12, sett
             break
         time.sleep(2)
     sample = sorted(wrong)[:1] if wrong else list(ids)[:1]
+    sample_seq = {leaf: _zebra_seq(tgen.gears[leaf], host(sample[0])[0]) for leaf in leaves}
+    speak_fixed_s = None
+    if wrong:
+        # A real host keeps sending frames: learn the wrong hosts again on the leaf they are on.
+        _learn(tgen.gears[target], [host(i) for i in wrong], workdir, 'pingpong-speak-' + target)
+        t1 = time.monotonic()
+        while time.monotonic() - t1 < 30:
+            view = _where(tgen, leaves, vteps, ids)
+            if not any(seen != target for v in view.values() for seen in v.values()):
+                speak_fixed_s = round(time.monotonic() - t1, 2)
+                break
+            time.sleep(1)
     return dict(hosts=len(ids), between=[a, b], interval_s=interval, rounds=rounds, actual_seconds=round(took, 2),
+                fixed_after_host_speaks_s=speak_fixed_s, sample_before_speaks=sample_seq,
                 ended_on=target, all_leaves_agree_after_s=None if agreed_at is None else round(agreed_at, 2),
                 wrong_hosts=len(wrong or {}),
                 wrong_views=collections_counter(str(sorted(v.items())) for v in (wrong or {}).values()),

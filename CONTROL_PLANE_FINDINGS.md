@@ -645,6 +645,52 @@ recovered, so a host that keeps sending frames is not affected.
 **Not yet known.** Why zebra deleted 614 local hosts it could read from the
 kernel, and whether the missing re-send is intended when watchfrr is absent.
 
+## 8. A leaf whose VXLAN device was down claims back hosts that moved away
+
+**In one sentence: when a leaf's VXLAN device comes back up, zebra advertises
+hosts that moved away during the outage as its own with a higher sequence
+number, the real leaf gives the hosts up, and they are unreachable from every
+leaf until they send another frame.**
+
+**Classification:** FRR control-plane defect in zebra, traced in zebra's debug
+log. It is a concrete cause for the symptom of finding 2 (a stale MAC
+re-advertised with a higher sequence wins).
+
+**How often.** VXLAN device on leaf2 down for 5 s during a move of 4,000
+hosts: hosts were left wrong in 6 of 8 runs (6 to about 940 hosts per leaf).
+In the four runs that then made the hosts send again, all recovered within 4.6
+to 6.7 s. A host that stays silent stays unreachable until the old leaf's
+bridge entry ages out (300 s by default).
+
+**Trace** (run `2be93210ba6d`, host `02:42:00:05:54:01`, excerpts kept in
+`/tmp/overnight/finding8/`):
+
+| Time | Router | zebra log |
+|---|---|---|
+| 03:35:01.02 | leaf3 | host learned locally, `Send MACIP Add ... seq 1` (host moved leaf2 to leaf3) |
+| 03:35:03.98 | leaf2 | `Intf vni1000(12) L2-VNI 1000 is DOWN`; zebra deletes its local MAC |
+| 03:35:04.92 | leaf2 | `Ignoring remote MACIP ADD VNI 1000, invalid interface state or info` (6,741 times): leaf3's new route is dropped, so leaf2's kernel keeps the old entry on the access port |
+| 03:35:07.93 | leaf2 | device up; kernel table re-read; old access-port entry seen |
+| 03:35:08.05 | leaf2 | `UPD MAC ... intf inj0 ... curFlags REM` then `Send MACIP Add ... seq 2`: the old entry is treated as a new local learn that beats leaf3's sequence 1 |
+| 03:35:08.15 | leaf2 | `Add/update remote MAC ... del local`, `Send MACIP Del`: leaf2 drops its claim again |
+| 03:35:18.59 | leaf3 | receives leaf2's `seq 2`, sends `MACIP Del` for its own route and overwrites its kernel entry with one towards leaf2 |
+
+End state: no leaf advertises the host and no leaf has a forwarding entry for
+it. leaf2 sent `seq 2` for 2,148 MACs in that run.
+
+**Two things combine.** zebra drops remote routes received while the VNI is
+down, so nothing replaces the old local kernel entries; and on device up it
+treats those old kernel entries as new learns and raises the sequence number
+above the real owner's.
+
+**Not traced yet.** In two runs leaf3's zebra and kernel were left pointing
+some hosts (89 and 8) at leaf2 while leaf3's bgpd had no route for them and
+leaf2 did not have the hosts.
+
+Also seen in the same logs: after a bridge down/up, leaf2 advertised a host
+again with sequence 0 after having advertised sequence 1, and other leaves
+logged `rem-macip accept ... lower seq`.
+
 ## Where the control plane slows down
 
 Injected hosts, 4 mobile leaves, normal build, `zebra -s 90000000` so finding 6
@@ -796,6 +842,8 @@ number of UPDATEs per move rises wave after wave:
 | 8,000 hosts, 2 spines, 12 waves (`4a727bcc90ff`) | 0.9 to 1.3 | 3.6 |
 | 8,000 hosts, 2 spines, 150 waves (`3b72f48b8d3f`) | 1.4 | 7.8 to 9.8 |
 | 16,000 hosts, 4 spines, 60 waves (`ff5e4550ee7e`) | 3.7 | 17 to 25 |
+| 8,000 hosts, 2 spines, 120 waves 0.25 s apart, 5% each (`7c40da8e6210`) | 1.1 | 7.1 to 8.0 |
+| 8,000 hosts, 4 spines, 120 waves 0.5 s apart, 5% each (`346cc24de518`) | 3.6 | 22 to 26 |
 
 Routes whose MAC mobility sequence numbers differ have different attributes
 and cannot share an UPDATE, so as hosts' move counts spread out, fewer routes
@@ -877,18 +925,24 @@ All on the lab VM, stock FRR built from FrrCapstone (normal build).
   as RFC 7432 specifies. No duplicate-address detection, which is expected:
   injected hosts send no traffic, so each MAC moved only once.
 - **Deleting a loaded peer** (finding 3): no stall on a running router.
-- **Five more faults 1.5 s into a move of 4,000 hosts** (faults-a): hard clear
-  of all BGP sessions on a leaf, hard clear on both spines at once, both
-  uplinks of a leaf down for 10 s, the VXLAN device down for 5 s, and the
-  bridge down for 5 s. Every host was correct on every leaf 12 to 21 s after
-  the move started and every session re-established.
-- **Ping-pong between two leaves** (races-2k, 2,000 hosts): three groups of
-  100 hosts bounced between leaf1 and leaf2 for 12 rounds at 2 s, 0.5 s and
-  0.2 s intervals. Every leaf agreed on the final leaf within 0.25 to 0.41 s
-  of the last move, with matching sequence numbers (12, 12 and 10; at 0.2 s
-  two moves were merged). leaf1 and leaf2 flagged all 300 hosts as duplicate,
-  as the default policy (5 moves in 180 s, no freeze) specifies, and kept
-  routing them.
+- **Four more faults 1.5 s into a move of 4,000 hosts**: hard clear of all
+  BGP sessions on a leaf, hard clear on both spines at once, and both uplinks
+  of a leaf down for 10 s were clean in 4 of 4 runs: every host correct on
+  every leaf 12 to 71 s after the move started, every session re-established.
+  The bridge down for 5 s was clean in 7 of 8 runs; in one run 836 hosts were
+  gone from every leaf (not traced). The VXLAN device down for 5 s is
+  finding 8.
+- **Ping-pong between two leaves** (8 runs): three groups of 100 hosts
+  bounced between leaf1 and leaf2 for 12 rounds at 2 s, 0.5 s and 0.2 s
+  intervals. At 2 s every leaf agreed on the final leaf within 1 s in 8 of 8
+  runs. At 0.2 s, 4 of 8 runs ended with 16 to 96 hosts pointed at the wrong
+  leaf by every leaf, and at 0.5 s, 2 of 8 runs (both with debug logging on).
+  The leaf the host returned to showed a lower local sequence than the other
+  leaf's, which fits the host returning before that leaf had heard it left,
+  so no new learn happened; this is not confirmed from logs. When the hosts
+  sent again, all leaves were correct within 0.8 to 5.2 s. leaf1 and leaf2
+  flagged all 300 hosts as duplicate, as the default policy (5 moves in
+  180 s, no freeze) specifies, and kept routing them.
 - **The same new host on two leaves** (same run): 50 hosts each, learned on
   leaf3 and then leaf4 after 0.04, 0.26, 1 and 3 s. No host was left local on
   both leaves and all leaves agreed in every case. At 0.26 s and above the
