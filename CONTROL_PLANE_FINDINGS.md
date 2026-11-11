@@ -591,36 +591,59 @@ then compares the kernel bridge with zebra's local MACs; 10 rounds per size):
 
 No matching upstream issue found.
 
-## Candidate: hosts that arrive just before a zebra restart stay on their old leaf
+## 7. After zebra alone restarts, bgpd does not send it the EVPN routes again
 
-**In one sentence: when zebra is killed and restarted on a leaf during a move,
-hosts that arrived on that leaf just before the kill stay pointed at their old
-leaf on every router.**
+**In one sentence: when zebra restarts while bgpd keeps running, bgpd does not
+re-send its remote MAC and IP routes, so that leaf's zebra knows almost no
+remote hosts and its kernel keeps whatever was there before, right or wrong.**
 
-**Classification:** candidate, seen once, with injected hosts that send no
-traffic. Not yet a finding.
+**Classification:** FRR control-plane defect between bgpd and zebra,
+reproduced in 3 runs. It needs zebra to restart without bgpd. watchfrr, which
+FRR's packaging runs, restarts the other daemons when zebra dies, so a
+standard install should not reach this state; the topotests run without
+watchfrr. Not tested with watchfrr.
 
-**Run** `6d14076c60d6`: 4,000 injected hosts, 2 spines, `zebra -s 90000000`.
-Every host moved to the next leaf; leaf2's zebra was killed 2.0 s into the
-move and restarted at 9.2 s. bgpd on leaf2 kept running and both daemons were
-up afterwards; all BGP sessions were Established.
+**Runs** (4,000 injected hosts, 2 spines, `zebra -s 90000000`; every host
+moves to the next leaf, leaf2's zebra is killed 2 s into the move and
+restarted 7 s later; state checked for 300 s):
 
-**Result, 300 s after the move:** 925 of the 1,000 hosts that had moved from
-leaf1 to leaf2 were wrong on all four leaves. For a sample host, leaf1 still
-held the MAC as local on its host port, and leaf2, leaf3 and leaf4 held it as
-remote behind leaf1 (sequence 0 everywhere). On leaf2 the kernel bridge entry
-for the host was on the VXLAN device (`extern_learn`, `dst 10.0.0.1`), not on
-the host port where the move had put it. The other 75 hosts were correct.
+| Run | Hosts | Wrong 300 s later |
+|---|---|---|
+| `6d14076c60d6` | silent | 925 of the 1,000 hosts new on leaf2, on every leaf |
+| zrestart-dbg (debug log kept in `/tmp/overnight/zrestart-evidence`) | silent | 614 of those 1,000, on every leaf; 1,850 hosts on leaf2 |
+| zrestart-talk | re-learned on their port 10 s after the restart | none of leaf2's own hosts; 1,000 other hosts on leaf2 |
 
-**Reading.** After the restart, zebra received leaf1's route for these MACs
-from bgpd and wrote it to the kernel as a remote entry, replacing the local
-entry that had appeared while zebra was down, so there was nothing local left
-for it to learn. A real host would send another frame and be learned on its
-port again; these hosts are silent, so they stayed wrong. Whether zebra should
-read the kernel's local entries before installing remote ones has not been
-checked in the code, and no debug log was taken.
+bgpd and zebra were both running afterwards and every BGP session stayed
+Established.
 
-**Next:** repeat with zebra debug logging, and with robot hosts.
+**Evidence** (leaf2's log with `debug zebra kernel` and `debug zebra vxlan`,
+re-enabled 0.25 s after bgpd reconnected to the new zebra):
+
+| Period | Remote MAC/IP routes zebra received from bgpd |
+|---|---|
+| Before the kill (learn and move) | 20,799 |
+| 5 minutes after the restart | 614 |
+| Test teardown, when leaf2's first BGP session closed | 7,243 |
+
+- leaf2 has 3,000 remote hosts, two routes each. In the 5 minutes after the
+  restart zebra received 614 routes; it received the rest only when a BGP
+  session dropped at teardown and bgpd re-ran best path.
+- 300 s after the restart, leaf2's zebra answered `% Requested MAC does not
+  exist in VNI 1000` for a host on leaf4, while leaf2's kernel still held the
+  host's entry from before the restart, pointing at leaf3 where it used to be.
+- The 1,000 hosts that moved between other leaves during the outage therefore
+  stayed pointed at their old leaf in leaf2's kernel (zrestart-talk).
+
+**Second effect, silent hosts only.** The restarted zebra sent bgpd a delete
+for 614 of the 1,000 hosts that were local on leaf2 (`Send MACIP Del ... to
+bgp`, 1,228 messages, two per host) and learned 386 as local. bgpd fell back
+to leaf1's old route for the 614 and sent it to zebra (the 614 routes above),
+and zebra wrote it over the local kernel entry. Those hosts then pointed at
+leaf1 on every leaf. Hosts re-learned on their port after the restart
+recovered, so a host that keeps sending frames is not affected.
+
+**Not yet known.** Why zebra deleted 614 local hosts it could read from the
+kernel, and whether the missing re-send is intended when watchfrr is absent.
 
 ## Where the control plane slows down
 
@@ -854,6 +877,11 @@ All on the lab VM, stock FRR built from FrrCapstone (normal build).
   as RFC 7432 specifies. No duplicate-address detection, which is expected:
   injected hosts send no traffic, so each MAC moved only once.
 - **Deleting a loaded peer** (finding 3): no stall on a running router.
+- **Five more faults 1.5 s into a move of 4,000 hosts** (faults-a): hard clear
+  of all BGP sessions on a leaf, hard clear on both spines at once, both
+  uplinks of a leaf down for 10 s, the VXLAN device down for 5 s, and the
+  bridge down for 5 s. Every host was correct on every leaf 12 to 21 s after
+  the move started and every session re-established.
 - **Underlay link flap mid-move** (`af13a74d7657`, 4,000 hosts): leaf2's link to
   spine1 went down 1.3 s into a move of every host and came back 10 s later.
   Every host was correct on every leaf 16 s after the start; both sessions

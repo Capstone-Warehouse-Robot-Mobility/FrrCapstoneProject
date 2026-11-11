@@ -1129,6 +1129,15 @@ def test_injected_churn():
         # Restart first: the duplicate test leaves hosts learned on two leaves.
         if "restart" in scenarios:
             out["restart"] = bgpd_restart_test(tgen, leaves, vteps, summary["placement"], workdir=Path(tgen.logdir) / "injected")
+        from injected_churn import fault_test, FAULTS
+        for name in scenarios:  # in the order given
+            base, _, talk = name.partition("+")
+            if base in FAULTS:
+                out[name] = fault_test(tgen, leaves, vteps, summary["placement"], base, workdir=Path(tgen.logdir) / "injected",
+                                       relearn=10.0 if talk == "talk" else None)
+        if "zrestart+talk" in scenarios:  # as zrestart, but hosts are learned again 10 s after the restart
+            out["zrestart+talk"] = bgpd_restart_test(tgen, leaves, vteps, summary["placement"], daemon="zebra", relearn=10.0,
+                                                     workdir=Path(tgen.logdir) / "injected")
         if "zrestart" in scenarios:  # zebra killed and restarted mid-move; bgpd keeps running
             out["zrestart"] = bgpd_restart_test(tgen, leaves, vteps, summary["placement"], daemon="zebra",
                                                 workdir=Path(tgen.logdir) / "injected")

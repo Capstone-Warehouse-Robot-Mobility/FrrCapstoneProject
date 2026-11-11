@@ -550,7 +550,7 @@ def session_reset_test(tgen, leaves, vteps, placement, spine='spine1', after=1.0
                 prefixes_per_spine=per_spine, detail=detail)
 
 
-def bgpd_restart_test(tgen, leaves, vteps, placement, victim='leaf2', after=2.0, down=5.0, settle=300, workdir=None, daemon='bgpd'):
+def bgpd_restart_test(tgen, leaves, vteps, placement, victim='leaf2', after=2.0, down=5.0, settle=300, workdir=None, daemon='bgpd', relearn=None):
     """Kill a leaf's bgpd while every host moves one leaf, restart it, and check
     every host on every leaf plus each leaf's route counts per spine."""
     for i in placement:
@@ -565,6 +565,12 @@ def bgpd_restart_test(tgen, leaves, vteps, placement, victim='leaf2', after=2.0,
     time.sleep(down)
     node.startDaemons([daemon])
     restarted_at = time.monotonic() - t0
+    if daemon == 'zebra' and os.environ.get('CAPSTONE_INJECT_DEBUG'):
+        # Runtime debug flags do not survive the restart.
+        node.cmd('vtysh -d zebra -c "debug zebra kernel" -c "debug zebra vxlan"')
+    if relearn is not None:  # a host that keeps sending frames is learned again on its port
+        time.sleep(relearn)
+        _learn(node, [host(i) for i, at in placement.items() if at == victim], workdir, 'restart-relearn-' + victim)
     converged, wrong, stale = None, {}, {}
     while time.monotonic() - t0 < settle:
         wrong, stale = _identity(tgen, leaves, vteps, placement)
@@ -583,11 +589,76 @@ def bgpd_restart_test(tgen, leaves, vteps, placement, victim='leaf2', after=2.0,
         for leaf in leaves}) for i in sample]
     alive = {d: bool(node.cmd('pid=$(cat /var/run/frr/{}.pid 2>/dev/null); [ -n "$pid" ] && [ -d /proc/$pid ] && echo up'.format(d)).strip())
              for d in ('zebra', 'bgpd')}
-    return dict(daemon=daemon, daemons_alive_after=alive, moves=len(placement), victim=victim, killed_at_s=round(killed_at, 2), restarted_at_s=round(restarted_at, 2),
+    return dict(daemon=daemon, relearn_s=relearn, daemons_alive_after=alive, moves=len(placement), victim=victim, killed_at_s=round(killed_at, 2), restarted_at_s=round(restarted_at, 2),
                 converged_s=None if converged is None else round(converged, 2),
                 wrong={leaf: len(b) for leaf, b in wrong.items()}, stale={leaf: len(b) for leaf, b in stale.items()},
                 wrong_hosts={leaf: [(i, seen, placement[i]) for i, seen in b[:10]] for leaf, b in wrong.items()},
                 peers_after=per_spine, detail=detail)
+
+
+FAULTS = {
+    # name: (routers, command at the fault, command to undo it or None, seconds between)
+    'uplinks': (['leaf2'], 'ip link set eth-spine1 down; ip link set eth-spine2 down',
+                'ip link set eth-spine1 up; ip link set eth-spine2 up', 10.0),
+    'clear-leaf': (['leaf2'], 'vtysh -c "clear bgp *"', None, 0.0),
+    'clear-spines': (['spine1', 'spine2'], 'vtysh -c "clear bgp *"', None, 0.0),
+    'vxlan-flap': (['leaf2'], 'ip link set {} down'.format(VXLAN), 'ip link set {} up'.format(VXLAN), 5.0),
+    'bridge-flap': (['leaf2'], 'ip link set br1000 down', 'ip link set br1000 up', 5.0),
+}
+
+
+def fault_test(tgen, leaves, vteps, placement, fault, after=1.5, settle=180, workdir=None, relearn=None):
+    """Move every host one leaf, inject a fault mid-move, undo it, then check where every leaf
+    thinks every host is. `relearn` re-adds the victim leaf's hosts that many seconds after the
+    fault is undone, as a host that keeps sending frames would be learned again."""
+    routers, inject, undo, down = FAULTS[fault]
+    for i in placement:
+        placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
+    drops0 = {name: _bgp_counters(tgen.gears[name])[1] for name in tgen.routers()}
+    t0 = time.monotonic()
+    for leaf in leaves:
+        _learn(tgen.gears[leaf], [host(i) for i, at in placement.items() if at == leaf], workdir, 'fault-' + leaf)
+    time.sleep(max(0, after - (time.monotonic() - t0)))
+    fault_at = time.monotonic() - t0
+    for name in routers:
+        tgen.gears[name].cmd(inject)
+    if undo:
+        time.sleep(down)
+        for name in routers:
+            tgen.gears[name].cmd(undo)
+    undone_at = time.monotonic() - t0
+    if relearn is not None:
+        time.sleep(relearn)
+        for leaf in [r for r in routers if r in leaves]:
+            _learn(tgen.gears[leaf], [host(i) for i, at in placement.items() if at == leaf], workdir, 'fault-relearn-' + leaf)
+    converged, wrong, stale = None, {}, {}
+    while time.monotonic() - t0 < settle:
+        wrong, stale = _identity(tgen, leaves, vteps, placement)
+        if not wrong:
+            converged = time.monotonic() - t0
+            break
+        time.sleep(3)
+    sample = sorted({i for bad in wrong.values() for i, _ in bad})[:1]
+    detail = [dict(host=i, mac=host(i)[0], expected=placement[i], views={leaf: dict(
+        fdb=tgen.gears[leaf].cmd('bridge fdb show | grep -i {}'.format(host(i)[0])).splitlines(),
+        zebra=tgen.gears[leaf].cmd('vtysh -c "show evpn mac vni 1000 mac {}"'.format(host(i)[0])).strip()[:300])
+        for leaf in leaves}) for i in sample]
+    peers = {}
+    for name in tgen.routers():
+        out = tgen.gears[name].vtysh_cmd('show bgp l2vpn evpn summary json', isjson=True) or {}
+        peers[name] = {k: v.get('state') for k, v in (out.get('peers') or {}).items()}
+    return dict(fault=fault, on=routers, moves=len(placement), fault_at_s=round(fault_at, 2), undone_at_s=round(undone_at, 2),
+                relearn_s=relearn, all_hosts_correct_s=None if converged is None else round(converged, 2),
+                wrong={leaf: len(b) for leaf, b in wrong.items()}, stale_vxlan={leaf: len(b) for leaf, b in stale.items()},
+                wrong_from_to=str(collections_counter((placement[i], seen) for b in wrong.values() for i, seen in b))[:400],
+                session_drops={name: _bgp_counters(tgen.gears[name])[1] - drops0[name] for name in tgen.routers()},
+                not_established={n: p for n, p in peers.items() if any(v != 'Established' for v in p.values())},
+                detail=detail)
+
+
+def collections_counter(items):
+    import collections
+    return dict(collections.Counter(items))
 
 
 def duplicate_host_test(tgen, leaves, vteps, placement, count=50, settle=120, workdir=None):
