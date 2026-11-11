@@ -177,11 +177,30 @@ def _stuck_dump(tgen, leaves, vteps, placement, path, limit=12):
     return len(bad)
 
 
-def _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0):
+def _split_routes(node, vrf='VRF500'):
+    """Host routes in the tenant VRF whose next hops point at more than one VTEP, and the route count."""
+    routes = split = 0
+    hops = None
+    for line in _big(node, 'ip -4 route show vrf {}'.format(vrf)).splitlines() + ['end']:
+        if not line.startswith(('\t', ' ')):
+            if hops is not None:
+                routes += 1
+                split += len(hops) > 1
+            hops = set() if line.startswith('45.') else None
+            if hops is not None and ' via ' in line:
+                hops.add(line.split(' via ')[1].split()[0])
+        elif hops is not None and ' via ' in line:
+            hops.add(line.split(' via ')[1].split()[0])
+    return split, routes
+
+
+def _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0, split=None):
     good = total = 0
     while time.monotonic() - t0 < timeout:
         good, total = _correct(tgen, leaves, vteps, placement, n)
         samples.append((round(time.monotonic() - t0, 2), good, total))
+        if split is not None:
+            split.append((round(time.monotonic() - t0, 2),) + _split_routes(tgen.gears[leaves[0]]))
         if good >= total:
             return time.monotonic() - t0
         time.sleep(.5)
@@ -236,9 +255,45 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     def events():
         return {name: {d: _event_cpu(routers[name], d) for d in ('bgpd', 'zebra')} for name in profiled} if profile else {}
 
+    def counters(index):
+        """Raw cumulative counters, for offline diffs: what bgpd sent zebra, and work-queue activity."""
+        if not profile:
+            return
+        for name in profiled:
+            text = ''.join('### {} {}\n{}\n'.format(d, c, routers[name].cmd('vtysh -d {} -c "{}" 2>/dev/null'.format(d, c)))
+                           for d, c in (('zebra', 'show zebra client'), ('zebra', 'show work-queues'),
+                                        ('bgpd', 'show work-queues'), ('zebra', 'show dataplane')))
+            (Path(out_dir or workdir) / 'counters-wave{}-{}.txt'.format(index, name)).write_text(text)
+
+    def sampler(index, stop):
+        """Stack samples of leaf zebra and bgpd during a wave (gdb, about one per second each)."""
+        import subprocess
+        node = routers[profiled[0]]
+        pids = {d: node.cmd('cat /var/run/frr/{}.pid 2>/dev/null'.format(d)).strip() for d in ('zebra', 'bgpd')}
+        with open(str(Path(out_dir or workdir) / 'stacks-wave{}-{}.txt'.format(index, profiled[0])), 'w') as out:
+            while not stop.is_set():
+                for d, pid in pids.items():
+                    if not pid.isdigit() or stop.is_set():
+                        continue
+                    try:
+                        text = subprocess.run(['gdb', '-p', pid, '-batch', '-nx', '-ex', 'thread apply all bt 16'],
+                                              capture_output=True, text=True, timeout=30).stdout
+                    except Exception as error:  # noqa: a failed sample is not a failed test
+                        text = 'sample failed: {}'.format(error)
+                    out.write('=== {} {:.2f}\n{}\n'.format(d, time.monotonic(), text))
+                    out.flush()
+                stop.wait(0.5)
+
     def phase(index, moves, wait=True):
         cpu0, bgp0, _ = snapshot()
         ev0 = events()
+        if index <= 0:
+            counters(index - 1 if index == 0 else -2)
+        sampling = None
+        if os.environ.get('CAPSTONE_INJECT_GDB') and index >= 0:
+            import threading
+            sampling = threading.Event()
+            threading.Thread(target=sampler, args=(index, sampling), daemon=True).start()
         if record:
             record('inject', phase='wave_start', wave=index, hosts=n)
         t0 = time.monotonic()
@@ -248,19 +303,25 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
                 _learn(tgen.gears[leaf], arriving, workdir, 'w{}-{}'.format(index, leaf))
         applied = time.monotonic() - t0
         samples = []
+        split_samples = [] if profile else None
         if wait:
-            converged = _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0)
+            converged = _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0, split_samples)
             if converged is None:
                 _stuck_dump(tgen, leaves, vteps, placement, Path(out_dir or workdir) / 'stuck-wave{}.txt'.format(index))
             if record:
                 record('inject', phase='wave_converged', wave=index, seconds=converged)
+            if sampling:
+                sampling.set()
             time.sleep(settle)  # Let late work (withdrawals, queues) finish inside the measurement.
         else:
             # Overlapping churn: the next wave starts after `period` seconds, converged or not.
             converged = -1
             time.sleep(max(0.0, period - (time.monotonic() - t0)))
+        if sampling:
+            sampling.set()
         cpu1, bgp1, rss = snapshot()
         ev1 = events()
+        counters(index)
         cpu = {name: {d: (round(cpu1[name][d] - cpu0[name][d], 2) if cpu1[name][d] is not None and cpu0[name][d] is not None else None)
                       for d in ('bgpd', 'zebra')} for name in routers}
         updates = sum(bgp1[name][0] - bgp0[name][0] for name in routers)
@@ -274,6 +335,8 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
                       cpu=cpu, rss_kb=rss, dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves},
                       progress=samples)
         if profile:
+            # (seconds into the wave, host routes pointing at two VTEPs, host routes) on the first leaf
+            result['split_routes'] = (split_samples or []) + [('end',) + _split_routes(tgen.gears[leaves[0]])]
             result['event_cpu'] = {name: {d: _event_cpu_delta(ev0[name][d], ev1[name][d]) for d in ('bgpd', 'zebra')}
                                    for name in profiled}
         summary['waves'].append(result)
@@ -386,8 +449,12 @@ def flap_test(tgen, leaves, vteps, placement, delays=(1.0, 3.0, 10.0), group=50,
     return results
 
 
-def peer_delete_test(tgen, leaf='leaf1', victim='spine1', other='spine2', probe_s=90):
-    """Delete a loaded peer on a running router; measure bgpd stall and other sessions."""
+def peer_delete_test(tgen, leaf='leaf1', victim='spine1', other='spine2', probe_s=90, mode='peer'):
+    """Delete a loaded peer on a running router; measure bgpd stall and other sessions.
+
+    mode: 'peer' deletes the peer; 'shutdown' shuts it down and deletes it at once;
+    'clear' hard-clears it and deletes it at once; 'group' deletes the whole peer-group
+    (the path bgpd takes at exit); 'instance' removes the BGP instance."""
     import threading
     router = tgen.gears[leaf]
     asn = 65010 + int(leaf[4:])
@@ -414,7 +481,20 @@ def peer_delete_test(tgen, leaf='leaf1', victim='spine1', other='spine2', probe_
     thread.start()
     time.sleep(3)
     t0 = time.monotonic()
-    router.cmd('vtysh -c "configure terminal" -c "router bgp {}" -c "no neighbor eth-{} interface"'.format(asn, victim))
+    conf = 'vtysh -c "configure terminal" -c "router bgp {}" '.format(asn)
+    delete = '-c "no neighbor eth-{} interface"'.format(victim)
+    cpu0 = _cpu_seconds(router, 'bgpd')
+    if mode == 'peer':
+        router.cmd(conf + delete)
+    elif mode == 'shutdown':
+        router.cmd(conf + '-c "neighbor eth-{} shutdown" '.format(victim) + delete)
+    elif mode == 'clear':
+        router.cmd('vtysh -c "clear bgp eth-{}"'.format(victim))
+        router.cmd(conf + delete)
+    elif mode == 'group':
+        router.cmd(conf + '-c "no neighbor fabric peer-group"')
+    elif mode == 'instance':
+        router.cmd('vtysh -c "configure terminal" -c "no router bgp {} vrf VRF500" -c "no router bgp {}"'.format(asn, asn))
     command_s = time.monotonic() - t0
     time.sleep(probe_s)
     stop.set()
@@ -422,7 +502,11 @@ def peer_delete_test(tgen, leaf='leaf1', victim='spine1', other='spine2', probe_
     after = dict(other_from_leaf=peer_state(router, 'eth-' + other),
                  leaf_from_other=peer_state(tgen.gears[other], 'eth-' + leaf))
     worst = max((d for t, d in samples if t >= t0 - 1), default=None)
-    return dict(leaf=leaf, deleted=victim, command_seconds=round(command_s, 2),
+    cpu1 = _cpu_seconds(router, 'bgpd')
+    return dict(leaf=leaf, deleted=victim, mode=mode, command_seconds=round(command_s, 2),
+                bgpd_cpu_seconds=None if cpu0 is None or cpu1 is None else round(cpu1 - cpu0, 2),
+                bgpd_alive=bool(router.cmd('cat /var/run/frr/bgpd.pid 2>/dev/null').strip()),
+                longest_gap_between_answers_s=round(max((b[0] - a[0] for a, b in zip(samples, samples[1:]) if b[0] >= t0), default=0), 2),
                 worst_vtysh_response_s=None if worst is None else round(worst, 2),
                 slow_responses=[(round(t - t0, 1), round(d, 2)) for t, d in samples if d > 1],
                 before=before, after=after,

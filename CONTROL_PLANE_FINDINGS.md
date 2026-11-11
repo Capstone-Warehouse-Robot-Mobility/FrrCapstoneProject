@@ -377,6 +377,19 @@ following 90 s, and leaf1's session to spine2 stayed up with no drops. So the
 blocking was not reproduced on a running router; as observed it only affects
 shutdown.
 
+**Running-router test 2: a 2 s freeze, no session loss** (`e229e1816900`,
+16,000 hosts, one variant per leaf, bgpd probed 5 times a second for 90 s):
+
+| Variant | bgpd CPU | Longest time bgpd did not answer | Session to the other spine |
+|---|---|---|---|
+| Shut the peer down, delete it at once | 2.1 s | 0.9 s | stayed up |
+| Hard-clear the peer, delete it at once | 1.6 s | 0.9 s | stayed up |
+| Delete the peer-group (both peers; bgpd's path at exit) | 2.0 s | 2.3 s | deleted with the group |
+
+Deleting the peer-group froze bgpd for 2.3 s, against a hold time of 9 s. The
+tens-of-seconds block has still only been seen at shutdown (again in
+`bf86d80e5b51`, `ff5e4550ee7e` and `93bf075e8f7d`), not on a running router.
+
 **Possible fix** (not yet tested): remove from the head
 (`STAILQ_FIRST`) in `work_queue_free_and_null`, which makes each removal O(1).
 
@@ -616,8 +629,66 @@ every size. No cliff up to 16,000 hosts.
 
 Doubling the spines doubled convergence time and CPU on each leaf and
 multiplied UPDATE messages by about 4. zebra's cost on a leaf doubled too,
-although the hosts and the kernel work are the same; the reason is not yet
-known.
+although the hosts and the kernel work are the same; the next section shows
+why.
+
+### Each spine adds a duplicate next hop to every host route
+
+**In one sentence: a leaf's bgpd installs a routing-table entry for every
+remote host, and each entry carries one next hop per spine although they are
+all the same VTEP, so route work on the leaf grows with the number of
+spines.**
+
+A MAC+IP route that carries the L3 VNI is imported into the tenant VRF
+(VRF500) as a /32 host route. With `frr defaults datacenter` BGP multipath is
+on, and the same route arrives once from each spine with the same next hop
+(the origin leaf's VTEP), so bgpd sends zebra all of them. zebra keeps one and
+marks the rest duplicate. From leaf1 in the 4-spine run:
+
+```
+B>* 45.1.0.3/32 [20/0] via 10.0.0.4, br500 onlink, weight 1
+                       via 10.0.0.4, br500 onlink (dup), weight 1
+                       via 10.0.0.4, br500 onlink (dup), weight 1
+                       via 10.0.0.4, br500 onlink (dup), weight 1
+```
+
+leaf1, 8,000 hosts, one wave in which every host moves (6,000 of them are or
+become remote for leaf1), from `show zebra client`, `show work-queues` and
+`show event cpu` before and after the wave:
+
+| | 2 spines (`5079eb9569f2`) | 4 spines (`e8b98a6cab52`) |
+|---|---|---|
+| Host routes bgpd sent zebra (6,000 needed) | 9,600 to 10,800 | 17,400 to 18,000 |
+| Items through zebra's route queue (`route_node processing`) | 96,000 to 100,000 | 249,000 to 263,000 |
+| zebra `work_queue_run` CPU | 0.7 s | 1.7 s |
+| MAC and neighbor updates bgpd sent zebra | 6,000 adds, 4,000 deletes | 6,000 adds, 4,000 deletes |
+| bgpd `bgp_process_packet` CPU | 2.2 s | 5.3 s |
+| bgpd `work_queue_run` (best path) CPU | 1.2 s | 2.9 s |
+
+The MAC and neighbor updates do not change with the spine count; the host
+routes do. zebra's "work queue" time in the table above is this route queue:
+12 items per moved host at 2 spines and about 32 at 4.
+
+### During a move, a host's route can point at the old and the new leaf
+
+**In one sentence: while a move is converging, the tenant-VRF route for a
+moving host can list both the old and the new VTEP as equal-cost next hops, so
+routed traffic to it is split until the old leaf's withdrawal arrives.**
+
+Seen in two runs. In `e8b98a6cab52` (4 spines) a route sampled mid-wave had
+age 0 s and next hops to two VTEPs (`45.1.0.2/32 via 10.0.0.2 ... via
+10.0.0.3`). In `709170311a7f` (4,000 hosts, 2 spines, leaf1's kernel VRF table
+read about every 4 s) one of three waves showed it: 249 of 2,004 host routes
+pointed at two VTEPs 4.9 s into the wave and none at 8.7 s; the wave converged
+at 11.3 s. At the end of every wave no route pointed at two VTEPs and all
+3,004 host routes were present. In the same samples about 1,000 host routes
+were absent mid-wave (2,004 of 3,004 present).
+
+It is transient and clears by itself. Not yet measured: how long one route
+stays split (the sampling is too coarse), and whether traffic is lost. The
+likely reason is that multipath in the VRF compares the imported routes
+without the MAC mobility sequence number, so the old leaf's route stays an
+equal-cost path until it is withdrawn; this has not been checked in the code.
 
 ### Where a leaf spends the time
 

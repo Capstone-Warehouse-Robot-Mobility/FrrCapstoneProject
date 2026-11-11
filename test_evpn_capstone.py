@@ -1131,6 +1131,9 @@ def test_injected_churn():
             out["restart"] = bgpd_restart_test(tgen, leaves, vteps, summary["placement"], workdir=Path(tgen.logdir) / "injected")
         if "dup" in scenarios:
             out["dup"] = duplicate_host_test(tgen, leaves, vteps, summary["placement"], workdir=Path(tgen.logdir) / "injected")
+        if "peerdel-modes" in scenarios:  # destructive: one mode per leaf
+            out["peerdel-modes"] = [peer_delete_test(tgen, leaf=leaf, mode=mode)
+                                    for leaf, mode in zip(leaves, os.environ.get("CAPSTONE_PEERDEL_MODES", "shutdown,clear,group,instance").split(","))]
         if "peerdel" in scenarios:  # destructive: last
             out["peerdel"] = peer_delete_test(tgen)
         (Path(_monitor.path if _monitor else tgen.logdir) / "scenarios.json").write_text(_json.dumps(out, indent=1, default=str))
