@@ -578,6 +578,119 @@ then compares the kernel bridge with zebra's local MACs; 10 rounds per size):
 
 No matching upstream issue found.
 
+## Where the control plane slows down
+
+Injected hosts, 4 mobile leaves, normal build, `zebra -s 90000000` so finding 6
+does not interfere. CPU comes from `/proc`; the per-function split is FRR's own
+accounting (`show event cpu`), read on leaf1 and spine1 before and after each
+wave (`CAPSTONE_INJECT_PROFILE=1`). The lab VM has 4 virtual CPUs for 7 to 9
+routers and the busiest threads wait for a CPU longer than they run, so
+convergence seconds are upper bounds. CPU seconds and message counts are not
+affected by that.
+
+### Cost grows in step with the number of hosts moved
+
+Every host moves to the next leaf in each wave, 2 spines:
+
+| Hosts | Run | Convergence per wave | bgpd CPU, all routers | zebra CPU, all routers | UPDATEs received |
+|---|---|---|---|---|---|
+| 4,000 | `aab805b6809e` | 9.9 to 10.7 s | 16.0 s | 10.3 to 11.0 s | 3,000 to 4,100 |
+| 8,000 | `5ce44a52f186` | 20.6 to 21.0 s | 30.8 to 33.1 s | 22.5 to 23.0 s | 8,100 to 9,100 |
+| 16,000 | `bf86d80e5b51` | 42.0 to 47.6 s | 62.5 to 76.9 s | 44.0 to 48.8 s | 13,700 to 20,800 |
+
+About 4 ms of bgpd CPU and 2.7 ms of zebra CPU per moved host, fabric-wide, at
+every size. No cliff up to 16,000 hosts.
+
+### More spines cost more than proportionally
+
+16,000 hosts, every host moves:
+
+| | 2 spines (`bf86d80e5b51`) | 4 spines (`f1dc3a36ead7`) |
+|---|---|---|
+| Convergence per wave | 42 to 48 s | 85 to 92 s |
+| UPDATEs received, all routers | 13,700 to 20,800 | 63,100 to 72,800 |
+| bgpd CPU, all routers | 62 to 77 s | 143 to 161 s |
+| zebra CPU, all routers | 44 to 49 s | 89 to 100 s |
+| leaf1 bgpd CPU | 11.3 to 13.7 s | 24.5 to 29.3 s |
+| leaf1 zebra CPU | 9.2 to 11.0 s | 18.1 to 24.1 s |
+
+Doubling the spines doubled convergence time and CPU on each leaf and
+multiplied UPDATE messages by about 4. zebra's cost on a leaf doubled too,
+although the hosts and the kernel work are the same; the reason is not yet
+known.
+
+### Where a leaf spends the time
+
+leaf1, one wave of 16,000 moves, 2 spines (`bf86d80e5b51`, wave 2):
+
+| Daemon | Function (`show event cpu`) | CPU | Share | Work |
+|---|---|---|---|---|
+| bgpd, 13.2 s | `bgp_process_packet` | 5.2 s | 40% | parse received UPDATEs |
+| | `work_queue_run` | 2.9 s | 22% | best-path selection per route |
+| | `bgp_handle_route_announcements_to_zebra` | 2.4 s | 18% | send selected routes to zebra |
+| | `zclient_read` | 1.3 s | 10% | local host events from zebra |
+| | `bgp_generate_updgrp_packets` | 0.7 s | 5% | build outgoing UPDATEs |
+| zebra, 8.7 s | `work_queue_run` | 3.3 s | 38% | main-thread work queue |
+| | `dplane_thread_loop` | 1.3 s | 15% | program the kernel |
+| | `zserv_process_messages` | 0.8 s | 9% | messages from bgpd |
+| | `dplane_incoming_read` | 0.8 s | 9% | read kernel events |
+| | `rib_process_dplane_results` | 0.6 s | 7% | results back from the kernel |
+
+All of bgpd's listed work runs on its one main thread, which is the busiest
+thread in every run (16,000 hosts, 4 spines, random moves, `ff5e4550ee7e`:
+mean 10%, 95th percentile 41% of a core, against 4% and 19% for zebra's main
+thread and 1% and 4% for bgpd's I/O thread). A spine's bgpd used 5.6 s for the
+same wave, mostly parsing and re-sending UPDATEs; a spine's zebra used 0.03 s.
+
+### Single calls hold a daemon's main thread for up to half a second
+
+Longest single call since the daemon started (wall clock), leaf1:
+
+| Hosts, spines | bgpd | zebra |
+|---|---|---|
+| 4,000, 2 | 177 ms (`bgp_process_packet`) | 132 ms (`work_queue_run`) |
+| 8,000, 2 | 257 ms (`bgp_process_packet`) | 293 ms (`work_queue_run`) |
+| 16,000, 2 | 472 ms (`bgp_process_packet`) | 479 ms (`work_queue_run`) |
+| 16,000, 4 | 449 ms (`bgp_process_packet`) | 505 ms (`rib_process_dplane_results`) |
+
+The longest call grows with the number of hosts. While it runs the thread
+serves nothing else. Finding 6 is one consequence: zebra's kernel socket
+overflowed during a 272 ms gap in the dataplane thread's reads.
+
+### Independent moves need several times more UPDATE messages
+
+When a random 10% of hosts move in each wave, each to a random leaf, the
+number of UPDATEs per move rises wave after wave:
+
+| Run | First waves | Last waves |
+|---|---|---|
+| 8,000 hosts, 2 spines, 12 waves (`4a727bcc90ff`) | 0.9 to 1.3 | 3.6 |
+| 8,000 hosts, 2 spines, 150 waves (`3b72f48b8d3f`) | 1.4 | 7.8 to 9.8 |
+| 16,000 hosts, 4 spines, 60 waves (`ff5e4550ee7e`) | 3.7 | 17 to 25 |
+
+Routes whose MAC mobility sequence numbers differ have different attributes
+and cannot share an UPDATE, so as hosts' move counts spread out, fewer routes
+fit in each message. At 8,000 hosts the CPU per wave stayed flat (about 4 s of
+bgpd for 800 moves). At 16,000 hosts on 4 spines it did not: bgpd CPU per wave
+rose from about 16 s to 24 to 26 s and convergence from 11.6 s to 14 to 15 s.
+
+### No leak, no session loss
+
+- bgpd and zebra memory stayed flat over 150 waves at 8,000 hosts (bgpd 382 to
+  391 MB across 7 routers, zebra 146 to 148 MB). About 70 MB of bgpd per leaf
+  at 8,000 hosts and 175 MB at 16,000 on 4 spines.
+- No BGP session dropped in any of these runs, including 120 waves started 1 s
+  apart without waiting for convergence (`b8af7c6fec61`).
+
+### Defects seen again in these runs
+
+- Finding 1: in the 16,000-host, 4-spine run (`f1dc3a36ead7`, wave 2), 3 of
+  16,000 hosts ended with the MAC on the right leaf and no IP anywhere: the
+  home leaf's zebra showed "No Neighbors" and the kernel neighbor entry was
+  gone. Still so 300 s later.
+- Finding 3: leaf1's bgpd was killed at shutdown again at 16,000 hosts
+  (`bf86d80e5b51`, `ff5e4550ee7e`, `93bf075e8f7d`).
+
 ## Control-plane checks with no defect found
 
 All on the lab VM, stock FRR built from FrrCapstone (normal build).
