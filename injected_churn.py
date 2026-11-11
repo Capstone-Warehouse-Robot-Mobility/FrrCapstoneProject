@@ -550,7 +550,7 @@ def session_reset_test(tgen, leaves, vteps, placement, spine='spine1', after=1.0
                 prefixes_per_spine=per_spine, detail=detail)
 
 
-def bgpd_restart_test(tgen, leaves, vteps, placement, victim='leaf2', after=2.0, down=5.0, settle=300, workdir=None):
+def bgpd_restart_test(tgen, leaves, vteps, placement, victim='leaf2', after=2.0, down=5.0, settle=300, workdir=None, daemon='bgpd'):
     """Kill a leaf's bgpd while every host moves one leaf, restart it, and check
     every host on every leaf plus each leaf's route counts per spine."""
     for i in placement:
@@ -561,9 +561,9 @@ def bgpd_restart_test(tgen, leaves, vteps, placement, victim='leaf2', after=2.0,
         _learn(tgen.gears[leaf], [host(i) for i, at in placement.items() if at == leaf], workdir, 'restart-' + leaf)
     time.sleep(max(0, after - (time.monotonic() - t0)))
     killed_at = time.monotonic() - t0
-    node.killDaemons(['bgpd'])
+    node.killDaemons([daemon])
     time.sleep(down)
-    node.startDaemons(['bgpd'])
+    node.startDaemons([daemon])
     restarted_at = time.monotonic() - t0
     converged, wrong, stale = None, {}, {}
     while time.monotonic() - t0 < settle:
@@ -581,7 +581,9 @@ def bgpd_restart_test(tgen, leaves, vteps, placement, victim='leaf2', after=2.0,
         fdb=tgen.gears[leaf].cmd('bridge fdb show | grep -i {}'.format(host(i)[0])).splitlines(),
         zebra=tgen.gears[leaf].cmd('vtysh -c "show evpn mac vni 1000 mac {}"'.format(host(i)[0])).strip()[:300])
         for leaf in leaves}) for i in sample]
-    return dict(moves=len(placement), victim=victim, killed_at_s=round(killed_at, 2), restarted_at_s=round(restarted_at, 2),
+    alive = {d: bool(node.cmd('pid=$(cat /var/run/frr/{}.pid 2>/dev/null); [ -n "$pid" ] && [ -d /proc/$pid ] && echo up'.format(d)).strip())
+             for d in ('zebra', 'bgpd')}
+    return dict(daemon=daemon, daemons_alive_after=alive, moves=len(placement), victim=victim, killed_at_s=round(killed_at, 2), restarted_at_s=round(restarted_at, 2),
                 converged_s=None if converged is None else round(converged, 2),
                 wrong={leaf: len(b) for leaf, b in wrong.items()}, stale={leaf: len(b) for leaf, b in stale.items()},
                 wrong_hosts={leaf: [(i, seen, placement[i]) for i, seen in b[:10]] for leaf, b in wrong.items()},

@@ -591,6 +591,37 @@ then compares the kernel bridge with zebra's local MACs; 10 rounds per size):
 
 No matching upstream issue found.
 
+## Candidate: hosts that arrive just before a zebra restart stay on their old leaf
+
+**In one sentence: when zebra is killed and restarted on a leaf during a move,
+hosts that arrived on that leaf just before the kill stay pointed at their old
+leaf on every router.**
+
+**Classification:** candidate, seen once, with injected hosts that send no
+traffic. Not yet a finding.
+
+**Run** `6d14076c60d6`: 4,000 injected hosts, 2 spines, `zebra -s 90000000`.
+Every host moved to the next leaf; leaf2's zebra was killed 2.0 s into the
+move and restarted at 9.2 s. bgpd on leaf2 kept running and both daemons were
+up afterwards; all BGP sessions were Established.
+
+**Result, 300 s after the move:** 925 of the 1,000 hosts that had moved from
+leaf1 to leaf2 were wrong on all four leaves. For a sample host, leaf1 still
+held the MAC as local on its host port, and leaf2, leaf3 and leaf4 held it as
+remote behind leaf1 (sequence 0 everywhere). On leaf2 the kernel bridge entry
+for the host was on the VXLAN device (`extern_learn`, `dst 10.0.0.1`), not on
+the host port where the move had put it. The other 75 hosts were correct.
+
+**Reading.** After the restart, zebra received leaf1's route for these MACs
+from bgpd and wrote it to the kernel as a remote entry, replacing the local
+entry that had appeared while zebra was down, so there was nothing local left
+for it to learn. A real host would send another frame and be learned on its
+port again; these hosts are silent, so they stayed wrong. Whether zebra should
+read the kernel's local entries before installing remote ones has not been
+checked in the code, and no debug log was taken.
+
+**Next:** repeat with zebra debug logging, and with robot hosts.
+
 ## Where the control plane slows down
 
 Injected hosts, 4 mobile leaves, normal build, `zebra -s 90000000` so finding 6

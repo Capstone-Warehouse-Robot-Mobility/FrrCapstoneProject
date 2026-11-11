@@ -1129,6 +1129,9 @@ def test_injected_churn():
         # Restart first: the duplicate test leaves hosts learned on two leaves.
         if "restart" in scenarios:
             out["restart"] = bgpd_restart_test(tgen, leaves, vteps, summary["placement"], workdir=Path(tgen.logdir) / "injected")
+        if "zrestart" in scenarios:  # zebra killed and restarted mid-move; bgpd keeps running
+            out["zrestart"] = bgpd_restart_test(tgen, leaves, vteps, summary["placement"], daemon="zebra",
+                                                workdir=Path(tgen.logdir) / "injected")
         if "dup" in scenarios:
             out["dup"] = duplicate_host_test(tgen, leaves, vteps, summary["placement"], workdir=Path(tgen.logdir) / "injected")
         if "peerdel-modes" in scenarios:  # destructive: one mode per leaf
