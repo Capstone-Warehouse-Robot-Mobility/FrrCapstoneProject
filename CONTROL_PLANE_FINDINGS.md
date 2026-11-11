@@ -684,6 +684,10 @@ at 11.3 s. At the end of every wave no route pointed at two VTEPs and all
 3,004 host routes were present. In the same samples about 1,000 host routes
 were absent mid-wave (2,004 of 3,004 present).
 
+A third run at 400 hosts (`split-400`, 10 waves, leaf1's table read every
+second) showed no split route, so it appears only when the fabric is loaded
+and updates are delayed.
+
 It is transient and clears by itself. Not yet measured: how long one route
 stays split (the sampling is too coarse), and whether traffic is lost. The
 likely reason is that multipath in the VRF compares the imported routes
@@ -744,6 +748,47 @@ and cannot share an UPDATE, so as hosts' move counts spread out, fewer routes
 fit in each message. At 8,000 hosts the CPU per wave stayed flat (about 4 s of
 bgpd for 800 moves). At 16,000 hosts on 4 spines it did not: bgpd CPU per wave
 rose from about 16 s to 24 to 26 s and convergence from 11.6 s to 14 to 15 s.
+
+### What each router knows during one robot move
+
+**In one sentence: on every move, every router has no route at all for the
+robot's IP for about 0.3 s (up to 1 s), because the old leaf's MAC+IP route is
+withdrawn before the new leaf's MAC+IP route arrives.**
+
+From the BMP Loc-RIB record of two archived 64-robot burst runs (real robot
+hosts, normal build, 256 moves each), analysed per move and per router with
+`campaign/move_timeline.py`. Times are medians, with the 95th percentile and
+the maximum in brackets.
+
+| | 2 spines (`44712d03806f`) | 4 spines (`17556598458b`) |
+|---|---|---|
+| Other leaves learn the new MAC location, after the robot attaches | 562 ms (1,096; 1,513) | 324 ms (1,068; 1,740) |
+| New leaf to other leaves, MAC route | about 105 ms | about 115 ms |
+| Other leaves learn the new IP location, after the robot's ARP | 595 ms (863; 1,220) | 613 ms (832; 1,032) |
+| Other leaves hold both the old and the new MAC route | 126 ms (199; 273) | 146 ms (275; 370) |
+| Other leaves have no route for the robot's IP | 297 ms (592; 968) | 289 ms (536; 752) |
+| Old leaf has no route for the robot's IP | 422 ms (729; 1,092) | 434 ms (672; 814) |
+| Moves with such a gap, seen from the other leaves | 512 of 512 | 488 of 498 |
+| Route changes per move across the 6 routers (24 needed) | 26 (95th percentile 31, max 36) | 38 (95th percentile 43, max 48) |
+| A leaf never got the new IP route before the next move | 0 | 12 (finding 1) |
+
+One move in order (robot3, leaf1 to leaf2, `44712d03806f`): the new MAC route
+reaches the spines 160 ms and the other leaves about 210 ms after the robot
+attaches; the old leaf's MAC and MAC+IP routes are withdrawn everywhere at 260
+to 340 ms; the new MAC+IP route arrives at 600 to 670 ms.
+
+- The MAC is never unknown: the new route arrives before the old one is
+  withdrawn. The IP is unknown in between, because the new leaf advertises the
+  MAC as soon as the bridge learns it but the MAC+IP only once it has learned
+  the neighbor entry, and the old leaf withdraws both of its routes as soon as
+  it sees the new MAC.
+- The gap is the same with 2 and 4 spines, so it comes from the leaves, not
+  from propagation.
+- With 4 spines each move caused 38 route changes instead of 26: the routers
+  re-select among the copies of a route that arrive from each spine.
+- The times after "attach" and "ARP" include the robot's own delay before it
+  sends a frame, so the 105 to 115 ms leaf-to-leaf figure is the cleaner
+  measure of propagation.
 
 ### No leak, no session loss
 
