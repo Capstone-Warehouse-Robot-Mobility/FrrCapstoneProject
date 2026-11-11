@@ -1138,6 +1138,15 @@ def test_injected_churn():
         if "zrestart+talk" in scenarios:  # as zrestart, but hosts are learned again 10 s after the restart
             out["zrestart+talk"] = bgpd_restart_test(tgen, leaves, vteps, summary["placement"], daemon="zebra", relearn=10.0,
                                                      workdir=Path(tgen.logdir) / "injected")
+        if "races" in scenarios:
+            from injected_churn import pingpong_test, race_test
+            wd = Path(tgen.logdir) / "injected"
+            mine = [i for i, at in summary["placement"].items() if at == leaves[0]]
+            out["pingpong"] = [pingpong_test(tgen, leaves, vteps, summary["placement"], mine[k * 100:(k + 1) * 100], interval, workdir=wd)
+                               for k, interval in enumerate((2.0, 0.5, 0.2))]
+            fresh = hosts  # ids above the base hosts: never seen by any leaf
+            out["race"] = [race_test(tgen, leaves, vteps, summary["placement"], list(range(fresh + k * 50, fresh + (k + 1) * 50)), gap, workdir=wd)
+                           for k, gap in enumerate((0.0, 0.2, 1.0, 3.0))]
         if "zrestart" in scenarios:  # zebra killed and restarted mid-move; bgpd keeps running
             out["zrestart"] = bgpd_restart_test(tgen, leaves, vteps, summary["placement"], daemon="zebra",
                                                 workdir=Path(tgen.logdir) / "injected")

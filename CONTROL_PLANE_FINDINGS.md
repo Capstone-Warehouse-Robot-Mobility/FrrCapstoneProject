@@ -882,6 +882,19 @@ All on the lab VM, stock FRR built from FrrCapstone (normal build).
   uplinks of a leaf down for 10 s, the VXLAN device down for 5 s, and the
   bridge down for 5 s. Every host was correct on every leaf 12 to 21 s after
   the move started and every session re-established.
+- **Ping-pong between two leaves** (races-2k, 2,000 hosts): three groups of
+  100 hosts bounced between leaf1 and leaf2 for 12 rounds at 2 s, 0.5 s and
+  0.2 s intervals. Every leaf agreed on the final leaf within 0.25 to 0.41 s
+  of the last move, with matching sequence numbers (12, 12 and 10; at 0.2 s
+  two moves were merged). leaf1 and leaf2 flagged all 300 hosts as duplicate,
+  as the default policy (5 moves in 180 s, no freeze) specifies, and kept
+  routing them.
+- **The same new host on two leaves** (same run): 50 hosts each, learned on
+  leaf3 and then leaf4 after 0.04, 0.26, 1 and 3 s. No host was left local on
+  both leaves and all leaves agreed in every case. At 0.26 s and above the
+  second leaf won with sequence 1. At 0.04 s both advertised sequence 0 and
+  the leaf with the lower VTEP address (leaf3) won everywhere, which is the
+  tie-break RFC 7432 specifies.
 - **Underlay link flap mid-move** (`af13a74d7657`, 4,000 hosts): leaf2's link to
   spine1 went down 1.3 s into a move of every host and came back 10 s later.
   Every host was correct on every leaf 16 s after the start; both sessions

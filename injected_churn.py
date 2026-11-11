@@ -661,6 +661,80 @@ def collections_counter(items):
     return dict(collections.Counter(items))
 
 
+def _where(tgen, leaves, vteps, ids):
+    """Per host: where each leaf's bridge forwards it ('local', a leaf name, or None)."""
+    leaf_of = {ip: leaf for leaf, ip in vteps.items()}
+    macs = {host(i)[0]: i for i in ids}
+    view = {i: {} for i in ids}
+    for leaf in leaves:
+        master, selfdst = _fdb(tgen.gears[leaf], macs)
+        for mac, i in macs.items():
+            view[i][leaf] = leaf if master.get(mac) == 'local' else leaf_of.get(selfdst.get(mac)) if master.get(mac) == 'vxlan' else None
+    return view
+
+
+def _zebra_seq(node, mac):
+    out = node.cmd('vtysh -c "show evpn mac vni 1000 mac {}"'.format(mac))
+    for line in out.splitlines():
+        if 'Local Seq' in line:
+            return line.strip()
+    return out.strip()[:60]
+
+
+def pingpong_test(tgen, leaves, vteps, placement, ids, interval, rounds=12, settle=60, workdir=None):
+    """The same hosts bounce between two leaves every `interval` seconds; then: does every leaf
+    agree on where they ended up?"""
+    a, b = leaves[0], leaves[1]
+    target = None
+    t0 = time.monotonic()
+    for r in range(rounds):
+        target = b if r % 2 == 0 else a
+        _learn(tgen.gears[target], [host(i) for i in ids], workdir, 'pingpong-' + target)
+        time.sleep(max(0.0, (r + 1) * interval - (time.monotonic() - t0)))
+    took = time.monotonic() - t0
+    for i in ids:
+        placement[i] = target
+    wrong, agreed_at, view = None, None, {}
+    while time.monotonic() - t0 < took + settle:
+        view = _where(tgen, leaves, vteps, ids)
+        wrong = {i: v for i, v in view.items() if any(seen != target for seen in v.values())}
+        if not wrong:
+            agreed_at = time.monotonic() - t0 - took
+            break
+        time.sleep(2)
+    sample = sorted(wrong)[:1] if wrong else list(ids)[:1]
+    return dict(hosts=len(ids), between=[a, b], interval_s=interval, rounds=rounds, actual_seconds=round(took, 2),
+                ended_on=target, all_leaves_agree_after_s=None if agreed_at is None else round(agreed_at, 2),
+                wrong_hosts=len(wrong or {}),
+                wrong_views=collections_counter(str(sorted(v.items())) for v in (wrong or {}).values()),
+                dad_flagged={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves},
+                sample={leaf: _zebra_seq(tgen.gears[leaf], host(sample[0])[0]) for leaf in leaves})
+
+
+def race_test(tgen, leaves, vteps, placement, ids, gap, settle=60, workdir=None):
+    """Hosts never seen before appear on two leaves `gap` seconds apart. Which leaf wins, and do
+    all leaves agree?"""
+    a, b = leaves[2], leaves[3]
+    t0 = time.monotonic()
+    _learn(tgen.gears[a], [host(i) for i in ids], workdir, 'race-' + a)
+    time.sleep(max(0.0, gap - (time.monotonic() - t0)))
+    actual = time.monotonic() - t0
+    _learn(tgen.gears[b], [host(i) for i in ids], workdir, 'race-' + b)
+    time.sleep(settle)
+    view = _where(tgen, leaves, vteps, ids)
+    for i in ids:
+        placement[i] = b
+    shapes = collections_counter(str(sorted(v.items())) for v in view.values())
+    both_local = sum(1 for v in view.values() if v[a] == a and v[b] == b)
+    disagree = sum(1 for v in view.values() if len({seen for leaf, seen in v.items() if leaf not in (a, b)}) > 1)
+    winner = collections_counter(str(v[leaves[0]]) for v in view.values())
+    sample = list(ids)[0]
+    return dict(hosts=len(ids), first=a, second=b, gap_s=round(actual, 3), settle_s=settle,
+                both_claim_local=both_local, other_leaves_disagree=disagree, winner_seen_from_leaf1=winner, views=shapes,
+                dad_flagged={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves},
+                sample={leaf: _zebra_seq(tgen.gears[leaf], host(sample)[0]) for leaf in leaves})
+
+
 def duplicate_host_test(tgen, leaves, vteps, placement, count=50, settle=120, workdir=None):
     """Learn the same hosts on a second leaf at the same time (a cloned or looped
     host) and record what FRR decides: duplicate detection, and which leaf wins."""
