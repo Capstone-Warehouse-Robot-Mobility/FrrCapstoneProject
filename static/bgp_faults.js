@@ -587,9 +587,10 @@
     (opt.hlines || []).forEach((h) => { if (h.y > ymax) return;
       el('line', {class: 'hl ' + (h.cls || ''), x1: L, x2: W - R, y1: y(h.y), y2: y(h.y)}, svg);
       el('text', {class: 'lbl hl-label ' + (h.cls || ''), x: L + 8, y: y(h.y) - 7}, svg, h.label); });
-    (opt.vlines || []).forEach((v) => { if (v.x < xmin || v.x > xmax) return;
+    (opt.vlines || []).filter((v) => v.x >= xmin && v.x <= xmax).forEach((v, i) => {
       el('line', {class: 'vl ' + (v.cls || ''), x1: x(v.x), x2: x(v.x), y1: T - 4, y2: y(0)}, svg);
-      el('text', {class: 'lbl vl-label ' + (v.cls || ''), x: x(v.x) + (x(v.x) > W - 250 ? -8 : 8), y: T + (opt.zone ? 40 : 10), 'text-anchor': x(v.x) > W - 250 ? 'end' : 'start'}, svg, v.label); });
+      const right = x(v.x) + 8 + v.label.length * 7.6 > W - R;  // flip left when it would run off the chart
+      el('text', {class: 'lbl vl-label ' + (v.cls || ''), x: x(v.x) + (right ? -8 : 8), y: T + (opt.zone ? 40 : 10) + 20 * i, 'text-anchor': right ? 'end' : 'start'}, svg, v.label); });
     (opt.lines || []).forEach((s) => {
       const pts = s.pts.filter((p) => p.y != null && Number.isFinite(p.y));
       const part = (list, dashed) => { if (list.length > 1) el('polyline', {class: 'ln-' + s.cls + (dashed ? ' dashed' : ''), points: list.map((p) => `${x(p.x)},${y(p.y)}`).join(' ')}, svg); };
@@ -652,7 +653,7 @@
   function projRender() {
     const o = proj; if (!o || !(o.runs || []).length) return;
     const f = o.fits, C = o.rt2_per_bgpd_cpu_s, mem = f.leaf_bgpd_mem, cap = (id) => o.capacity.find((c) => c.id === id);
-    const kern = cap('kernel_fdb'), inet = cap('inet_table'), old = cap('old_guidance'), spec = cap('spectrum_mac'), dadCap = cap('cumulus_dad');
+    const kern = cap('kernel_fdb'), inet = cap('inet_table'), old = cap('old_guidance'), spec = cap('spectrum_mac'), dadCap = cap('cumulus_dad'), cisco = cap('cisco_install');
     const mpm = +$('wh-mpm').value || 3, w = WH[$('wh-preset').value] || WH.large;
     const zebraAt = (leaves) => 1 / powerAt(f.zebra_s_per_mac, leaves / o.model.leaves_per_spine);
     const memMB = (copies) => mem ? (mem.base + mem.k * copies) / 1024 : null;
@@ -663,6 +664,7 @@
     const L = leavesFor(w.robots), n = per(w.robots, w.spines), dad = 3 * mpm;
     const checks = [
       {what: 'RT2 routes to process per second', need: n.rt2, lim: C, src: "FRR bgpd, projected from this computer's CPU", fail: n.rt2 > C},
+      {what: 'Routes to install per second, production router', need: n.rt2, lim: cisco.value, src: 'Real Cisco router (Patrice)', fail: n.rt2 > cisco.value},
       {what: 'FDB installs per second', need: n.moves, lim: zebraAt(L), src: `FRR zebra, projected from this computer${L > 16 ? ` (measured to 16 leaves, extended to ${fmt(L)})` : ''}`, fail: n.moves > zebraAt(L)},
       {what: 'Route copies held', need: n.held, lim: inet.value, src: 'Full IPv4 Internet table (Nov 2025)', fail: n.held > inet.value,
        extra: `${sizeMB(memMB(n.held))} in bgpd` + (n.held > old.value ? `; ${fmt(n.held / old.value, 1)}× older router sizing (${fmt(old.value)} routes)` : '')},
@@ -687,18 +689,18 @@
     const xTicks = [0, 10000, 20000, 30000, 40000, 50000, 60000].map((v) => ({v, label: v ? fmt(v) : '0', sub: v ? `${fmt(leavesFor(v))} leaves` : ''}));
     const measuredMax = Math.max(...o.runs.filter((r) => r.spines === S).map((r) => r.hosts), 0) || 4000;
     const wmarks = (fn) => [{x: WH.large.robots, y: fn(WH.large.robots), cls: 'wh'}];
-    const wlabel = (fn, cls, text) => ({x: WH.large.robots, y: fn(WH.large.robots), text, cls, anchor: 'end', dy: -14});
+    const wlabel = (fn, cls, text) => ({x: WH.large.robots - 600, y: fn(WH.large.robots), text, cls, anchor: 'end', dy: 26});  // under and left of the point, below the rising line
     const common = {xmin: 0, xmax: GRAPH_MAX, xticks: xTicks, xtitle: `robots in the warehouse (${S} spines, 250 robots per leaf)`, height: 400};
     const crossLine = (x, what) => x ? [{x, label: `${what} at ${fmt(round(x))} robots (${fmt(leavesFor(x))} leaves)`, cls: 'cross'}] : [];
 
-    const rt2 = (h) => per(h, S).rt2, xRt2 = crossRobots(rt2, () => C);
+    const rt2 = (h) => per(h, S).rt2, xRt2 = crossRobots(rt2, () => C), xProd = crossRobots(rt2, () => cisco.value);
     $('g-rt2-sub').textContent = `Robot moves per second × 16 RT2s per move (2 advertisements + 2 withdrawals from each of ${S} spines). Each robot moves ${timesText(mpm)}.`;
-    plot('g-rt2', {...common, ymax: Math.max(rt2(GRAPH_MAX), C * 1.4),
-      zone: {fn: () => C, label: 'bgpd cannot keep up'}, hlines: [{y: C, label: `FRR bgpd limit, projected from this computer: ${fmt(C)}/s`, cls: 'limit'}],
+    plot('g-rt2', {...common, ymax: Math.max(rt2(GRAPH_MAX), cisco.value * 1.4),
+      zone: {fn: () => C, label: 'FRR on this computer cannot keep up'}, hlines: [{y: C, label: `FRR bgpd, projected from this computer: ${fmt(C)}/s`, cls: 'limit'}, {y: cisco.value, label: `production router (real Cisco, per Patrice): ${fmt(cisco.value)}/s`, cls: 'prod'}],
       lines: [{cls: 's2', pts: xs.map((h) => ({x: h, y: rt2(h)})), from: measuredMax}],
       marks: wmarks(rt2), labels: [wlabel(rt2, 's2', `large warehouse: ${fmt(rt2(WH.large.robots))}/s, ${fmt(rt2(WH.large.robots) / C, 1)}× the limit`)],
-      vlines: crossLine(xRt2, 'fails'), ytitle: 'RT2 routes per second, per leaf'});
-    $('g-rt2-note').textContent = xRt2 ? `A leaf's bgpd falls behind at about ${fmt(round(xRt2))} robots. The large warehouse needs ${fmt(rt2(WH.large.robots) / C, 1)} times what one bgpd can process.` : 'bgpd keeps up across this range.';
+      vlines: crossLine(xRt2, 'this computer fails').concat(crossLine(xProd, 'production router fails').map((v) => ({...v, cls: 'prod'}))), ytitle: 'RT2 routes per second, per leaf'});
+    $('g-rt2-note').textContent = (xRt2 ? `FRR on this computer falls behind at about ${fmt(round(xRt2))} robots. ` : '') + (xProd ? `Even a production router installing ${fmt(cisco.value)} routes/s falls behind at about ${fmt(round(xProd))} robots (${fmt(leavesFor(xProd))} leaves). ` : '') + `The large warehouse needs ${fmt(rt2(WH.large.robots))}/s per leaf: ${fmt(rt2(WH.large.robots) / cisco.value, 1)} times a production router, ${fmt(rt2(WH.large.robots) / C, 1)} times this computer.`;
 
     const fdb = (h) => per(h, S).moves, zeb = (h) => zebraAt(leavesFor(h)), xFdb = crossRobots(fdb, zeb);
     plot('g-fdb', {...common, ymax: Math.max(fdb(GRAPH_MAX), zeb(4000)) * 1.1,
@@ -760,7 +762,7 @@
     const rows = [['FRR bgpd, EVPN routes', `${fmt(C)} RT2 per second`, 'Projected from this computer: one bgpd core.', 'This computer', null],
       ['FRR zebra, forwarding entries', `${fmt(zebraAt(2))} per second at 2 leaves, ${fmt(zebraAt(16))} at 16`, 'Projected from this computer; slower as leaves are added.', 'This computer', null],
       ['FRR bgpd memory', mem ? `${fmt(mem.k * 1024)} bytes per route copy` : '—', 'Straight-line fit against routes held.', 'This computer', null]];
-    ['inet_table', 'old_guidance', 'spectrum_mac', 'cumulus_dad', 'kernel_fdb', 'frr_ipv4'].forEach((id) => { const c = cap(id); if (c) rows.push([c.what, `${fmt(c.value)}${c.high ? '–' + fmt(c.high) : ''} ${c.unit}`, c.note, c.source, c.url]); });
+    ['cisco_install', 'inet_table', 'old_guidance', 'spectrum_mac', 'cumulus_dad', 'kernel_fdb', 'frr_ipv4'].forEach((id) => { const c = cap(id); if (c) rows.push([c.what, `${fmt(c.value)}${c.high ? '–' + fmt(c.high) : ''} ${c.unit}`, c.note, c.source, c.url]); });
     rows.forEach(([what, value, note, source, url]) => {
       const tr = ct.insertRow(); [what, value, note].forEach((v) => { tr.insertCell().textContent = v; });
       const td = tr.insertCell();

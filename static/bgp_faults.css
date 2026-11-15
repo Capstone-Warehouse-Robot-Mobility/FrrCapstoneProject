@@ -152,3 +152,4 @@ h3.pad,p.pad{padding:0 23px}h3.pad{margin-top:16px}
 #wh-panel .fault-summary{padding:4px 23px 8px;color:#243a55}
 #wh-panel .wh-headline{padding:2px 23px 10px;font-size:16px;font-weight:700;color:#243a55}
 #tab-proj svg .mark-wh{fill:#243a55;stroke:#fff;stroke-width:2.5}
+#tab-proj svg .hl.prod{stroke:#6b3fa0;stroke-width:2.5}#tab-proj svg .hl-label.prod{fill:#5a3388}#tab-proj svg .vl.prod{stroke:#6b3fa0}#tab-proj svg .vl-label.prod{fill:#5a3388}
