@@ -642,6 +642,23 @@ and zebra wrote it over the local kernel entry. Those hosts then pointed at
 leaf1 on every leaf. Hosts re-learned on their port after the restart
 recovered, so a host that keeps sending frames is not affected.
 
+**The tenant VRF's host routes are not sent again either.** Run
+`b16eaff858c0` repeated the zebra restart on leaf2 and then compared bgpd with
+zebra on every leaf (`bgp_audit.py`). More than a minute after the restart,
+leaf2's bgpd held a best path in VRF500 for all 3,000 remote hosts and leaf2's
+zebra had none of those 3,000 routes (`show ip route vrf VRF500 bgp`). zebra
+also lacked the remote MAC for 2,002 hosts that bgpd had a route for.
+
+**Where in bgpd.** When the new zebra announces the VNI again, bgpd handles it
+in `bgp_evpn_local_vni_add()` (`bgpd/bgp_evpn.c`). bgpd still has the VNI
+flagged live (`VNI_FLAG_LIVE` is cleared only on a VNI delete or when EVPN is
+disabled, never when the zebra connection drops), so the function returns at
+"if the VNI is live already, there is nothing more to do" and never reaches
+the code that re-installs the remote MAC and IP routes. `bgp_zebra_connected()`
+(`bgpd/bgp_zebra.c`) does replay routes after a reconnect, but only for the
+default instance and the unicast-type tables (`bgp_fibupd_safi()`), which
+leaves out EVPN.
+
 **Not yet known.** Why zebra deleted 614 local hosts it could read from the
 kernel, and whether the missing re-send is intended when watchfrr is absent.
 
@@ -691,6 +708,183 @@ Also seen in the same logs: after a bridge down/up, leaf2 advertised a host
 again with sequence 0 after having advertised sequence 1, and other leaves
 logged `rem-macip accept ... lower seq`.
 
+## 9. bgpd loses withdrawals when a soft inbound clear runs during host moves
+
+**In one sentence: after `clear bgp l2vpn evpn * soft in` on the spines while
+hosts are moving, bgpd leaves routes for hosts that have already left
+advertised to some leaves and never withdraws them, so those leaves keep a
+route to the old leaf until the BGP session is reset.**
+
+**Classification:** FRR control-plane defect in bgpd, two faults that combine.
+Both have fix proposals open upstream from 2026 (below); neither fix is in the
+FRR under test (`10.8.0-dev`). Zebra and the kernel are not involved: they
+install what bgpd gives them.
+
+**How often.** 4,000 injected hosts, 2 spines, every host moves one leaf and
+the clear is issued on both spines 1.5 to 2 s into the move. After
+convergence every router's BGP tables were compared with where each host
+really is (`bgp_audit.py`):
+
+| Command on both spines mid-move | Tries | Tries that left stale routes | Stale route copies left |
+|---|---|---|---|
+| `clear bgp l2vpn evpn * soft in` (or `soft`, which includes it) | 10 | 6 | 5 to 760 |
+| `clear bgp l2vpn evpn * soft out` | 4 | 0 | 0 |
+| No clear (plain move) | 1 | 0 | 0 |
+
+One of the four clean tries had full `debug bgp updates` logging on, which
+slows bgpd and changes the timing. The stale routes were unchanged 45 s later
+in every case. In run `8c31c9a80c8e` they were still there after two more
+moves of every host, about 4 minutes later.
+
+**By number of hosts** (same test, soft inbound clear on both spines 1.5 to
+2 s into a move of every host):
+
+| Hosts | Move converges in | Tries | Tries that left stale routes |
+|---|---|---|---|
+| 400 | about 1.9 s | 6 | 0 |
+| 1,000 | 2.3 to 6.3 s | 6 | 0 |
+| 4,000 | 14 to 16 s | 10 | 6 |
+
+The fault needs withdrawals to be waiting at the moment a peer is split out,
+and the split comes 2 to 7 s after the command. At 400 and 1,000 hosts the
+move is finished, or nearly, by then, so there is little or nothing waiting.
+The window grows with the size of the move. These small runs do not show the
+fault is absent at small scale, only that this timing no longer hits it.
+
+**Other commands and fabric sizes that trigger it** (every host moves one
+leaf, command issued 1.5 s into the move, each row's first try on a newly
+started fabric). "Orphan routes" are routes one router still holds from a
+neighbor that the neighbor itself no longer has
+(`campaign/orphan_routes.py`), which is this finding's signature:
+
+| Hosts, spines | Command mid-move | Run | Tries that left stale routes | What was left |
+|---|---|---|---|---|
+| 4,000, 2 | `clear bgp l2vpn evpn * soft in` on leaf2 only | `343de911f15f`, `6368f21f4e8f`, `73e66c04c76f` | 1 of 3 | spine1 kept 232 routes from leaf2 that leaf2 had withdrawn, and passed them on: 1,160 stale copies across the fabric, 696 tenant-VRF routes pointing at the wrong leaf |
+| 1,000, 2 | the same | `726b96dc638a` | 0 of 2 | nothing |
+| 4,000, 2 | `clear bgp l2vpn evpn eth-leaf1 soft in` on spine1 (one neighbor) | `0ec32b6c40aa`, `17e8cde974d4`, `3d05adc72079` | 1 of 3 | spine1 kept 2 routes from leaf1: 10 stale copies |
+| 4,000, 2 | `neighbor fabric soft-reconfiguration inbound` configured on both spines | `ce2a12fada58`, `f747547a5400` | 2 of 2 | both spines kept 286 to 510 routes the leaves had withdrawn: 1,664 and 2,749 stale copies, 795 and 621 tenant-VRF routes pointing at the wrong leaf |
+| 4,000, 4 | soft inbound clear on all four spines | `83ec4369d44d` | 1 of 1 | 278 stale copies, 120 tenant-VRF routes wrong; a second clear on the same fabric raised it to 368 and 181 |
+| 8,000, 2 | soft inbound clear on both spines | `ab47a9a1dd44`, `ce30c03343c9` | 1 of 2 | 1 stale route on leaf1 |
+| 16,000, 2 | soft inbound clear on both spines | `b4ad5bb44784` | 1 of 1 | four leaves kept 111 to 644 routes the spines no longer had: 1,606 stale copies, 597 tenant-VRF routes pointing at the wrong leaf |
+
+Two points from these rows. A clear on a single leaf is enough, and the
+damage is not confined to that leaf: the spine that kept the routes
+advertises them to every other leaf. And the trigger does not have to be a
+`clear` command: turning on `soft-reconfiguration inbound`, which is a
+configuration change, makes bgpd send the same refresh request.
+
+**With hosts moving continuously** the window does not close, and the fault
+appeared at 1,000 hosts. A random 10% of hosts (25% at 64 hosts) moved to a
+random other leaf every 0.5 s for 20 to 28 s, and the soft inbound clear was
+issued on both spines three times during that. Counted afterwards: routes a
+leaf holds from a spine that the spine no longer has
+(`campaign/orphan_routes.py`), which is this finding's signature and excludes
+hosts that are wrong for other reasons:
+
+| Hosts | Moves | Run | Tries with the clear | Result |
+|---|---|---|---|---|
+| 64 | 640 | `f059946d285c` | 3 | none in any try |
+| 400 | 1,600 | `72f0e57dcc60` | 3 | none in any try |
+| 1,000 | 4,000 | `a22335bf50f6` | 3 | 18 such routes on three leaves after the first try, all from spine2; 4 and 3 present after the second and third |
+| 1,000, same churn, no clear | 4,000 | `a22335bf50f6` | 1 | none |
+
+The three tries at 1,000 hosts ran one after another on the same fabric, so
+the routes counted after the second and third may be left over from the first
+rather than new. Four more tries at 1,000 hosts, each on a newly started
+fabric (`dad5179c5e03`, `162fdf4dea5b`, `dafe2d73c030`, `5a6b73042afc`), left
+such routes in 2 of 4: 45 on two leaves and 56 on two leaves, all from spine2.
+Counting only first tries on a fresh fabric, that is 3 of 5 at 1,000 hosts.
+
+Separately from this finding, this fast churn left 1 to 6 hosts pointed at a
+leaf they had left, on every router alike, in one try at 400 hosts and in all
+four at 1,000 hosts, including the one without the clear. That is the fast
+ping-pong pattern listed under "Control-plane checks with no defect found",
+still not traced.
+
+**What is left behind** (run `f87dac3b02ed`):
+
+- leaf1, leaf4 and leaf5 each held about 250 MAC routes from leaf3 for hosts
+  that had moved to leaf4, each received from one spine only.
+- That spine no longer had the routes (`show bgp l2vpn evpn route rd
+  10.0.0.3:1000 mac 02:42:00:00:01:01`: `% Network not in table`) but still
+  listed them as advertised to the leaves.
+- On spine1 the leaf sessions had ended up in two update subgroups: one with
+  leaf2 and leaf3 holding 8,037 advertised routes, which is correct, and one
+  with leaf1, leaf4 and leaf5, marked "Split from subgroup id: 2", holding
+  8,286. The 249 extra are the stale routes. spine1's counters say the same:
+  8,286 prefixes sent to leaf1, leaf4 and leaf5, and 8,037 to leaf2 and leaf3.
+- In run `e36eee1b2bf9` a spine was left with 114 stale routes too: the leaf
+  has the same fault when it answers the spine's refresh request.
+
+**Effect on forwarding.** For the MAC itself the stale route loses to the new
+leaf's route, which has a higher sequence number, so bridged traffic still
+goes to the right leaf. Where the stale route is a MAC+IP route, the tenant
+VRF gets both leaves as equal-cost next hops, because sequence numbers are not
+compared there (see "During a move, a host's route can point at the old and
+the new leaf"). In `e36eee1b2bf9`, 114 host routes on each of three leaves
+pointed at both the right leaf and the old one, in bgpd and in zebra's routing
+table, and stayed that way (`45.1.10.84/32 via 10.0.0.1 and via 10.0.0.4`,
+host on leaf1). Whether routed packets sent to the old leaf are lost was not
+measured. A stale route would also outlive a host that is removed entirely.
+
+**Cause, step by step** (run `e36eee1b2bf9`, bgpd logs with `debug bgp
+neighbor-events` and `debug bgp update-groups`, kept in
+`/tmp/overnight/softin-evidence/r2/`):
+
+| Time | Router | bgpd log |
+|---|---|---|
+| 17:23:50.99 | spine1 | `eth-leaf1 ... eth-leaf5 sending REFRESH_REQ for afi/safi: l2vpn/evpn` (the soft inbound clear) |
+| 17:23:51.01 | leaf1 | `eth-spine1 rcvd route-refresh (REQUEST)`, `sending route-refresh (BoRR)`, then all its routes, then `(EoRR)` at 17:23:52.12 |
+| 17:23:51.83 | leaf1 | `u2:s2 peer eth-spine1 split and moved into u2:s7`: to answer the request, the leaf moves spine1 out of the update subgroup it shares with spine2 |
+| 17:23:51.02 to 17:23:52.87 | spine1 | `rcvd route-refresh (BoRR)` and `(EoRR)` from each leaf |
+| 17:23:53.28 to 17:23:58.32 | spine1 | `u2:s6 peer eth-leaf5 split and moved into u2:s11`, then the same for leaf1, leaf3, leaf4 and leaf2: the spine sends its whole table back to each leaf, one leaf at a time |
+| 17:23:57.27 to 17:23:59.20 | spine1 | `u2:s11 (1 peers) merged into u2:s6, trigger: advanced peer in queue` and so on: the subgroups merge again, stale entries included |
+
+1. **A received BoRR or EoRR makes bgpd re-send its whole table.** In
+   `bgp_route_refresh_receive()` (`bgpd/bgp_packet.c`) the branches for the
+   BoRR and EoRR markers do not return, so they fall through to
+   `bgp_announce_route()` at the end of the function, which is meant for a
+   refresh *request*. The spine asked the leaves to re-send; each leaf's reply
+   makes the spine re-send everything to that leaf as well.
+2. **Splitting a peer out of its update subgroup drops queued withdrawals.**
+   That re-send goes through `peer_af_announce_route()`, which calls
+   `update_subgroup_split_peer()` (`bgpd/bgp_updgrp.c`) when the other peers
+   in the subgroup are not being refreshed at the same moment.
+   `update_subgroup_copy_adj_out()` copies the list of advertised routes to
+   the new subgroup but not the withdrawals still waiting to be sent; the code
+   says so ("Since queued advs were left behind, this new subgroup needs a
+   refresh"). The refresh that follows walks the routing table, and a
+   withdrawn route is no longer in the table, so nothing ever withdraws it
+   from that peer.
+
+During a move thousands of withdrawals are queued at any moment, so a split
+at that time strands some of them. Step 2 alone is enough: anything that
+splits one peer out of a busy subgroup (a route-refresh request from one
+neighbor, a policy change on one neighbor) can do it. Step 1 is why a single
+`soft in` causes a split for every leaf.
+
+**Also a slowdown.** Because of step 1 a soft inbound clear costs about twice
+the BGP work of the same move without it: 46 to 55 s of bgpd CPU across the
+fabric against 28 to 34 s, and 3,960 to 5,444 UPDATEs received against about
+2,900.
+
+**Upstream.** Both faults are reported with fixes proposed, both still open
+when checked on 2026-11-12:
+- FRR PR #23990, "bgpd: handle BoRR and EoRR as receive-only markers" (step 1).
+  https://github.com/FRRouting/frr/pull/23990
+- FRR PR #24203, "bgpd: withdraw stale adj-out entries in
+  subgroup_announce_table()" (step 2); it describes the same stranded
+  withdrawal and says the peer keeps the route until its session is reset.
+  https://github.com/FRRouting/frr/pull/24203
+
+What these runs add: a routine operator command reproduces it on an EVPN
+fabric under host mobility in about half the tries, on spines and leaves, and
+the stale MAC+IP routes turn into lasting two-way host routes in the tenant
+VRF.
+
+**Reproduce.** `campaign/bgp-soft2.sh 1 3` (scenario `bgp:softin-spines` of
+`injected_churn.bgp_fault_test`).
+
 ## Where the control plane slows down
 
 Injected hosts, 4 mobile leaves, normal build, `zebra -s 90000000` so finding 6
@@ -731,6 +925,94 @@ Doubling the spines doubled convergence time and CPU on each leaf and
 multiplied UPDATE messages by about 4. zebra's cost on a leaf doubled too,
 although the hosts and the kernel work are the same; the next section shows
 why.
+
+### UPDATE messages grow much faster than the number of spines
+
+**In one sentence: from 1 to 10 spines the routes exchanged per host move grow
+in step with the spines, but bgpd packs them into ever smaller UPDATEs, so
+the messages per move grow about 160-fold for 10 times the spines.**
+
+4,000 injected hosts, every host moves one leaf once, no fault; fabrics that
+differ only in the number of spines, each built fresh (scenario `bgp:none`).
+UPDATEs and CPU are bgpd's own counters summed over every router:
+
+| Spines | Run | UPDATEs received | vs 1 spine | bgpd CPU | Every leaf's kernel right after |
+|---|---|---|---|---|---|
+| 1 | `9c610787b808` | 962 | 1 | 15 s | 7 s |
+| 2 | `8c31c9a80c8e`, `f2883c7b8f6d` | 2,932 and 5,134 | 3 to 5 | 30 and 27 s | 9 and 14 s |
+| 3 | `d607fa5e0cb4` | 8,617 | 9 | 41 s | 14 s |
+| 4 | `2d65e7b8a447` | 12,488 | 13 | 56 s | 19 s |
+| 6 | `ec388ad96017` | 63,231 | 66 | 148 s | 60 s |
+| 8 | `ea6cd82fe53e` | 75,875 | 79 | 188 s | 77 s |
+| 10 | `2a46c566a66b` | 155,020 | 161 | 369 s | 110 s |
+
+Counted with BMP route mirroring on leaves 1 to 4 and the spines (one counted
+move each, `6dd3408bc8e2`, `552f633157c1`, `8454b9ad9a8e`, `ec2244dae5e8`):
+
+| Spines | Routes advertised per host move | Withdrawn per host move | UPDATE messages per host move | Routes per UPDATE |
+|---|---|---|---|---|
+| 1 | 18 | 18 | 0.34 | about 106 |
+| 2 | 36 | 36 | 1.01 | about 71 |
+| 4 | 72 | 72 | 5.42 | about 27 |
+| 6 | 108 | 108 | 13.55 | about 16 |
+
+- The route counts are exactly 18 advertisements and 18 withdrawals per
+  spine, so no route is sent more often than the topology requires. The
+  growth is in the number of messages: each UPDATE carries fewer routes as
+  spines are added.
+- Where the poorer packing comes from. Every mirrored UPDATE of the same four
+  moves was decoded per session (`campaign/packing_probe.py`): routes in it,
+  size, arrival time.
+
+  | Spines | Sessions | UPDATEs | Routes per UPDATE | Time from first to last UPDATE |
+  |---|---|---|---|---|
+  | 1 | 9 | 1,368 | 105 | 8 s |
+  | 2 | 18 | 4,058 | 71 | 14 s |
+  | 4 | 36 | 21,688 | 27 | 37 s |
+  | 6 | 54 | 54,214 | 16 | 67 s |
+
+  The sessions negotiate BGP extended messages (up to 65,535 bytes); no
+  UPDATE in these four moves came near that limit, so size never forced a
+  split.
+
+  - Attributes are ruled out: every session carried the same 4 attribute
+    groups (one per origin leaf) at every spine count.
+  - Each session sent at a similar pace, about 16 UPDATEs a second at 4 and
+    6 spines, in bursts: two thirds of the gaps between UPDATEs are under
+    10 ms, and a tenth are longer than 0.2 s.
+  - The move lasts longer as spines are added (8 to 67 s), because every
+    leaf processes each route once per spine; bgpd CPU for the move was 11,
+    21, 56 and 108 s.
+  - So UPDATEs scale roughly as sessions × pace × duration. Sessions and
+    duration both grow with the spines, which makes the count grow about
+    with the square of the spines (×3, ×16, ×40 against 4, 16, 36). Each
+    session's fixed share of routes is spread over more, smaller UPDATEs.
+  - Not proven: a feedback loop, where more and smaller UPDATEs cost more
+    per route, which lengthens the move and shrinks the next UPDATEs again.
+  - On this VM all routers share 4 CPUs (bgpd and zebra together used about
+    2 of them during the move). On hardware with a CPU per router the move
+    would be shorter, so the growth would likely be less steep.
+- Every run ended with every router's tables correct and no session dropped.
+  At 10 spines, when the leaves were already correct, spine1 and spine2
+  still lacked or held outdated routes for about 1,370 hosts; 45 s later
+  they were correct too. That lag was not seen at 8 spines or fewer.
+- Each row is one run except 2 spines, and the two 2-spine runs differ by
+  75% in messages, so the shape between rows is uncertain; the overall
+  growth is not.
+
+### BMP route mirroring adds a quarter to bgpd's CPU
+
+The same two moves of every host, 2 spines, BMP route mirroring off
+(`f69f63b15720`, `ec1c3ab480cd`) and on (`ec5251e9b080`, `b40cac440e76`), one
+run each:
+
+| Hosts | bgpd CPU per move, off / on | Convergence per move, off / on |
+|---|---|---|
+| 4,000 | 4.4 / 5.3 ms (+20%) | 10.6 / 15.5 s (+46%) |
+| 8,000 | 4.4 / 5.7 ms (+28%) | 22.0 / 32.1 s (+46%) |
+
+Runs that use BMP for route counts are therefore slower than the others, and
+their timings are not compared with runs made without it.
 
 ### Each spine adds a duplicate next hop to every host route
 
@@ -788,11 +1070,29 @@ A third run at 400 hosts (`split-400`, 10 waves, leaf1's table read every
 second) showed no split route, so it appears only when the fabric is loaded
 and updates are delayed.
 
-It is transient and clears by itself. Not yet measured: how long one route
-stays split (the sampling is too coarse), and whether traffic is lost. The
-likely reason is that multipath in the VRF compares the imported routes
-without the MAC mobility sequence number, so the old leaf's route stays an
-equal-cost path until it is withdrawn; this has not been checked in the code.
+**Measured per route** (run `b16eaff858c0`, 4,000 hosts, 2 spines; every
+kernel route change in leaf1's VRF table recorded with `ip monitor route`
+while every host moved one leaf; the 2,000 hosts that are remote to leaf1
+before and after the move):
+
+| | Move 1 | Move 2 |
+|---|---|---|
+| Host routes that pointed at the old and the new leaf together | 1,992 of 2,000 | 1,000 of 2,000 |
+| For how long (median; 95th percentile; maximum) | 1.06 s; 1.74 s; 1.95 s | 1.63 s; 2.03 s; 2.03 s |
+| Host routes that were absent for a time | 0 | 582 (median 0.11 s, maximum 2.4 s) |
+| Routes still pointing at two leaves at the end | 0 | 0 |
+
+So in a 4,000-host move, half to all of the host routes spend 1 to 2 s split
+between the old and the new leaf. It is transient and clears by itself, unless
+the old leaf's withdrawal is lost (finding 9), in which case it stays. Whether
+traffic is lost during the split has not been measured.
+
+**Why, in the code.** `bgp_path_info_cmp()` (`bgpd/bgp_route.c`) compares MAC
+mobility sequence numbers only for EVPN MAC/IP routes (`safi == SAFI_EVPN`).
+Once the routes are imported into the tenant VRF as IPv4 host routes that
+check does not apply, so the old leaf's route and the new leaf's route are
+equal and, with multipath on, both are installed until the old one is
+withdrawn.
 
 ### Where a leaf spends the time
 
@@ -831,6 +1131,40 @@ Longest single call since the daemon started (wall clock), leaf1:
 The longest call grows with the number of hosts. While it runs the thread
 serves nothing else. Finding 6 is one consequence: zebra's kernel socket
 overflowed during a 272 ms gap in the dataplane thread's reads.
+
+### One large `show` command holds bgpd's main thread for 1 to 4.5 s
+
+**In one sentence: a single `show bgp ... json` of the whole EVPN table runs
+to completion on bgpd's main thread, which does nothing else for 1 s at 4,000
+hosts, 2 s at 8,000 and 4 to 4.5 s at 16,000; no BGP session dropped, even
+with a 3 s hold time.**
+
+No hosts moving. Five commands run three times each on leaf1 through vtysh,
+the longest single call read from `show event cpu` (`vtysh_read`), session
+drop counters read on every router before and after (scenario `showstall`):
+
+| Hosts | Hold time | Run | `show bgp l2vpn evpn route detail json` (wall clock, output size) | Longest time the main thread was held | Sessions dropped |
+|---|---|---|---|---|---|
+| 4,000 | 3 s | `9840c9604716` | 1.3 s, 12 MB | 1.0 s | none |
+| 8,000 | 3 s | `33828a8b8943` | 2.5 s, 24 MB | 2.1 s | none |
+| 8,000 | 9 s | `ce15a88bceb5` | 2.4 s, 24 MB | 2.0 s | none |
+| 16,000 | 9 s | `b7390219643e` | 4.5 s, 48 MB | 3.9 s | none |
+| 16,000 | 3 s | `518763e880ba` | 5.3 s, 48 MB | 4.5 s | none |
+| 16,000 | 3 s | `3bf30eb444ec` | 4.8 s, 48 MB | 4.1 s | none |
+
+- The time doubles with the number of hosts. `show bgp l2vpn evpn route json`
+  and `show bgp vni 1000 type 2 mac json` take about two thirds as long; the
+  plain-text form and the tenant VRF table about one sixth.
+- While the command runs, bgpd processes no received UPDATE and sends none.
+  In `518763e880ba` bgpd logged `CPU starvation: ...
+  (bgp_generate_updgrp_packets) ... getting executed 4042ms late`.
+- The sessions survive a stall longer than the hold time because keepalives
+  are sent from a separate thread, and `bgp_holdtime_timer()`
+  (`bgpd/bgp_fsm.c`) does not expire a session while packets from that peer
+  are waiting unread.
+- So the cost is a pause in convergence of that length for every such command,
+  on the router where it is typed. A monitoring script that polls the full
+  table adds this pause on each poll.
 
 ### Independent moves need several times more UPDATE messages
 
@@ -932,6 +1266,53 @@ All on the lab VM, stock FRR built from FrrCapstone (normal build).
   The bridge down for 5 s was clean in 7 of 8 runs; in one run 836 hosts were
   gone from every leaf (not traced). The VXLAN device down for 5 s is
   finding 8.
+- **bgpd disturbed 1.5 s into a move of 4,000 hosts, all BGP tables audited**
+  (`8c31c9a80c8e`, `e8a785713822`, one try each unless noted). After each of
+  these, every router held exactly the right routes for every host, with one
+  path per spine, the same sequence number everywhere, and zebra matching
+  bgpd: soft clear on a leaf; soft outbound clear on the spines (4 tries);
+  the L2 VNI's import route-target removed for 5 s on a leaf, and the same
+  for its export route-target and for the tenant VRF's import route-target;
+  a leaf's VTEP address withdrawn from the underlay for 10 s; one spine
+  session shut down for 10 s; the EVPN address family deactivated on a leaf
+  for 5 s; and a deny-all outbound route-map on one spine for 10 s.
+  Convergence took 10 to 19 s against 9 s for an undisturbed move. The soft
+  inbound clear is finding 9.
+- **More bgpd changes 1.5 s into a move of 4,000 hosts, all BGP tables
+  audited**: an outbound route-map added to and removed from one neighbor
+  (2 tries, `25bbada82d99`); one spine session shut down and brought back,
+  and `bgp shutdown` of the whole of leaf2's bgpd for 10 s
+  (`4fcf3f721e6a`); `advertise ipv4 unicast` removed and re-added in the
+  tenant VRF, and the VNI's route distinguisher changed and changed back
+  (`360f11000237`); `maximum-paths` changed and a `maximum-prefix` limit
+  that tears the sessions down (`fb4684ed475c`); `frr-reload.py` with an
+  unchanged configuration (`0177d22702c7`). Every router's tables were
+  right afterwards. Removing and re-adding the L3 VNI was clean in 2 of 3
+  runs (`2b4fcdb2c85e`, `6e7cb9c78b1d`); in the first (`360f11000237`)
+  leaf2's bgpd kept a leftover local path, not selected as best, in the
+  tenant VRF for 686 hosts that had moved away. It did not repeat and is
+  not counted as a finding.
+- **Keepalive 1 s and hold time 3 s during moves**: sessions dropped with
+  "Hold Timer Expired" in one of the two moves in each of four runs
+  (`1b88e823329e`, `34b6eab678d6`, `05552056bb87` at 8,000 hosts,
+  `163478766a02` at 4,000). In each case several routers expired their
+  sessions within the same 0.2 s, and bgpd on two different routers logged
+  the same delay at the same moment (`CPU starvation ... getting executed
+  4165ms late` on leaf1 and `4135ms late` on spine2, 26 ms apart), while the
+  test was reading every router's tables. That points at the whole lab VM
+  stalling for about 4 s, not at one bgpd. Every table was correct after the
+  sessions came back. With the default 9 s hold time no session dropped in
+  any run. Not counted as an FRR defect.
+- **bgpd killed for 20 s during a move of 4,000 hosts, all BGP tables
+  audited** (`b9708ae70296`): on a spine and on a leaf, each once without
+  and once with BGP graceful restart enabled on every router. In all four
+  tries every router's BGP tables and zebra were correct afterwards; the
+  kernel view was right 25 to 33 s after the move started.
+- **bgpd memory over add and remove cycles** (`f350ca5406ba`): all 4,000
+  hosts removed and added back on the next leaf, six times. With no hosts
+  present, every one of bgpd's 144 allocation counters (`show memory`) had the
+  same value after each cycle on every router, and bgpd's resident memory did
+  not change (42 MB per leaf, 24 MB per spine). No leak.
 - **Ping-pong between two leaves** (8 runs): three groups of 100 hosts
   bounced between leaf1 and leaf2 for 12 rounds at 2 s, 0.5 s and 0.2 s
   intervals. At 2 s every leaf agreed on the final leaf within 1 s in 8 of 8

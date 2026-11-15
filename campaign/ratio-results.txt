@@ -1,0 +1,10 @@
+### s1-l4 spines=1 leaves=4 hosts=1000 d26cbfb39b04 10 passed, 1 skipped in 188.16s (0:03:08)  min MemAvailable 4076140 kB
+### s2-l8 spines=2 leaves=8 hosts=2000 bd0c3e6e8414 10 passed, 1 skipped in 306.17s (0:05:06)  min MemAvailable 3647176 kB
+### s3-l12 spines=3 leaves=12 hosts=3000 27dd87db83c2 10 passed, 1 skipped in 575.87s (0:09:35)  min MemAvailable 2974084 kB
+### s4-l16 spines=4 leaves=16 hosts=4000 b7b8750c9b1f 10 passed, 1 skipped in 1100.27s (0:18:20)  min MemAvailable 1903768 kB
+LIST DONE /tmp/camp/ratio.list
+### r2-s1-l4 spines=1 leaves=4 hosts=1000 4d7c18b0f5e2 10 passed, 1 skipped in 163.61s (0:02:43)  min MemAvailable 4063932 kB
+### r2-s2-l8 spines=2 leaves=8 hosts=2000 1eb854e4ef50 10 passed, 1 skipped in 297.19s (0:04:57)  min MemAvailable 3578780 kB
+### r2-s3-l12 spines=3 leaves=12 hosts=3000 dad65cced318 10 passed, 1 skipped in 545.33s (0:09:05)  min MemAvailable 2893736 kB
+### r2-s4-l16 spines=4 leaves=16 hosts=4000 e6c83588a319 10 passed, 1 skipped in 1019.12s (0:16:59)  min MemAvailable 1878648 kB
+LIST DONE /tmp/camp/ratio2.list

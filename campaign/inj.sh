@@ -2,7 +2,7 @@
 # usage: inj.sh <label> <hosts> <waves> <spines> <profile> [ENV=val ...]   one injected run, memory-guarded
 label=$1 hosts=$2 waves=$3 spines=$4 prof=$5; shift 5
 OUT=/tmp/capstone-inject; mkdir -p $OUT
-exp=$(printf '{"robots":4,"active":4,"leaves":4,"spines":%s,"cycles":1,"interval":10,"recovery":5,"pattern":"burst","profile":"%s","capture":false,"mobility":"prewired"}' $spines $prof)
+exp=$(printf '{"robots":4,"active":4,"leaves":%s,"spines":%s,"cycles":1,"interval":10,"recovery":5,"pattern":"burst","profile":"%s","capture":false,"mobility":"prewired"}' ${LEAVES:-4} $spines $prof)
 cd /home/frr/frr/tests/topotests
 log=/tmp/overnight/$label.log
 sudo -E env CAPSTONE_EXPERIMENT="$exp" MOBILITY_HOLD_SECONDS=0 ENABLE_LIVE_ROUTE_GRAPH=false EVPN_MONITOR_OUTPUT=$OUT \

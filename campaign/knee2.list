@@ -1,0 +1,9 @@
+# label spines leaves hosts rate period waves seed
+# Two runs left robots wrong for good (s1-r100: 1 robot, s1-r1500: 686): same runs again, then other seeds
+s1-r1500-rep 1 2 2000 1500 1 60 1
+s1-r100-rep  1 2 2000 100  1 60 1
+s1-r1500-s2  1 2 2000 1500 1 60 2
+s1-r100-s2   1 2 2000 100  1 60 2
+# More robots so a wave can move more of them (higher rates)
+s1-r2000-h4k 1 2 4000 2000 1 60 1
+s2-r2000-h4k 2 2 4000 2000 1 60 1

@@ -338,6 +338,540 @@ def injected_runs():
                 memory_available_kb=_mem_available_kb(), stop_note=stop_note)
 
 
+# ----------------------------------------------------------------- bgp faults
+# One page that shows, for each bgpd fault scenario of an injected run, which
+# routers still hold wrong routes after the fabric has settled. It reads the
+# audit.json that bgp_audit.py saved beside every table dump; nothing is
+# recomputed here.
+BGP_FAULT_INFO = {
+    'softin-spines': ('Soft inbound clear on both spines', 'clear bgp l2vpn evpn * soft in'),
+    'softin-leaf': ('Soft inbound clear on leaf2', 'clear bgp l2vpn evpn * soft in'),
+    'softin-one': ('Soft inbound clear for one neighbor on spine1', 'clear bgp l2vpn evpn eth-leaf1 soft in'),
+    'softreconf-on': ('Turn on soft-reconfiguration inbound on both spines', 'neighbor fabric soft-reconfiguration inbound'),
+    'softout-spines': ('Soft outbound clear on both spines', 'clear bgp l2vpn evpn * soft out'),
+    'zebra-kill': ('Restart zebra on leaf2 (bgpd keeps running)', 'kill zebra, start it again 7 s later'),
+    'leaf-kill': ('Restart bgpd on leaf2', 'kill bgpd, start it again 20 s later'),
+    'spine-kill': ('Restart bgpd on spine1', 'kill bgpd, start it again 20 s later'),
+    'peer-flap': ('Shut one spine session on leaf2 for 10 s', 'neighbor eth-spine1 shutdown'),
+    'none': ('No fault (plain move, for comparison)', 'none'),
+}
+# Faults that were run from the command line; shown in results but not offered in the run controls.
+BGP_FAULT_OTHER = {
+    'l3vni-readd': ('Remove and re-add the L3 VNI on leaf2', 'no vni 500 / vni 500'),
+    'maxpaths': ('Change maximum-paths on leaf2', 'maximum-paths 1'),
+    'maxprefix': ('Hit a maximum-prefix limit on leaf2', 'neighbor fabric maximum-prefix'),
+    'peer-rmap': ('Add and remove an outbound route-map on one neighbor', 'neighbor eth-spine1 route-map ... out'),
+    'reload': ('frr-reload.py with an unchanged configuration', 'frr-reload.py --reload'),
+    'vtep-unreach': ("Withdraw leaf2's VTEP address from the underlay for 10 s", 'no network 10.0.0.2/32'),
+    'softin-leaves': ('Soft inbound clear on leaves 1 to 4', 'clear bgp l2vpn evpn * soft in'),
+    'soft-spines': ('Soft clear (in and out) on both spines', 'clear bgp l2vpn evpn * soft'),
+    'soft-leaf': ('Soft clear (in and out) on leaf2', 'clear bgp l2vpn evpn * soft'),
+    'bgp-shutdown': ('bgp shutdown on leaf2 for 10 s', 'bgp shutdown'),
+    'rd-change': ("Change the VNI's route distinguisher and change it back", 'rd ...'),
+    'adv-ipv4-readd': ('Remove and re-add advertise ipv4 unicast in the tenant VRF', 'no advertise ipv4 unicast'),
+    'evpn-deactivate': ('Deactivate the EVPN address family on leaf2 for 5 s', 'no neighbor fabric activate'),
+}
+BGP_PROBLEM_TEXT = {
+    'stale_route_from_old_leaf': 'BGP still has a route to a leaf the host has left',
+    'stale_route_still_originated_here': 'Leaf still advertises a host that has left it',
+    'route_missing': 'BGP has no route for the host',
+    'wrong_next_hop': 'BGP route points at the wrong leaf',
+    'no_best_path': 'BGP has the route but no best path',
+    'vrf_route_missing': 'Tenant VRF has no route for the host (bgpd)',
+    'vrf_route_wrong_vtep': 'Tenant VRF route points at a wrong or extra leaf (bgpd)',
+    'vrf_remote_path_for_local_host': 'Home leaf holds a remote path for its own host (bgpd)',
+    'rib_route_missing': 'Routing table has no route for the host (zebra)',
+    'rib_route_wrong_vtep': 'Routing table route points at a wrong or extra leaf (zebra)',
+    'rib_remote_route_for_local_host': 'Home leaf routes its own host to another leaf (zebra)',
+    'sequence_differs_between_routers': 'Routers disagree on the host\'s move counter',
+}
+
+
+_bgp_check_cache = {}
+
+
+def _bgp_checks(run):
+    """Cached for runs that finished more than two minutes ago; those no longer change."""
+    if run.name in _bgp_check_cache:
+        return _bgp_check_cache[run.name]
+    checks = _bgp_checks_read(run)
+    marker = run / 'scenarios.json'
+    if marker.exists() and time.time() - marker.stat().st_mtime > 120:
+        _bgp_check_cache[run.name] = checks
+    return checks
+
+
+def _bgp_checks_read(run):
+    """One entry per fault scenario of a run: per-router problem counts right after
+    convergence (dump "a") and 45 s later (dump "b")."""
+    scenarios = _read_json(run / 'scenarios.json') or {}
+    names = list(scenarios)
+    checks = []
+    for dump in sorted(run.glob('bgpdump-*-a')):
+        match = re.fullmatch(r'bgpdump-(\d+)-(.+)-a', dump.name)
+        first = _read_json(dump / 'audit.json')
+        if not match or first is None:
+            continue
+        later = _read_json(dump.with_name(dump.name[:-1] + 'b') / 'audit.json')
+        index = int(match.group(1))
+        record = scenarios.get(names[index]) if index < len(names) else None
+        record = record if isinstance(record, dict) else {}
+        fault = record.get('fault') or match.group(2)
+        label, command = BGP_FAULT_INFO.get(fault) or BGP_FAULT_OTHER.get(fault, (fault, ''))
+        final = later or first
+        per_router = {}
+        for kind, counts in final.get('counts', {}).items():
+            for router, n in counts.items():
+                per_router[router] = per_router.get(router, 0) + n
+        checks.append(dict(
+            name=names[index] if index < len(names) else match.group(2), fault=fault, label=label, command=command,
+            on=record.get('on', []), hosts=final.get('hosts'), routers=final.get('routers', []),
+            counts=final.get('counts', {}), counts_first=first.get('counts', {}), has_later=later is not None,
+            per_router=per_router, problems=final.get('problems', 0),
+            examples={k: v[:2] for k, v in final.get('examples', {}).items()},
+            fault_at_s=record.get('fault_at_s'), kernel_correct_s=record.get('kernel_correct_s'),
+            session_drops=sum((record.get('session_drops') or {}).values()),
+            updates=sum((record.get('updates_received') or {}).values()) or None,
+            bgpd_cpu_s=round(sum((record.get('bgpd_cpu_s') or {}).values()), 1) or None))
+    return checks
+
+
+@app.route('/bgp-faults')
+def bgp_faults_page():
+    return render_template('bgp_faults.html')
+
+
+@app.route('/bgp-faults/runs')
+def bgp_faults_runs():
+    managed = bool(experiment_process and experiment_process.poll() is None)
+    running = managed or test_is_running()
+    runs = []
+    if INJECT_ROOT.exists():
+        for run in sorted((p for p in INJECT_ROOT.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)[:80]:
+            checks = _bgp_checks(run)
+            if not checks:
+                continue
+            meta = _read_json(run / 'run.json') or {}
+            runs.append(dict(run_id=run.name, started=run.stat().st_ctime, hosts=checks[0]['hosts'],
+                             spines=(meta.get('experiment') or {}).get('spines'), checks=checks))
+    return dict(runs=runs, running=running, managed=managed, stopping=experiment_stopping and managed,
+                settings=experiment_settings, memory_available_kb=_mem_available_kb(),
+                faults=[dict(id=k, label=v[0], command=v[1]) for k, v in BGP_FAULT_INFO.items()],
+                problem_text=BGP_PROBLEM_TEXT)
+
+
+@app.route('/bgp-faults/overview')
+def bgp_faults_overview():
+    """Figures across every saved run. A fault counts as one try per run, and only when it was the
+    first thing done to that fabric: a later try would inherit wrong routes left by an earlier one."""
+    faults, by_hosts, stalls, splits = {}, {}, [], []
+    if INJECT_ROOT.exists():
+        for run in sorted(p for p in INJECT_ROOT.iterdir() if p.is_dir()):
+            scenarios = _read_json(run / 'scenarios.json') or {}
+            meta = _read_json(run / 'run.json') or {}
+            spines = (meta.get('experiment') or {}).get('spines')
+            hosts = (_read_json(run / 'injected_churn.json') or {}).get('hosts')
+            checks = _bgp_checks(run)
+            if checks and checks[0]['name'].startswith('bgp:'):
+                first = checks[0]
+                row = faults.setdefault(first['fault'], dict(fault=first['fault'], label=first['label'], tries=0, hits=0, worst=0, runs=[]))
+                row['tries'] += 1; row['hits'] += bool(first['problems']); row['worst'] = max(row['worst'], first['problems'])
+                row['runs'].append(run.name)
+                if first['fault'] == 'softin-spines' and spines == 2:
+                    size = by_hosts.setdefault(first['hosts'], dict(hosts=first['hosts'], tries=0, hits=0, worst=0))
+                    size['tries'] += 1; size['hits'] += bool(first['problems']); size['worst'] = max(size['worst'], first['problems'])
+            stall = scenarios.get('showstall')
+            if isinstance(stall, dict) and hosts:
+                held = (stall.get('longest_single_call_ms') or {}).get('default vtysh_read')
+                if held:
+                    stalls.append(dict(run_id=run.name, hosts=hosts, held_s=round(held / 1000, 2),
+                                       hold_time_s=(stall.get('hold_time_ms') or [None])[0] and stall['hold_time_ms'][0] / 1000,
+                                       sessions_dropped=sum((stall.get('session_drops') or {}).values())))
+            split = scenarios.get('vrfsplit')
+            if isinstance(split, dict) and split.get('pointed_at_two_vteps'):
+                two = split['pointed_at_two_vteps']
+                splits.append(dict(run_id=run.name, hosts=split.get('moves'), routes=split.get('remote_to_remote_routes'),
+                                   split_routes=two.get('routes'), median_s=round((two.get('median_ms') or 0) / 1000, 2),
+                                   max_s=round((two.get('max_ms') or 0) / 1000, 2)))
+    return dict(faults=sorted(faults.values(), key=lambda r: (-r['hits'] / r['tries'], -r['worst'], r['label'])),
+                softin_by_hosts=[by_hosts[k] for k in sorted(by_hosts)],
+                stalls=sorted(stalls, key=lambda r: r['hosts']), splits=splits)
+
+
+_spine_points = {}
+
+
+def _spine_point(run):
+    """Figures of one plain move (no fault) on a fresh fabric, for the spine-scaling graph."""
+    if run.name in _spine_points:
+        return _spine_points[run.name]
+    scenarios = _read_json(run / 'scenarios.json') or {}
+    names = list(scenarios)
+    point = None
+    variant = 'plain' if names[:1] == ['bgp:none'] else None
+    if variant and isinstance(scenarios['bgp:none'], dict):
+        record = scenarios['bgp:none']
+        dump = run / 'bgpdump-{:02d}-none-a'.format(names.index('bgp:none'))
+        # A first audit can catch routers still converging; the one 45 s later decides.
+        audit = _read_json(dump.with_name(dump.name[:-1] + 'b') / 'audit.json') or _read_json(dump / 'audit.json') or {}
+        meta = _read_json(run / 'run.json') or {}
+        spines = (meta.get('experiment') or {}).get('spines') or len(list(dump.glob('spine*.summary.json')))
+        leaf_paths = spine_paths = 0
+        for summary in dump.glob('*.summary.json'):
+            def received(node):
+                if isinstance(node, dict):
+                    return sum(v for k, v in node.items() if k == 'pfxRcd' and isinstance(v, int)) + \
+                        sum(received(v) for v in node.values())
+                return 0
+            count = received(_read_json(summary) or {})
+            if summary.name.startswith('spine'):
+                spine_paths += count
+            else:
+                leaf_paths += count
+        if record.get('kernel_correct_s') is not None and spines and not audit.get('problems'):
+            leaves = max(1, len(list(dump.glob('leaf*.summary.json'))))
+            point = dict(run_id=run.name, variant=variant, hosts=audit.get('hosts') or record.get('moves'), spines=int(spines),
+                         paths_per_leaf=round(leaf_paths / leaves), paths_fabric=leaf_paths + spine_paths,
+                         updates=sum((record.get('updates_received') or {}).values()),
+                         updates_leaf=round(sum(v for k, v in (record.get('updates_received') or {}).items()
+                                                if k.startswith('leaf')) / leaves),
+                         bgpd_cpu_s=round(sum((record.get('bgpd_cpu_s') or {}).values()), 1),
+                         converge_s=record.get('kernel_correct_s'), sessions_dropped=sum((record.get('session_drops') or {}).values()))
+    if (run / 'scenarios.json').exists() and time.time() - (run / 'scenarios.json').stat().st_mtime > 120:
+        _spine_points[run.name] = point  # finished runs do not change
+    return point
+
+
+@app.route('/bgp-faults/spine-scaling')
+def bgp_spine_scaling():
+    """Plain moves grouped by host count and spine count; several runs of one size are averaged."""
+    groups = {}
+    if INJECT_ROOT.exists():
+        for run in INJECT_ROOT.iterdir():
+            point = _spine_point(run) if run.is_dir() else None
+            if point and not point['sessions_dropped']:
+                groups.setdefault((point['variant'], point['hosts'], point['spines']), []).append(point)
+    sizes = {'plain': {}, 'loop': {}}
+    for (variant, hosts, spines), points in sorted(groups.items()):
+        row = dict(spines=spines, runs=len(points), run_ids=[p['run_id'] for p in points])
+        for key in ('paths_per_leaf', 'paths_fabric', 'updates', 'updates_leaf', 'bgpd_cpu_s', 'converge_s'):
+            values = [p[key] for p in points]
+            row[key] = round(sum(values) / len(values), 2)
+            row[key + '_range'] = [min(values), max(values)]
+        sizes[variant].setdefault(str(hosts), []).append(row)
+    return dict(sizes={h: rows for h, rows in sizes['plain'].items() if len(rows) >= 2},
+                routes=_spine_route_counts())
+
+
+def _spine_route_counts():
+    """Advertised and withdrawn routes per host move, from the runs made with BMP route mirroring
+    (one counted wave, no fault), by spine count."""
+    rows = {}
+    if INJECT_ROOT.exists():
+        for run in INJECT_ROOT.iterdir():
+            counts = (_read_json(INJECT_CACHE / run.name / 'inject_count.json') or _read_json(run / 'inject_count.json')) if run.is_dir() else None
+            meta = (_read_json(run / 'run.json') or {}).get('experiment') or {} if counts else {}
+            churn = _read_json(run / 'injected_churn.json') if counts else None
+            if not counts or not churn or (run / 'scenarios.json').exists() or (run / 'mrai.json').exists() or meta.get('profile') != 'bmp':
+                continue
+            moves = {w['wave']: w['moves'] for w in churn.get('waves', [])}
+            if any(m != churn['hosts'] for m in moves.values() if m):
+                continue  # only part of the robots moved (campaign/batch.sh); see /bgp-faults/batch-size
+            for c in counts:
+                if c.get('wave', -1) >= 0 and moves.get(c['wave']):
+                    n = moves[c['wave']]
+                    rows.setdefault((churn['hosts'], meta.get('spines')), []).append(
+                        dict(adverts=c.get('adverts', 0) / n, withdrawals=c.get('withdrawals', 0) / n,
+                             messages=c.get('update_messages', 0) / n))
+    out = {}
+    for (hosts, spines), items in sorted(rows.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)):
+        out.setdefault(str(hosts), []).append(dict(spines=spines, waves=len(items),
+            **{k: round(sum(i[k] for i in items) / len(items), 2) for k in ('adverts', 'withdrawals', 'messages')}))
+    return out
+
+
+@app.route('/bgp-faults/robot-traffic')
+def bgp_robot_traffic():
+    """BGP traffic for one move of every robot, by number of robots, 2 spines, no fault.
+    Advertised and withdrawn routes come from the BMP-mirrored runs; UPDATE messages received
+    by all routers come from the same moves with BMP off (BMP does not change BGP's own messages)."""
+    routes = {int(h): r for h, rows in _spine_route_counts().items() for r in rows if r['spines'] == 2}
+    updates = {s['hosts']: s['off']['updates'] for s in bgp_bmp_cost()['sizes']}
+    out = []
+    for hosts in sorted(set(routes) | set(updates)):
+        r = routes.get(hosts) or {}
+        out.append(dict(hosts=hosts,
+                        adverts_per_move=r.get('adverts'), withdrawals_per_move=r.get('withdrawals'),
+                        updates_per_move=updates.get(hosts),
+                        adverts=round(r['adverts'] * hosts) if r else None,
+                        withdrawals=round(r['withdrawals'] * hosts) if r else None,
+                        updates=round(updates[hosts] * hosts) if hosts in updates else None))
+    return dict(sizes=out)
+
+
+@app.route('/bgp-faults/projection')
+def bgp_projection():
+    """Proportional fabric sweep (1 spine per 4 leaves) fitted and projected to 16 spines, with the
+    sustained-rate runs and published capacity figures; see scaling_projection.py."""
+    from scaling_projection import projection
+    return projection()
+
+
+@app.route('/bgp-faults/batch-size')
+def bgp_batch_size():
+    """4,000 robots in the fabric, BMP on, 2 spines: what one robot's move costs when only part
+    of them move per round. Runs come from campaign/batch.sh ("BATCH <fraction> <run>" lines)."""
+    listed = Path(os.environ.get('EVPN_BATCH_LIST', '/tmp/overnight/batch.txt'))
+    out = []
+    lines = [l.split() for l in listed.read_text().splitlines() if l.startswith('BATCH ') and len(l.split()) == 3] if listed.exists() else []
+    for _, fraction, run_id in lines:
+        run = INJECT_ROOT / run_id
+        counts = _read_json(INJECT_CACHE / run_id / 'inject_count.json') or _read_json(run / 'inject_count.json')
+        churn = _read_json(run / 'injected_churn.json')
+        if not counts or not churn:
+            continue
+        waves = {w['wave']: w for w in churn.get('waves', []) if w.get('wave', -1) >= 0 and w.get('moves')}
+        per = [dict(moved=waves[c['wave']]['moves'], adverts=c.get('adverts', 0), withdrawals=c.get('withdrawals', 0),
+                    bmp_messages=c.get('update_messages', 0), updates=waves[c['wave']].get('updates_received'),
+                    converge_s=waves[c['wave']].get('converge_seconds'))
+               for c in counts if c.get('wave') in waves]
+        if not per:
+            continue
+        moved = sum(p['moved'] for p in per)
+        out.append(dict(run_id=run_id, fraction=float(fraction), hosts=churn['hosts'], moved_per_round=round(moved / len(per)), rounds=len(per),
+                        adverts_per_move=round(sum(p['adverts'] for p in per) / moved, 2),
+                        withdrawals_per_move=round(sum(p['withdrawals'] for p in per) / moved, 2),
+                        updates_per_move=round(sum(p['updates'] or 0 for p in per) / moved, 3) if all(p['updates'] is not None for p in per) else None,
+                        converge_s=round(sum(p['converge_s'] or 0 for p in per) / len(per), 2)))
+    out.sort(key=lambda r: r['moved_per_round'])
+    return dict(sizes=out)
+
+
+@app.route('/bgp-faults/packing')
+def bgp_packing():
+    """How full the UPDATE messages were in one plain move, by number of spines
+    (written by campaign/packing_probe.py from the BMP-mirrored spine runs)."""
+    rows = [r for r in (_read_json(p) for p in sorted(INJECT_CACHE.glob('*/packing.json'))) if r and r.get('mrai') is None]
+    best = {}
+    for r in rows:
+        best.setdefault((r['hosts'], r['spines']), r)
+    return dict(rows=[best[k] for k in sorted(best)])
+
+
+@app.route('/bgp-faults/mrai')
+def bgp_mrai():
+    """One move of 4,000 robots with the BGP wait timer (MRAI) at several values, per spine count.
+    Runs come from campaign/mrai.sh ("MRAI <spines> <seconds> <run>"); packing from packing_probe.py."""
+    listed = Path(os.environ.get('EVPN_MRAI_LIST', '/tmp/overnight/mrai.txt'))
+    out = []
+    lines = [l.split() for l in listed.read_text().splitlines() if l.startswith('MRAI ') and len(l.split()) == 4] if listed.exists() else []
+    for _, spines, seconds, run_id in lines:
+        pack = _read_json(INJECT_CACHE / run_id / 'packing.json')
+        churn = _read_json(INJECT_ROOT / run_id / 'injected_churn.json')
+        wave = next((w for w in (churn or {}).get('waves', []) if w.get('wave') == 0), None)
+        if not pack or not wave:
+            continue
+        out.append(dict(run_id=run_id, spines=int(spines), mrai_s=int(seconds), messages=pack['messages'], routes=pack['routes'],
+                        routes_per_message=pack['routes_per_message'], updates_received=wave.get('updates_received'),
+                        converge_s=wave.get('converge_seconds'), bgpd_cpu_s=wave.get('bgpd_cpu_seconds'), span_s=pack['span_s']))
+    # The earlier spine-sweep runs had no wait (MRAI 0): add them as extra 0 s samples to compare against.
+    for pack_path in sorted(INJECT_CACHE.glob('*/packing.json')):
+        pack = _read_json(pack_path)
+        run_id = pack_path.parent.name
+        if not pack or pack.get('mrai') is not None or pack.get('hosts') != 4000 or pack.get('spines') not in (4, 6) or any(r['run_id'] == run_id for r in out):
+            continue
+        churn = _read_json(INJECT_ROOT / run_id / 'injected_churn.json')
+        wave = next((w for w in (churn or {}).get('waves', []) if w.get('wave') == 0), None)
+        if wave:
+            out.append(dict(run_id=run_id, spines=pack['spines'], mrai_s=0, earlier=True, messages=pack['messages'], routes=pack['routes'],
+                            routes_per_message=pack['routes_per_message'], updates_received=wave.get('updates_received'),
+                            converge_s=wave.get('converge_seconds'), bgpd_cpu_s=wave.get('bgpd_cpu_seconds'), span_s=pack['span_s']))
+    out.sort(key=lambda r: (r['spines'], r['mrai_s'], r.get('earlier', False)))
+    # Average per spine count and wait, with the spread, for the charts.
+    groups = {}
+    for r in out:
+        groups.setdefault((r['spines'], r['mrai_s']), []).append(r)
+    points = []
+    for (sp, m), items in sorted(groups.items()):
+        point = dict(spines=sp, mrai_s=m, runs=len(items))
+        for k in ('messages', 'routes_per_message', 'converge_s', 'bgpd_cpu_s'):
+            vals = [i[k] for i in items if i.get(k) is not None]
+            if vals:
+                point[k] = round(sum(vals) / len(vals), 2); point[k + '_range'] = [min(vals), max(vals)]
+        points.append(point)
+    return dict(rows=out, points=points)
+
+
+def _mean(values):
+    values = [v for v in values if v is not None]
+    return round(sum(values) / len(values), 4) if values else None
+
+
+# Finding 5: the same 16 robots, 12 moves each 10 s apart, with zebra's DAD freeze on and off.
+DAD_ROOT = Path(os.environ.get('EVPN_DAD_ROOT', '/tmp/capstone-auto'))
+DAD_RUNS = (('f7cb581bd0ea', 'on'), ('6b98840ab610', 'on'), ('0e87607becf2', 'off'))
+_dad_cache = {}
+
+
+def _dad_run(run_id):
+    """Live-checker timeline of one run: wrong robot entries on any leaf every ~5 s, seconds from the first move."""
+    if run_id in _dad_cache:
+        return _dad_cache[run_id]
+    path = DAD_ROOT / run_id / 'observations.jsonl'
+    if not path.exists():
+        return None
+    rows = []
+    with path.open() as stream:
+        for line in stream:
+            if '"consistency"' in line or '"dad_event"' in line or '"move"' in line or '"isDetectionFreeze"' in line:
+                rows.append(json.loads(line))
+    moves = [r['elapsed'] for r in rows if r.get('kind') == 'move' and r.get('phase') == 'started']
+    if not moves:
+        return None
+    t0 = min(moves)
+    dad = sorted(r['elapsed'] - t0 for r in rows if r.get('kind') == 'dad_event')
+    freeze = next((r['raw'] for r in rows if r.get('source') == 'dad' and isinstance(r.get('raw'), dict)), {})
+    out = dict(run_id=run_id, robots=16, moves=len(moves), last_move_s=round(max(moves) - t0, 1),
+               dad_first_s=round(dad[0], 1) if dad else None, dad_last_s=round(dad[-1], 1) if dad else None, dad_warnings=len(dad),
+               freeze=bool(freeze.get('isDetectionFreeze')), freeze_s=freeze.get('detectionFreezeTime'),
+               max_moves=freeze.get('maxMoves'), detection_s=freeze.get('detectionTime'),
+               checks=[dict(t=round(r['elapsed'] - t0, 1), wrong=r['count'],
+                            ip=sum(m.get('kind') == 'ip' for m in r['mismatches']),
+                            mac=sum(m.get('kind') != 'ip' for m in r['mismatches'])) for r in rows if r.get('kind') == 'consistency'])
+    _dad_cache[run_id] = out
+    return out
+
+
+@app.route('/bgp-faults/dad')
+def bgp_dad():
+    runs = []
+    for run_id, freeze in DAD_RUNS:
+        r = _dad_run(run_id)
+        if r:
+            runs.append(dict(r, setting=freeze))
+    return dict(runs=runs)
+
+
+@app.route('/bgp-faults/host-scaling')
+def bgp_host_scaling():
+    """Repeated moves at a fixed pace, by number of hosts: messages per move and how far behind leaves fall."""
+    rows = {}
+    if INJECT_ROOT.exists():
+        for run in INJECT_ROOT.iterdir():
+            scenarios = _read_json(run / 'scenarios.json') if run.is_dir() else None
+            spines = ((_read_json(run / 'run.json') or {}).get('experiment') or {}).get('spines') if scenarios else None
+            for name, record in (scenarios or {}).items():
+                # Only runs of the corrected replay (it also audits the tables at the end).
+                # Only runs recorded with campaign/fdbmon.py (bridge monitor lost events at scale).
+                if name.startswith('stale') and isinstance(record, dict) and 'monitor_overflows' in record and spines == 2:
+                    # campaign/stale_replay.py re-analyses saved logs with the current replay (adds catch_up).
+                    redo = _read_json(INJECT_CACHE / run.name / 'stale_replay.json') or {}
+                    rows.setdefault((record['period_s'], record['waves'], record['hosts'], float(record.get('talk_every_s') or 0)), []).append(
+                        dict(record, run_id=run.name, catch_up=record.get('catch_up') or redo.get('catch_up'), late_check=record.get('late_check')))
+    out = {}
+    for (period, waves, hosts, talk), items in sorted(rows.items()):
+        last = items[-1]
+        key = '{:g}/{}'.format(period, waves) + ('/traffic/{:g}'.format(talk) if talk else '')
+        out.setdefault(key, []).append(dict(period_s=period, talk_every_s=talk or None,
+            kernel_wrong_at_end=max(sum(i['kernel_wrong_at_end'].values()) for i in items),
+            bgp_problems_at_end=max(i.get('bgp_problems_at_end') or 0 for i in items),
+            returns_to_first_leaf=last.get('returns_to_first_leaf'),
+            hosts=hosts, runs=len(items), run_ids=[i['run_id'] for i in items], waves=last['waves'], moves=last['moves'],
+            updates_per_move=round(sum(i['updates_per_move'] for i in items) / len(items), 3),
+            bgpd_cpu_ms_per_move=round(sum(i['bgpd_cpu_ms_per_move'] for i in items) / len(items), 3),
+            stale_median_s=max(i['stale_seconds']['median'] or 0 for i in items),
+            stale_p95_s=max(i['stale_seconds']['p95'] or 0 for i in items),
+            stale_max_s=max(i['stale_seconds']['max'] or 0 for i in items),
+            share_two_or_more=max(i['share_two_or_more'] or 0 for i in items),
+            share_three_or_more=max(i['pairs_behind']['three_or_more'] / i['pairs'] for i in items),
+            never_caught_up=max(i['never_caught_up'] for i in items),
+            converged_after_last_wave_s=last['converged_after_last_wave_s'], session_drops=sum(i['session_drops'] for i in items),
+            monitor_overflows=sum(i.get('monitor_overflows') or 0 for i in items),
+            moves_per_s=round(hosts / period, 1),
+            caught_within_period=_mean([(i.get('catch_up') or {}).get('share_within_period') for i in items]),
+            caught_before_next=_mean([(i.get('catch_up') or {}).get('share_before_next_move') for i in items]),
+            catch_up_median_s=last.get('catch_up', {}) and (last.get('catch_up') or {}).get('median_s'),
+            late_check=next((i['late_check'] for i in reversed(items) if i.get('late_check')), None)))
+    return dict(periods=out)
+
+
+@app.route('/bgp-faults/bmp-cost')
+def bgp_bmp_cost():
+    """The same two plain waves with BMP route mirroring off and on. Only runs without scenarios
+    and with exactly two move waves are compared, and only sizes that have both."""
+    rows = {}
+    # campaign/bmpcost.sh lists the runs it made; when that list exists only those are compared.
+    listed = Path(os.environ.get('EVPN_BMPCOST_LIST', '/tmp/overnight/bmpcost.txt'))
+    wanted = {line.split()[3] for line in listed.read_text().splitlines() if line.startswith('BMPCOST ') and len(line.split()) > 3} if listed.exists() else None
+    if INJECT_ROOT.exists():
+        for run in INJECT_ROOT.iterdir():
+            if wanted is not None and run.name not in wanted:
+                continue
+            churn = _read_json(run / 'injected_churn.json') if run.is_dir() and not (run / 'scenarios.json').exists() else None
+            meta = (_read_json(run / 'run.json') or {}).get('experiment') or {} if churn else {}
+            waves = [w for w in (churn or {}).get('waves', []) if w.get('wave', -1) >= 0 and w.get('converge_seconds')]
+            if len(waves) != 2 or meta.get('spines') != 2 or meta.get('profile') not in ('reference', 'bmp'):
+                continue
+            moves = sum(w['moves'] for w in waves)
+            rows.setdefault((churn['hosts'], meta['profile']), []).append(dict(
+                run_id=run.name, bgpd_ms=1000 * sum(w['bgpd_cpu_seconds'] for w in waves) / moves,
+                zebra_ms=1000 * sum(w['zebra_cpu_seconds'] for w in waves) / moves,
+                converge_s=sum(w['converge_seconds'] for w in waves) / len(waves),
+                updates=sum(w['updates_received'] for w in waves) / moves))
+    out = []
+    for hosts in sorted({h for h, _ in rows}):
+        if (hosts, 'reference') in rows and (hosts, 'bmp') in rows:
+            row = dict(hosts=hosts)
+            for profile, label in (('reference', 'off'), ('bmp', 'on')):
+                items = rows[(hosts, profile)]
+                row[label] = dict(runs=len(items), run_ids=[i['run_id'] for i in items],
+                                  **{k: round(sum(i[k] for i in items) / len(items), 3) for k in ('bgpd_ms', 'zebra_ms', 'converge_s', 'updates')})
+            out.append(row)
+    return dict(sizes=out)
+
+
+@app.route('/bgp-faults/run', methods=['POST'])
+def bgp_faults_run():
+    global experiment_process, experiment_started_utc, experiment_settings, experiment_stopping, TEST_LOG
+    body = request.get_json(silent=True) or {}
+    try:
+        hosts, spines, tries = int(body.get('hosts', 4000)), int(body.get('spines', 2)), int(body.get('tries', 1))
+    except (TypeError, ValueError):
+        return {'error': 'Hosts, spines and tries must be numbers.'}, 400
+    fault = str(body.get('fault', ''))
+    if fault not in BGP_FAULT_INFO:
+        return {'error': 'Unknown fault. Choose from: ' + ', '.join(BGP_FAULT_INFO)}, 400
+    if not 100 <= hosts <= 16000 or hosts % 4:
+        return {'error': 'Hosts must be a multiple of 4 between 100 and 16,000.'}, 400
+    if not 1 <= spines <= 4 or not 1 <= tries <= 3:
+        return {'error': 'Spines must be 1 to 4 and tries 1 to 3.'}, 400
+    settings = Experiment.parse(dict(robots=4, active=4, leaves=4, spines=spines, cycles=1, interval=10,
+                                     recovery=5, pattern='burst', profile='reference', capture=False,
+                                     mobility='prewired'))
+    with experiment_lock:
+        if experiment_process and experiment_process.poll() is None or test_is_running():
+            return {'error': 'A lab test is running. Wait for it to finish before starting another.'}, 409
+        INJECT_ROOT.mkdir(parents=True, exist_ok=True)
+        INJECT_CACHE.mkdir(parents=True, exist_ok=True)
+        # Each try moves every host once more; four moves keep hosts under duplicate-address detection.
+        env = dict(os.environ, CAPSTONE_EXPERIMENT=json.dumps(settings.as_dict()), MOBILITY_HOLD_SECONDS='0',
+                   ENABLE_LIVE_ROUTE_GRAPH='false', EVPN_MONITOR_OUTPUT=str(INJECT_ROOT),
+                   CAPSTONE_INJECT_HOSTS=str(hosts), CAPSTONE_INJECT_WAVES='0', CAPSTONE_INJECT_TIMEOUT='400',
+                   CAPSTONE_INJECT_SCENARIOS=','.join(['bgp:' + fault] * tries),
+                   CAPSTONE_ZEBRA_OPTS='-s 90000000', CAPSTONE_DEFER_BMP='1', CAPSTONE_SKIP_BMP_DECODE='1')
+        test_log_path, stream = _fresh_log()
+        TEST_LOG = test_log_path
+        experiment_process = subprocess.Popen(['sudo', '-n', '-E', 'pytest', '-s', TEST_FILE],
+            cwd=os.path.dirname(TEST_DIR), env=env, stdin=subprocess.DEVNULL,
+            stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+        experiment_started_utc = time.time()
+        experiment_settings = dict(kind='bgp-fault', hosts=hosts, spines=spines, fault=fault, tries=tries)
+        experiment_stopping = False
+        (INJECT_CACHE / 'last_stop.txt').unlink(missing_ok=True)
+        threading.Thread(target=_guard_memory, args=(experiment_process,), daemon=True).start()
+    return {'status': 'starting', 'settings': experiment_settings}, 202
+
+
 @app.route('/experiments/stop', methods=['POST'])
 def experiment_stop():
     global experiment_stopping

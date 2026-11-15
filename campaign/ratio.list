@@ -1,0 +1,5 @@
+# label spines leaves hosts   (250 robots per leaf, 1 spine per 4 leaves)
+s1-l4   1 4  1000
+s2-l8   2 8  2000
+s3-l12  3 12 3000
+s4-l16  4 16 4000

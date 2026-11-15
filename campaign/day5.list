@@ -1,0 +1,3 @@
+timers-8k-b 8000 2 bgpdebuglight,timers:1/3,bgp:none,bgp:none
+timers-8k-c 8000 2 bgpdebuglight,timers:1/3,bgp:none,bgp:none
+timers-4k-b 4000 2 bgpdebuglight,timers:1/3,bgp:none,bgp:none

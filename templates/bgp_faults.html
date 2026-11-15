@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobility Lab · BGP faults</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='experiments.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='injected.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='bgp_faults.css') }}"></head>
+<body>
+<aside class="sidebar"><a class="brand" href="/experiments"><span class="brand-icon">▦</span> MOBILITY LAB</a><div class="nav-label">WORKSPACE</div><a class="nav-item" href="/experiments">◈ <span>Control plane</span></a><a class="nav-item" href="/injected">⇶ <span>Injected churn</span></a><a class="nav-item active" href="/bgp-faults">⚠ <span>BGP faults</span></a><a class="nav-item" href="/experiments/control-plane">▤ <span>Control-plane graphs</span></a><a class="nav-item" href="/">◇ <span>Classic topology</span></a><a class="nav-item" href="/mac-dad">≋ <span>Detailed diagnostics</span></a><div class="sidebar-bottom"><span class="small-dot"></span> FRR / EVPN<br><small>bgpd under host moves</small></div></aside>
+<main>
+<header><div><div class="eyebrow">BGP FAULTS</div><h1>Did bgpd end up right<span class="title-dot">?</span></h1><p>Thousands of robots (injected hosts) move between leaves. We measure what that costs BGP, and whether bgpd ends up with every robot in the right place.</p></div><span id="connection" class="status-pill">Connecting</span></header>
+<div class="tabs" role="tablist">
+  <button role="tab" data-tab="summary" aria-selected="true">Summary</button>
+  <button role="tab" data-tab="spines" aria-selected="false">More spines</button>
+  <button role="tab" data-tab="hosts" aria-selected="false">More robots</button>
+  <button role="tab" data-tab="bmp" aria-selected="false">BMP cost</button>
+  <button role="tab" data-tab="proj" aria-selected="false">Scaling projection</button>
+  <button role="tab" data-tab="inspect" aria-selected="false">Inspect a run</button>
+</div>
+
+<div id="tab-summary" class="tab-body">
+<section class="panel" id="overview-panel"><div class="panel-heading"><div><h2>Which faults left wrong routes behind</h2><p>Each row is one thing done to bgpd during a move. The grey bar is how many times it was tried; the orange part is how many of those ended with wrong routes.</p></div></div>
+  <div class="big-chart" id="ov-faults"></div>
+  <p class="table-note" id="ov-clean"></p>
+  <dl class="how"><div><dt>How we measured</dt><dd>A fresh fabric learns the robots, then every robot moves one leaf. Partway through, one command is run against bgpd (for example <code>clear bgp l2vpn evpn * soft in</code>). After everything settles, a script compares every router's BGP table, VRF routes and kernel forwarding table with where each robot really is.</dd></div><div><dt>What it means</dt><dd>Orange means bgpd was still wrong after the network should have settled. Nothing repairs it until some later change touches those routes.</dd></div><div><dt>Why it matters for BGP</dt><dd>A wrong EVPN route sends a robot's traffic to a leaf it has left. These are routine operator commands, so they should never cost correctness.</dd></div></dl>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>The main fault gets likelier as robots are added</h2><p>Soft inbound clear on both spines during a move, 2 spines. Same reading: orange is tries that ended with wrong routes.</p></div></div>
+  <div class="big-chart" id="ov-hosts"></div>
+  <p class="table-note">A fault is counted once per run, and only when it was the first thing done to a freshly built fabric.</p>
+  <dl class="how"><div><dt>How we measured</dt><dd>The same soft inbound clear on both spines during a move, repeated at different robot counts.</dd></div><div><dt>What it means</dt><dd>Where orange first appears is the size at which the fault starts to bite. Bigger tables make the refresh last longer, which widens the window for the race (Finding 9: withdrawals queued for a peer are lost when its update group splits).</dd></div><div><dt>Why it matters for BGP</dt><dd>The bug depends on timing and gets likelier with scale, so a small lab hides it.</dd></div></dl>
+</section>
+<details class="panel measurement-note"><summary>Two more measurements (no wrong routes, only delay)</summary>
+  <h3 class="sub">One show command holds bgpd's main thread</h3><p>Longest time a single show command held bgpd, by number of robots.</p><div class="big-chart" id="ov-stall"></div>
+  <dl class="how"><div><dt>How we measured</dt><dd>A large <code>show</code> command (such as <code>show bgp l2vpn evpn</code>) is run while robots move, and we time how long bgpd's main thread stops answering.</dd></div><div><dt>What it means</dt><dd>While held, bgpd handles no updates at all; the hold grows with the number of robots. Keepalives are sent from a separate thread, so sessions stay up.</dd></div><div><dt>Why it matters for BGP</dt><dd>Monitoring scripts that poll big show commands delay convergence, and with short hold timers they risk dropping sessions.</dd></div></dl>
+  <h3 class="sub">Host routes pointing at two leaves during a move</h3><p>Tenant-VRF routes on leaf1 that listed the old and the new leaf together.</p><div id="ov-split" class="ov-stats"></div>
+  <dl class="how"><div><dt>How we measured</dt><dd>leaf1's tenant-VRF routing table is sampled while every robot moves.</dd></div><div><dt>What it means</dt><dd>For about a second a robot's IP route lists both the old and the new leaf, so part of its traffic still goes to the old leaf.</dd></div><div><dt>Why it matters for BGP</dt><dd>It clears by itself, but packets are lost during that window on every move.</dd></div></dl>
+</details>
+</div>
+
+<div id="tab-spines" class="tab-body" hidden>
+<section class="panel" id="spine-panel"><div class="panel-heading"><div><h2>What more spines cost</h2><p>The same plain move of every robot, no fault. Only the number of spines changes. <span id="spine-size-note"></span></p></div><div class="run-picker" id="spine-picker" hidden><label for="spine-hosts">Robots</label><select id="spine-hosts" aria-label="Number of robots"></select></div></div>
+  <div id="spine-metrics" class="check-list" role="group" aria-label="What to plot"></div>
+  <p id="spine-summary" class="fault-summary"></p>
+  <div class="legend fabric-legend"><span><i class="ln solid"></i>measured</span><span><i class="ln dash"></i>if it only grew in step with the number of spines</span></div>
+  <div class="big-chart" id="spine-chart" role="img" aria-label="Cost against number of spines"></div>
+  <dl class="how"><div><dt>How we measured</dt><dd>The same single move of every robot on a fresh fabric with 1 to 10 spines and no fault. UPDATE counts come from every router's neighbor counters, CPU from /proc, and convergence is the time until every leaf's kernel is right.</dd></div><div><dt>What it means</dt><dd>The dashed line is what the cost would be if it rose in step with the spines. Where the measured line is above it, each extra spine costs more than the one before.</dd></div><div><dt>Why it matters for BGP</dt><dd>Adding spines for capacity or redundancy multiplies the BGP work on every router. This is the control-plane price of a wider fabric.</dd></div></dl>
+  <div id="spine-routes-wrap" hidden><h3 class="sub pad">Split into advertisements and withdrawals</h3><p class="pad">Routes advertised and withdrawn for each robot that moves, counted with BMP route mirroring.</p>
+  <div class="legend fabric-legend"><span><i class="sq off"></i>advertisements</span><span><i class="sq on"></i>withdrawals</span></div>
+  <div class="big-chart" id="spine-routes"></div><p class="fault-summary pad" id="spine-routes-note"></p>
+  <dl class="how"><div><dt>How we measured</dt><dd>BMP route mirroring: every router sends a copy of each UPDATE it receives to a collector, and we decode and count the robot routes. One round, 4,000 robots.</dd></div><div><dt>What it means</dt><dd>Routes grow exactly with the spines: 18 per spine for each robot that moves, so 6 times the spines gives 6 times the routes. UPDATE messages grow much faster because each message carries fewer routes as spines are added; the section below shows why.</dd></div><div><dt>Why it matters for BGP</dt><dd>The extra cost is not more routes but worse packing: more messages, each with its own processing overhead.</dd></div></dl></div>
+  <div id="pack-wrap" data-has="no" hidden><h3 class="sub pad">Why messages grow faster than routes</h3>
+  <p class="pad">Routes per UPDATE message during one move of all 4,000 robots. "Route copies" counts advertisements plus withdrawals at every router that received them. These routers use BGP extended messages (up to 65,535 bytes, about 1,770 routes), not the classic 4,096 bytes (about 110 routes).</p>
+  <div class="big-chart" id="pack-chart"></div>
+  <div class="table-wrap pad"><table id="pack-table"><thead><tr><th>Spines</th><th>BGP sessions</th><th title="Advertisements plus withdrawals, counted at every router that received them">Route copies (adverts + withdrawals)</th><th>UPDATE messages</th><th>Routes per message</th><th>How long the move took</th></tr></thead><tbody></tbody></table></div>
+  <dl class="how"><div><dt>How we measured</dt><dd>Every UPDATE mirrored by BMP during one round was decoded and counted per session: routes in it, its size in bytes (a message near the 65,535-byte limit counts as full; these routers use BGP extended messages, so the limit is not the classic 4,096 bytes), and when it arrived. Script: <code>campaign/packing_probe.py</code>.</dd></div>
+  <div><dt>What it means</dt><dd>Routes rise in step with the spines, but in our lab messages rise roughly with the square (×3, ×16, ×40 at 2, 4 and 6 spines). bgpd sends updates to each session in regular cycles, not when a batch is full. More spines mean more sessions and a longer move, so the same routes go out over more cycles in smaller messages. Differing attributes are ruled out: every session had the same 4 attribute groups at every spine count. Making bgpd wait 1 s between cycles cut messages tenfold at 4 spines, which supports this. How much of the longer move is BGP's per-spine processing and how much is our lab's shared CPUs is not yet separated, so the exact curve may be flatter on real hardware.</dd></div>
+  <div><dt>Why it matters for BGP</dt><dd>Each message has a fixed processing cost, so poorer packing makes bgpd slower, which likely makes the next batches smaller again (a probable feedback loop, not yet proven).</dd></div></dl>
+  </div>
+  <div id="mrai-wrap" data-has="no" hidden><h3 class="sub pad">Does waiting longer between UPDATEs help?</h3>
+  <p class="pad">The same move of 4,000 robots at 4 and 6 spines, with bgpd told to wait 0, 1, 2 or 5 s between UPDATE runs to each peer. Each point is the average of its runs (hover for the range); the table lists every run, including the earlier spine runs, which had no wait.</p>
+  <div class="legend fabric-legend"><span><i class="ln solid"></i>4 spines</span><span><i class="ln worst"></i>6 spines</span></div>
+  <div class="big-chart" id="mrai-msgs"></div>
+  <div class="big-chart" id="mrai-time"></div>
+  <div class="big-chart" id="mrai-cpu"></div>
+  <div class="table-wrap pad"><table id="mrai-table"><thead><tr><th>Spines</th><th>Wait</th><th>UPDATE messages</th><th>Routes per message</th><th title="Advertisements plus withdrawals, counted at every router that received them">Route copies (adverts + withdrawals)</th><th>Every leaf right after</th><th>bgpd CPU</th></tr></thead><tbody></tbody></table></div>
+  <p class="tab-empty pad" id="mrai-empty">These runs are queued; the charts fill in as they finish.</p>
+  <dl class="how"><div><dt>How we measured</dt><dd><code>neighbor fabric advertisement-interval N</code> on every router before the robots are learned (FRR accepts whole seconds only; the lab's datacenter defaults use 0). One move with BMP on; messages and routes per message decoded from the mirrored UPDATEs, time until every leaf's kernel is right.</dd></div>
+  <div><dt>What it means</dt><dd>A longer wait lets more routes collect, so fewer and fuller messages. If a short wait also makes the whole move finish sooner, the feedback loop is real: the flood of small messages was itself slowing bgpd down.</dd></div>
+  <div><dt>Why it matters for BGP</dt><dd>It is the trade-off an operator controls: each wait adds delay on every hop, against less work for every router.</dd></div></dl>
+  </div>
+  <details class="inner"><summary>Show the numbers</summary><div class="table-wrap"><table id="spine-table"><thead></thead><tbody></tbody></table></div>
+  <p class="table-note">Each point is a plain move on a freshly built fabric (averaged where there is more than one run). Times and CPU describe this VM, where all routers share 4 CPUs; route counts do not depend on the hardware, message counts partly do.</p></details>
+</section>
+</div>
+
+<div id="tab-hosts" class="tab-body" hidden>
+<p class="tab-intro">No fault here: robots (injected hosts) just move between leaves, 2 spines. The stale-position test below is deliberately brutal: every robot changes leaf every 5 s, all at once, so 4,000 robots means 800 moves per second. A real warehouse moves far fewer, staggered. Read it as the fabric's capacity in moves per second. One run per size so far.</p>
+<section class="panel"><div class="panel-heading"><div><h2>BGP routes for one move of every robot</h2><p>Routes advertised and withdrawn across the fabric while every robot moves once, counted with BMP.</p></div></div>
+  <div class="legend fabric-legend"><span><i class="sq off"></i>advertisements</span><span><i class="sq on"></i>withdrawals</span></div>
+  <div class="big-chart" id="robot-routes"></div>
+  <p class="fault-summary" id="robot-routes-note"></p>
+  <dl class="how"><div><dt>How we measured</dt><dd>BMP route mirroring during the BMP-on runs: every robot moves once per round, 2 spines. Counted per round and multiplied out to the whole fabric.</dd></div><div><dt>What it means</dt><dd>A straight line: every robot that moves costs the same 36 advertisements and 36 withdrawals at 2 spines, however many robots there are.</dd></div><div><dt>Why it matters for BGP</dt><dd>The volume of routes is predictable. The problems that appear at scale come from timing and processing, not from more routes per move.</dd></div></dl>
+  <details class="inner"><summary>Where 18 routes per spine come from</summary>
+  <p>A robot has two EVPN routes (its MAC, and its MAC with its IP). When it moves, BMP sees, for each spine:</p>
+  <ul><li><b>2</b>: the new leaf announces the two routes to the spine.</li>
+  <li><b>8</b>: the spine passes them to the four monitored leaves (2 each). One of those is the new leaf getting its own routes back, which it drops.</li>
+  <li><b>8</b>: the four other leaves pass them back to the spine (2 each), which drops them because the path already contains the spine's AS.</li></ul>
+  <p>That is 18 advertisements per spine (36 at 2 spines, 108 at 6), and the old leaf's withdrawal travels the same paths: 18 withdrawals per spine. BMP counts what a router receives before it filters, so the copies that are dropped are counted too.</p></details>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>BGP UPDATE messages for one move of every robot</h2><p>UPDATE messages received by all routers added together. One message can carry many routes.</p></div></div>
+  <div class="big-chart" id="robot-msgs"></div>
+  <p class="fault-summary" id="robot-msgs-note"></p>
+  <dl class="how"><div><dt>How we measured</dt><dd>The "UPDATE messages received" counters on every router, read before and after each round and added together, from the BMP-off runs.</dd></div><div><dt>What it means</dt><dd>How many messages it took to carry those routes. Each robot that moves changes 72 routes at 2 spines, but each message packs many robots' routes, so the count stays close to one message per robot.</dd></div><div><dt>Why it matters for BGP</dt><dd>bgpd's work is driven largely by messages. If messages per robot stay flat, bgpd scales in a straight line as robots are added.</dd></div></dl>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>Moving fewer robots per round</h2><p>4,000 robots in the fabric, but only some of them move each round (2 rounds, BMP on). Cost per robot that moved.</p></div></div>
+  <div class="legend fabric-legend"><span><i class="sq off"></i>advertisements</span><span><i class="sq on"></i>withdrawals</span></div>
+  <div class="big-chart" id="batch-routes"></div>
+  <h3 class="sub pad">UPDATE messages per robot that moved</h3>
+  <div class="big-chart" id="batch-msgs"></div>
+  <p class="fault-summary" id="batch-note"></p>
+  <dl class="how"><div><dt>How we measured</dt><dd>4,000 robots in the fabric, with 100, 500, 1,000, 2,000 or all 4,000 moving per round (BMP on, 2 spines, 2 rounds). Routes and messages divided by the robots that actually moved.</dd></div><div><dt>What it means</dt><dd>If routes per robot stay flat, moving fewer at a time saves no routes. If messages per robot rise for small batches, bgpd packs fewer routes into each message.</dd></div><div><dt>Why it matters for BGP</dt><dd>Real robots move a few at a time, not all at once, so a trickle can cost more messages per move than a bulk test suggests.</dd></div></dl>
+  <p class="tab-empty" id="batch-empty">These runs are queued; the charts fill in as they finish.</p>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>Repeated moves: traffic behavior</h2><p>This selection applies to the two charts below.</p></div><div class="run-picker"><label for="host-traffic-mode">Robots</label><select id="host-traffic-mode"><option value="silent">Silent robots</option><option value="traffic">Robots sending traffic</option></select></div></div><p class="pad" id="host-traffic-note"></p></section>
+<section class="panel"><div class="panel-heading"><div><h2>Leaves still showing an old position two moves later</h2><p>Every robot moves once every 5 s, three times. For each robot on each leaf: was the leaf still pointing at an older position after the robot had already moved again?</p></div></div>
+  <div class="big-chart" id="host-behind"></div>
+  <p class="fault-summary" id="host-behind-note"></p>
+  <dl class="how"><div><dt>How we measured</dt><dd>Every robot moves every 5 s, three times. A recorder on each leaf logs every forwarding-table change with a timestamp (netlink, 64 MB buffer, checked to drop nothing), and the log is replayed against each robot's true position.</dd></div><div><dt>What it means</dt><dd>The bar is the share of robot-and-leaf pairs where the leaf still held an older position after the robot had already moved again. The note above says from which size some leaves stay wrong after the moves stop.</dd></div><div><dt>Why it matters for BGP</dt><dd>A stale entry sends traffic to the wrong leaf. The ones that never recover come from a tie in EVPN MAC mobility: the new leaf has not yet heard of the previous move, so it picks the same sequence number, and RFC 7432 gives a tie to the lower VTEP address, which can be the old leaf. This is the EVPN protocol and zebra, not a bgpd defect. Select Robots sending traffic to examine whether periodic frames help entries recover. Those runs use 300-second MAC ageing; silent runs use one-day ageing, so this compares both traffic behavior and ageing settings, not traffic alone.</dd></div></dl>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>Leaves that caught up within five seconds</h2><p>For every move and every other leaf: did that leaf point at the robot's new leaf within 5 s, before the next move?</p></div></div>
+  <div class="big-chart" id="host-stale"></div>
+  <p class="fault-summary" id="host-stale-note"></p>
+  <dl class="how"><div><dt>How we measured</dt><dd>From the same recordings. For each move, the robot's new leaf is left out (it learns the robot locally at once); each of the other three leaves is timed from the move until its entry points at the new leaf. A leaf that never got there before the robot moved again, or before the test ended, counts as not caught up. Nothing is dropped.</dd></div>
+  <div><dt>What it means</dt><dd>100% means the fabric kept up with the pace of moves. Below that, leaves were still forwarding to an old position when the robot moved on.</dd></div>
+  <div><dt>Why it matters for BGP</dt><dd>It turns into a capacity: the number of robot moves per second this fabric absorbs. That number can be compared with a real site, which moves far fewer robots, staggered over time.</dd></div></dl>
+</section>
+<section class="panel" id="dad-panel" hidden><div class="panel-heading"><div><h2>Duplicate-address detection: with freeze on, moving robots lose their IP for good</h2><p>16 real robot hosts, each moving 12 times, 10 s apart. Moving that fast trips zebra's duplicate-address detection (5 moves within 180 s). The same run with the freeze option on and off.</p></div></div>
+  <div class="legend fabric-legend"><span><i class="ln worst"></i>freeze on (30 s)</span><span><i class="ln solid"></i>freeze off (FRR's default)</span><span><i class="sw band"></i>robots moving</span></div>
+  <div class="big-chart" id="dad-chart"></div>
+  <p class="fault-summary" id="dad-note"></p>
+  <dl class="how"><div><dt>How we measured</dt><dd>A live checker compared every leaf's zebra MAC and ARP tables with each robot's real leaf every 5 to 6 s (16 robots × 4 leaves × MAC and IP = 128 entries). The moment DAD fired comes from zebra's "detected as duplicate" warnings. Real robot hosts that send traffic, not injected ones.</dd></div>
+  <div><dt>What it means</dt><dd>With freeze off, DAD only warns: a few entries are briefly wrong right after a move and then every leaf is right. With freeze on, zebra stops installing the flagged robots, so wrong entries jump and stay up while frozen. When the freeze ends, the old leaf withdraws the frozen IP and every leaf deletes it, the robot's current leaf included, and nothing re-learns it: those IP entries stay missing or stale until the robot next sends ARP.</dd></div>
+  <div><dt>Why it matters for BGP</dt><dd>In EVPN, a robot that legitimately moves fast looks just like a duplicate address. Turning on freeze, a setting meant to protect the network, makes those robots unreachable by IP. This is Finding 5 in the findings note: a zebra defect in freeze recovery, reproduced twice.</dd></div></dl>
+</section>
+<section class="panel" id="robot-wait-panel">
+<div class="panel-heading"><div><h2>Can waiting one second reduce BGP work?</h2><p>Measured separately: 4,000 robots moving once, 4 or 6 spines, BMP on. Compare 0 s with 1 s below; these are not the repeated-move tests above.</p></div></div>
+<p class="fault-summary pad" id="robot-wait-summary">Loading saved wait-timer measurements…</p>
+<div class="legend fabric-legend"><span><i class="ln s0"></i>4 spines</span><span><i class="ln s2"></i>6 spines</span></div>
+<h3 class="sub pad">Messages sent</h3><div class="big-chart" id="robot-mrai-msgs"></div>
+<h3 class="sub pad">Time until every leaf has the right robot location</h3><div class="big-chart" id="robot-mrai-time"></div>
+<h3 class="sub pad">Total BGP CPU work</h3><div class="big-chart" id="robot-mrai-cpu"></div>
+<dl class="how"><div><dt>How we measured</dt><dd>The BGP advertisement interval (MRAI) is set to 0, 1, 2 or 5 seconds on every router. It spaces advertisement runs; it is not a fixed one-second delay on every message. Each nonzero setting has one run per spine count. Hover over points for sample counts and ranges; zero-second points also include earlier baseline runs.</dd></div>
+<div><dt>What it means</dt><dd>Waiting lets several routes share an UPDATE message. Less message processing can help a busy fabric catch up, but waiting can also delay a robot's new location. Compare convergence and CPU as well as message count. This sweep does not establish the benefit during continuous moves.</dd></div>
+<div><dt>Will DAD events fall?</dt><dd>Not necessarily. Duplicate-address detection counts MAC moves at each leaf, not UPDATE packets. Packing the same moves into fewer packets does not remove those moves. With moves 5 or 10 seconds apart, a one-second timer need not hide any move. Very rapid changes might be coalesced, but fewer DAD events have not been measured here. This timer does not fix the DAD freeze-recovery defect.</dd></div></dl>
+</section>
+<section class="panel" id="robot-dad-wait-panel">
+<div class="panel-heading"><div><h2>Does a one-second BGP timer reduce duplicate-MAC flags?</h2><p>A separate repeated-move experiment: 400 and 2,000 injected robots, 2 spines, 12 rounds targeting 5 seconds apart. Two repeats with each timer; BMP off and DAD settings unchanged.</p></div></div>
+<p id="robot-dad-wait-status" class="fault-summary pad" role="status">Loading comparison status…</p>
+<div class="legend fabric-legend"><span>Teal: 0 s timer</span><span>Orange: 1 s timer</span></div>
+<h3 class="sub pad">400 robots</h3><div class="big-chart" id="robot-dad-wait-400"></div>
+<h3 class="sub pad">2,000 robots</h3><div class="big-chart" id="robot-dad-wait-2000"></div>
+<div class="table-wrap pad"><table id="robot-dad-wait-table"><thead><tr><th>Robots</th><th>Timer</th><th>Repeat</th><th>UPDATEs received</th><th>bgpd CPU (s)</th><th>Settled after final round (s)</th><th>Peak duplicate-MAC flags</th><th>Run</th></tr></thead><tbody></tbody></table></div>
+<dl class="how"><div><dt>How we measured</dt><dd>After each movement round, query each leaf's duplicate-MAC table and add the flagged entries. A MAC flagged on two leaves counts twice. Lines average completed repeats; tooltips give their range. These are snapshots of flagged entries, not counts of new DAD events. Sampling adds overhead, so actual round spacing may exceed five seconds.</dd></div>
+<div><dt>What to compare</dt><dd>A lower orange line means fewer duplicate-MAC flags were observed with the one-second timer. Compare messages, CPU and final convergence too: fewer messages alone does not demonstrate fewer flags. The final convergence check covers MAC and IP forwarding; a timeout is shown explicitly.</dd></div>
+<div><dt>Limits</dt><dd>Injected hosts are silent between moves. This experiment tests the timer under repeated mobility, not packet loss or the DAD freeze-recovery defect. Zero flags in both settings cannot establish a reduction. Two repeats are exploratory evidence, not a general guarantee.</dd></div></dl>
+</section>
+<section class="panel" id="staggered-dad-panel"><div class="panel-heading"><div><h2>Staggered moves: does batching reduce duplicate-MAC flags?</h2><p>Three moves per robot, ten groups targeting one group per second, two spines. Silent injected robots, unchanged DAD policy (5 moves in 180 s, freeze off), BMP off. Every run verifies its runtime policy.</p></div></div>
+<p class="fault-summary pad" id="staggered-dad-status" role="status">Loading follow-up status…</p>
+<div class="big-chart" id="staggered-dad-flags"></div>
+<div class="table-wrap pad"><table id="staggered-dad-table"><thead><tr><th>Robots</th><th>Timer</th><th>Repeat</th><th>Actual moves/s</th><th>Peak duplicate-MAC flags</th><th>UPDATEs</th><th>BGP CPU (s)</th><th>MAC convergence after final batch (s)</th><th>Run</th></tr></thead><tbody></tbody></table></div>
+<dl class="how"><div><dt>Baseline first</dt><dd>All four 40-robot runs must have zero duplicate-MAC flags, no session drops and successful final MAC convergence before testing 400, 2,000 and 4,000 robots. Every robot moves once per ten-group round, exactly three times total. Actual timing is recorded because injection and monitoring add overhead.</dd></div>
+<div><dt>What the graph counts</dt><dd>Peak simultaneous duplicate-MAC flags summed across four leaves, sampled after each batch and at the end. A robot flagged on two leaves counts twice. Bars average two repeats when available; the table shows each run. These are flagged entries, not a cumulative count of new events.</dd></div>
+<div><dt>How to interpret it</dt><dd>Compare 0 s and 1 s within each robot count. Zero flags in both means no DAD reduction was demonstrated. Flags under higher load need further diagnosis before attributing them to late routes. The convergence check validates each injected MAC's location and stale VXLAN entries; it does not validate IP forwarding or packet delivery.</dd></div></dl></section>
+<p class="tab-empty" id="hosts-empty">No completed repeated-move runs for the selected traffic behavior yet.</p>
+</div>
+
+<div id="tab-bmp" class="tab-body" hidden>
+<p class="tab-intro">The same two moves of every robot, once with BMP off and once with it on. BMP makes bgpd send a copy of every route change to a monitoring collector.</p>
+<div class="legend fabric-legend"><span><i class="sq off"></i>BMP off</span><span><i class="sq on"></i>BMP on</span></div>
+<section class="panel"><div class="panel-heading"><div><h2>bgpd CPU per robot move</h2><p>Milliseconds of bgpd CPU, all routers added, divided by the number of moves.</p></div></div>
+  <div class="big-chart" id="bmp-cpu"></div>
+  <dl class="how"><div><dt>How we measured</dt><dd>The same two rounds of moves with BMP route mirroring off and on. bgpd CPU from /proc on every router, added together and divided by the number of moves.</dd></div><div><dt>What it means</dt><dd>The extra CPU bgpd spends copying every UPDATE to the monitoring collector.</dd></div><div><dt>Why it matters for BGP</dt><dd>Monitoring is not free: it adds load to the routing process it watches. That is why timings on this page are only ever compared between runs with the same BMP setting.</dd></div></dl>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>Time until every leaf is right</h2><p>Seconds from the start of a move until every leaf's kernel points every robot at its new leaf.</p></div></div>
+  <div class="big-chart" id="bmp-conv"></div>
+  <dl class="how"><div><dt>How we measured</dt><dd>From the same pairs of runs: seconds until every leaf's kernel is right after a move starts.</dd></div><div><dt>What it means</dt><dd>How much later the moves take effect when BMP is on.</dd></div><div><dt>Why it matters for BGP</dt><dd>Turning on BGP monitoring in production slows how quickly the network reacts to moves.</dd></div></dl>
+</section>
+<p class="fault-summary" id="bmp-note"></p>
+<p class="tab-empty" id="bmp-empty">No BMP comparison runs have finished yet.</p>
+</div>
+
+<div id="tab-proj" class="tab-body" hidden>
+<section class="panel" id="wh-panel"><div class="panel-heading"><div><h2>Does EVPN keep up with the proposal's warehouse?</h2><p>The project proposal's two warehouses, with robots moving between access points several times per minute.</p></div>
+  <div class="run-picker proj-pickers"><label for="wh-preset">Warehouse</label><select id="wh-preset"><option value="small">Small: 10 access points, 100 robots</option><option value="large" selected>Large: 5,000 access points, 50,000 robots</option></select>
+  <label for="wh-mpm">Each robot moves</label><select id="wh-mpm"><option value="1">once a minute</option><option value="3" selected>3 times a minute</option><option value="6">6 times a minute</option></select></div></div>
+  <p class="wh-headline" id="wh-headline"></p>
+  <div class="table-wrap pad"><table id="wh-table"><thead><tr><th>Check, per leaf</th><th>Needed</th><th>Limit</th><th>Limit from</th><th>Result</th></tr></thead><tbody></tbody></table></div>
+  <p class="table-note pad" id="wh-note"></p>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>1. Route processing: RT2 routes each leaf must process per second</h2><p id="g-rt2-sub"></p></div></div>
+  <div class="big-chart" id="g-rt2" role="img" aria-label="RT2 routes per second per leaf against number of robots"></div>
+  <p class="fault-summary pad" id="g-rt2-note"></p>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>2. Forwarding entries: FDB installs each leaf must make per second</h2><p>Every robot move changes one forwarding entry on every leaf. zebra installs them into the kernel.</p></div></div>
+  <div class="big-chart" id="g-fdb" role="img" aria-label="FDB installs per second per leaf against number of robots"></div>
+  <p class="fault-summary pad" id="g-fdb-note"></p>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>3. Route table: route copies each leaf must hold</h2><p>2 routes per robot (MAC and MAC+IP), one copy from every spine, against production route-table sizes.</p></div></div>
+  <div class="big-chart" id="g-hold" role="img" aria-label="Route copies per leaf against number of robots"></div>
+  <p class="fault-summary pad" id="g-hold-note"></p>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>4. Switch MAC table: robots each leaf must know</h2><p>Every leaf keeps a forwarding entry for every robot in the warehouse, against a data-center switch's MAC table.</p></div></div>
+  <div class="big-chart" id="g-mac" role="img" aria-label="MAC entries per leaf against number of robots"></div>
+  <p class="fault-summary pad" id="g-mac-note"></p>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>5. Measured on this computer: RT2 routes and UPDATE messages per leaf</h2><p>One move of every robot, 250 robots per leaf. An RT2 is one MAC or MAC+IP route; an UPDATE is one BGP message carrying one or more of them.</p></div></div>
+  <div class="legend fabric-legend"><span><i class="sq off"></i>RT2 routes</span><span><i class="sq on"></i>UPDATE messages</span></div>
+  <div class="big-chart" id="g-msgs"></div>
+  <p class="fault-summary pad" id="g-msgs-note"></p>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>6. Measured on this computer: robots moving continuously</h2><p>1 spine, 2 leaves, a set move rate for one minute, then up to 10 minutes for every leaf to be right.</p></div></div>
+  <div class="table-wrap pad"><table id="knee-table"><thead><tr><th>Spines</th><th>Robots</th><th>Seed</th><th>Moves per second</th><th>UPDATEs per second per leaf</th><th>Every leaf right after</th><th>Run</th></tr></thead><tbody></tbody></table></div>
+  <p class="fault-summary pad" id="knee-note"></p>
+  <p class="tab-empty pad" id="knee-empty">These runs are in progress.</p>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>Sources and method</h2></div></div>
+  <div class="table-wrap pad"><table id="proj-capacity"><thead><tr><th>Limit</th><th>Value</th><th>Notes</th><th>Source</th></tr></thead><tbody></tbody></table></div>
+  <dl class="how"><div><dt>Fabric assumed</dt><dd id="wh-fabric"></dd></div>
+  <div><dt>How we measured</dt><dd>Fabrics of 1 to 4 spines with 4 leaves per spine and 250 robots per leaf, every robot learned and then moved once (<code>campaign/ratio.sh</code>); robots moving continuously (<code>campaign/knee.sh</code>); route-table size (<code>campaign/hold.sh</code>). RT2 counts follow 2 advertisements + 2 withdrawals per robot per spine, which BMP route mirroring matched exactly.</dd></div>
+  <div><dt>Limits of these numbers</dt><dd>bgpd's and zebra's limits are projected from this computer's CPU (one VM core); a switch's control-plane CPU can be slower, which would make them fail sooner. zebra's limit is measured up to 16 leaves and extended beyond. Route-table, MAC-table and duplicate-detection limits are published figures.</dd></div></dl>
+</section>
+</div>
+
+<div id="tab-inspect" class="tab-body" hidden>
+<div class="toolbar"><div class="run-picker"><label for="run-select">Run</label><select id="run-select" aria-label="Select run"><option>No fault runs yet</option></select></div><span id="run-description" class="muted"></span></div>
+<div class="workspace">
+<div class="results-column">
+<section class="panel"><div class="panel-heading"><div><h2 id="check-title">—</h2><p id="check-command"></p></div><span id="verdict" class="verdict"></span></div>
+  <div id="checks" class="check-list" role="group" aria-label="Checks in this run"></div>
+  <p id="summary" class="fault-summary"></p>
+  <div class="fabric" id="fabric" role="img" aria-label="Fabric diagram showing which routers hold wrong routes"></div>
+  <div class="legend fabric-legend"><span><i class="sw ok"></i>all routes correct</span><span><i class="sw bad"></i>holds wrong routes</span><span><i class="sw trig"></i>fault applied here</span></div>
+  <div class="facts" id="facts"></div>
+  <dl class="how"><div><dt>How we measured</dt><dd>One saved run: the fault that was applied, then every router's tables audited against each robot's true position.</dd></div><div><dt>What it means</dt><dd>Red routers still held wrong entries at the end; the table below lists exactly which.</dd></div><div><dt>Why it matters for BGP</dt><dd>Shows where in the fabric a bgpd fault leaves damage behind: on the router that was touched, or spread to its peers.</dd></div></dl>
+  <details class="inner" id="problem-panel" hidden><summary>What exactly is wrong, per router</summary>
+    <div class="table-wrap"><table id="problem-table"><thead></thead><tbody></tbody></table></div>
+    <ul id="examples" class="example-list"></ul></details>
+</section>
+</div>
+<aside class="controls panel"><div class="panel-heading"><div><div class="eyebrow">RUN CONTROLS</div><h2>Try a fault</h2></div><span class="control-icon">⚠</span></div><form id="settings">
+<label>Fault<select id="f-fault"></select></label>
+<p id="fault-command" class="control-note"></p>
+<div class="field-pair"><label>Robots<input id="f-hosts" type="number" min="100" max="16000" step="4" value="4000" required></label><label>Spines<select id="f-spines"><option>2</option><option>4</option></select></label></div>
+<label>Tries on the same fabric<select id="f-tries"><option>1</option><option>2</option><option>3</option></select></label>
+<button id="start" type="submit" class="button primary">Start run <span>↗</span></button><button id="stop" type="button" class="button stop" disabled>Stop run</button>
+<p id="request-status" role="status" class="control-note">Builds a fresh fabric, learns the robots, then moves them and applies the fault. About 4 minutes at 4,000 robots.</p></form>
+<div class="run-health"><div class="eyebrow">LAB STATUS</div><div><span>Test</span><strong id="h-state">—</strong></div><div><span>Memory available</span><strong id="h-mem">—</strong></div></div>
+</aside></div>
+</div>
+<footer>Results are read from each run's saved audit files.</footer>
+</main><script src="{{ url_for('static', filename='bgp_faults.js') }}"></script></body></html>

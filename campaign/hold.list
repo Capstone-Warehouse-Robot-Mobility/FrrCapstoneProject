@@ -1,0 +1,5 @@
+# label spines leaves hosts -> route copies per leaf = 2 x hosts x spines
+s4-h8k    4  2 8000
+s8-h8k    8  2 8000
+s12-h8k   12 2 8000
+s12-h16k  12 2 16000

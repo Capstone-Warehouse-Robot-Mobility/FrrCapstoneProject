@@ -234,7 +234,12 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
                 raise RuntimeError('enabling zebra debug on {} failed: {}'.format(leaf, out.strip()))
             (workdir / '{}-zebra-logging.txt'.format(leaf)).write_text(
                 out + node.cmd('vtysh -d zebra -c "show logging" -c "show debugging"'))
-        node.cmd_raises('ip link add {p} type dummy && ip link set {p} master br1000 && ip link set {p} up'.format(p=PORT))
+        if os.environ.get('CAPSTONE_INJECT_VETH'):
+            # A veth pair instead of a dummy: frames sent into inj0p enter the bridge on inj0, as a
+            # robot's packets would (campaign/talker.py). Otherwise identical.
+            node.cmd_raises('ip link add {p} type veth peer name {p}p && ip link set {p} master br1000 && ip link set {p} up && ip link set {p}p up'.format(p=PORT))
+        else:
+            node.cmd_raises('ip link add {p} type dummy && ip link set {p} master br1000 && ip link set {p} up'.format(p=PORT))
         # Injected hosts send no traffic, so the kernel would age their FDB
         # entries out after the default 300 s and zebra would correctly withdraw
         # them; that is not churn we injected. Model hosts that keep talking.
@@ -284,7 +289,24 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
                     out.flush()
                 stop.wait(0.5)
 
+    # Light overlapping churn (CAPSTONE_INJECT_LIGHT=1): polling every router between waves takes
+    # about 2 s, which caps the move rate a sustained-load test can offer. The churn waves then
+    # only move robots; one snapshot before the first and one after the last give the totals
+    # (summary['churn']).
+    light = bool(period) and os.environ.get('CAPSTONE_INJECT_LIGHT') == '1'
+
     def phase(index, moves, wait=True):
+        if light and not wait:
+            t0 = time.monotonic()
+            for leaf in leaves:
+                arriving = [host(i) for i, at in placement.items() if at == leaf and i in moves]
+                if arriving:
+                    _learn(tgen.gears[leaf], arriving, workdir, 'w{}-{}'.format(index, leaf))
+            applied = time.monotonic() - t0
+            time.sleep(max(0.0, period - applied))
+            summary['waves'].append(dict(wave=index, moves=len(moves), apply_seconds=round(applied, 2),
+                                         converge_seconds=-1, started=t0))
+            return summary['waves'][-1]
         cpu0, bgp0, _ = snapshot()
         ev0 = events()
         if index <= 0:
@@ -347,6 +369,8 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     phase(-1, set(range(n)))  # Initial learn: every host appears on its first leaf.
     summary['placement'] = placement
     rng = random.Random(seed)
+    if light:
+        churn0, churn_t0 = snapshot(), time.monotonic()
     for wave in range(waves):
         # fraction < 1 moves a random subset each wave, each to a random other leaf.
         moved = set(range(n)) if fraction >= 1 else set(rng.sample(range(n), max(1, int(n * fraction))))
@@ -356,6 +380,16 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
             else:
                 placement[i] = rng.choice([leaf for leaf in leaves if leaf != placement[i]])
         phase(wave, moved, wait=not period)
+    if light:
+        (cpu0, bgp0, _), (cpu1, bgp1, rss) = churn0, snapshot()
+        summary['churn'] = dict(
+            seconds=round(time.monotonic() - churn_t0, 2), moves=sum(w['moves'] for w in summary['waves'] if w['wave'] >= 0),
+            cpu={name: {d: (round(cpu1[name][d] - cpu0[name][d], 2) if cpu1[name][d] is not None and cpu0[name][d] is not None else None)
+                        for d in ('bgpd', 'zebra')} for name in routers},
+            updates_by_router={name: bgp1[name][0] - bgp0[name][0] for name in routers},
+            session_drops=sum(bgp1[name][1] - bgp0[name][1] for name in routers), rss_kb=rss)
+        if out_dir:
+            (Path(out_dir) / 'injected_churn.json').write_text(json.dumps(summary, indent=2))
     if period:
         # Final wait: does the fabric reach the last placement after overlapping churn?
         phase(waves, set(), wait=True)
@@ -902,3 +936,743 @@ def dad_config_check(tgen, leaves):
         time.sleep(2)
         out[leaf] = dict(bgpd_config=running, zebra_at_start=before, zebra_after_reentering=zebra_view())
     return out
+
+
+# ---------------------------------------------------------------- bgpd scenarios
+# These perturb bgpd itself (policy, sessions, VNI config, restarts) and then audit
+# every router's BGP tables (bgp_audit.py), not only the kernel.
+
+BGP_DUMPS = (
+    # name, command, leaves only
+    ('evpn', 'show bgp l2vpn evpn route type macip json', False),
+    ('summary', 'show bgp l2vpn evpn summary json', False),
+    ('vni', 'show bgp l2vpn evpn route vni 1000 type macip json', True),
+    ('vnimac', 'show bgp vni 1000 type 2 mac json', True),
+    ('vrf', 'show bgp vrf VRF500 ipv4 unicast json', True),
+    ('zmac', 'show evpn mac vni 1000 json', True),
+    ('zarp', 'show evpn arp-cache vni 1000 json', True),
+    ('zroute', 'show ip route vrf VRF500 bgp json', True),
+)
+
+
+def bgp_dump(tgen, out_dir, tag, placement):
+    """Save every router's BGP (and, on leaves, zebra) tables as JSON for bgp_audit.py.
+    Returns the directory and how long bgpd took to answer each command."""
+    path = Path(out_dir) / 'bgpdump-{}'.format(tag)
+    path.mkdir(parents=True, exist_ok=True)
+    (path / 'placement.json').write_text(json.dumps({str(i): leaf for i, leaf in placement.items()}))
+    seconds = {}
+    for name in tgen.routers():
+        node, is_leaf = tgen.gears[name], name.startswith('leaf')
+        for key, command, leaf_only in BGP_DUMPS:
+            if leaf_only and not is_leaf:
+                continue
+            t0 = time.monotonic()
+            node.cmd('vtysh -c "{}" > {}/{}.{}.json 2>/dev/null'.format(command, path, name, key))
+            seconds.setdefault(key, {})[name] = round(time.monotonic() - t0, 2)
+    return path, seconds
+
+
+def _asn(name):
+    return 65010 + int(name[4:]) if name.startswith('leaf') else 65000
+
+
+def _vty(*lines):
+    return 'vtysh ' + ' '.join('-c "{}"'.format(line) for line in lines)
+
+
+def _evpn_af(*lines):
+    return _vty('conf t', 'router bgp {asn}', 'address-family l2vpn evpn', *lines)
+
+
+BGP_FAULTS = {
+    # name: (routers, command at the fault, command to undo it or None, seconds between)
+    # {asn} and {lo} are filled in per router.
+    'soft-leaf': (['leaf2'], _vty('clear bgp l2vpn evpn * soft'), None, 0.0),
+    'soft-spines': (['spine1', 'spine2'], _vty('clear bgp l2vpn evpn * soft'), None, 0.0),
+    'softout-spines': (['spine1', 'spine2'], _vty('clear bgp l2vpn evpn * soft out'), None, 0.0),
+    'softin-spines': (['spine1', 'spine2'], _vty('clear bgp l2vpn evpn * soft in'), None, 0.0),
+    'softout-spine1': (['spine1'], _vty('clear bgp l2vpn evpn * soft out'), None, 0.0),
+    'soft-all': (['leaf1', 'leaf2', 'leaf3', 'leaf4', 'spine1', 'spine2'], _vty('clear bgp l2vpn evpn * soft'), None, 0.0),
+    'rt-readd': (['leaf2'], _evpn_af('vni 1000', 'no route-target import 1000:1000'),
+                 _evpn_af('vni 1000', 'route-target import 1000:1000'), 5.0),
+    'rt-export-readd': (['leaf2'], _evpn_af('vni 1000', 'no route-target export 1000:1000'),
+                        _evpn_af('vni 1000', 'route-target export 1000:1000'), 5.0),
+    'vrf-rt-readd': (['leaf2'], _vty('conf t', 'router bgp {asn} vrf VRF500', 'address-family l2vpn evpn', 'no route-target import 500:500'),
+                     _vty('conf t', 'router bgp {asn} vrf VRF500', 'address-family l2vpn evpn', 'route-target import 500:500'), 5.0),
+    'advvni-readd': (['leaf2'], _evpn_af('no advertise-all-vni'),
+                     _evpn_af('advertise-all-vni', 'vni 1000', 'rd {lo}:1000', 'route-target import 1000:1000',
+                              'route-target export 1000:1000'), 5.0),
+    'vtep-unreach': (['leaf2'], _vty('conf t', 'router bgp {asn}', 'address-family ipv4 unicast', 'no network {lo}/32'),
+                     _vty('conf t', 'router bgp {asn}', 'address-family ipv4 unicast', 'network {lo}/32'), 10.0),
+    'peer-shut': (['leaf2'], _vty('conf t', 'router bgp {asn}', 'neighbor eth-spine1 shutdown'),
+                  _vty('conf t', 'router bgp {asn}', 'no neighbor eth-spine1 shutdown'), 10.0),
+    'evpn-deactivate': (['leaf2'], _evpn_af('no neighbor fabric activate'), _evpn_af('neighbor fabric activate'), 5.0),
+    'rmap-deny': (['spine1'], _vty('conf t', 'route-map CAPDENY deny 10', 'exit', 'router bgp {asn}', 'address-family l2vpn evpn',
+                                   'neighbor fabric route-map CAPDENY out'),
+                  _vty('conf t', 'router bgp {asn}', 'address-family l2vpn evpn', 'no neighbor fabric route-map CAPDENY out'), 10.0),
+    'spine-kill': (['spine1'], lambda node: node.killDaemons(['bgpd']), lambda node: node.startDaemons(['bgpd']), 20.0),
+    'leaf-kill': (['leaf2'], lambda node: node.killDaemons(['bgpd']), lambda node: node.startDaemons(['bgpd']), 20.0),
+    # more ways to make bgpd re-send to, or regroup, one neighbor
+    'softin-leaf': (['leaf2'], _vty('clear bgp l2vpn evpn * soft in'), None, 0.0),
+    'softin-leaves': (['leaf1', 'leaf2', 'leaf3', 'leaf4'], _vty('clear bgp l2vpn evpn * soft in'), None, 0.0),
+    'softin-one': (['spine1'], _vty('clear bgp l2vpn evpn eth-leaf1 soft in'), None, 0.0),
+    'peer-rmap': (['spine1', 'spine2'], _vty('conf t', 'route-map CAPPERMIT permit 10', 'exit', 'router bgp {asn}', 'address-family l2vpn evpn',
+                                             'neighbor eth-leaf1 route-map CAPPERMIT out'),
+                  _vty('conf t', 'router bgp {asn}', 'address-family l2vpn evpn', 'no neighbor eth-leaf1 route-map CAPPERMIT out'), 6.0),
+    'peer-flap': (['leaf2'], _vty('conf t', 'router bgp {asn}', 'neighbor eth-spine1 shutdown') + '; sleep 3; ' +
+                  _vty('conf t', 'router bgp {asn}', 'no neighbor eth-spine1 shutdown') + '; sleep 4; ' +
+                  _vty('conf t', 'router bgp {asn}', 'neighbor eth-spine2 shutdown'),
+                  _vty('conf t', 'router bgp {asn}', 'no neighbor eth-spine2 shutdown'), 3.0),
+    'bgp-shutdown': (['leaf2'], _vty('conf t', 'router bgp {asn}', 'bgp shutdown'), _vty('conf t', 'router bgp {asn}', 'no bgp shutdown'), 10.0),
+    'rd-change': (['leaf2'], _evpn_af('vni 1000', 'no rd {lo}:1000', 'rd {lo}:1001'), _evpn_af('vni 1000', 'no rd {lo}:1001', 'rd {lo}:1000'), 5.0),
+    'l3vni-readd': (['leaf2'], _vty('conf t', 'vrf VRF500', 'no vni 500'), _vty('conf t', 'vrf VRF500', 'vni 500'), 5.0),
+    'adv-ipv4-readd': (['leaf2'], _vty('conf t', 'router bgp {asn} vrf VRF500', 'address-family l2vpn evpn', 'no advertise ipv4 unicast'),
+                       _vty('conf t', 'router bgp {asn} vrf VRF500', 'address-family l2vpn evpn', 'advertise ipv4 unicast'), 5.0),
+    'maxpaths': (['leaf1', 'leaf2', 'leaf3', 'leaf4'], _vty('conf t', 'router bgp {asn} vrf VRF500', 'address-family ipv4 unicast', 'maximum-paths 1'),
+                 _vty('conf t', 'router bgp {asn} vrf VRF500', 'address-family ipv4 unicast', 'no maximum-paths 1'), 8.0),
+    'maxprefix': (['leaf2'], _evpn_af('neighbor fabric maximum-prefix 3000 restart 1'),
+                  _evpn_af('no neighbor fabric maximum-prefix 3000 restart 1') + '; ' + _vty('clear bgp *'), 8.0),
+    'reload': (['leaf2'], '/usr/lib/frr/frr-reload.py --reload /etc/frr/frr.conf 2>&1 | tail -5', None, 0.0),
+    'softreconf-on': (['spine1', 'spine2'], _evpn_af('neighbor fabric soft-reconfiguration inbound'), None, 0.0),
+    # zebra-side faults, audited from bgpd's side (findings 7 and 8)
+    'zebra-kill': (['leaf2'], lambda node: node.killDaemons(['zebra']), lambda node: node.startDaemons(['zebra']), 7.0),
+    'vxlan-flap': (['leaf2'], 'ip link set {} down'.format(VXLAN), 'ip link set {} up'.format(VXLAN), 5.0),
+    'none': ([], None, None, 0.0),
+}
+
+
+def _apply(tgen, name, action, vteps):
+    node = tgen.gears[name]
+    if callable(action):
+        return str(action(node))
+    return node.cmd(action.format(asn=_asn(name), lo=vteps.get(name, '')))
+
+
+def _audit(tgen, out_dir, tag, placement, vteps):
+    from bgp_audit import audit
+    path, seconds = bgp_dump(tgen, out_dir, tag, placement)
+    result = audit(str(path), vteps)
+    result['show_seconds_max'] = {key: max(v.values()) for key, v in seconds.items()}
+    (path / 'audit.json').write_text(json.dumps(result, indent=1))
+    return result
+
+
+def enable_graceful_restart(tgen, vteps, wait=90):
+    """Turn BGP graceful restart on everywhere and reset the sessions so it is negotiated."""
+    for name in tgen.routers():
+        tgen.gears[name].cmd(_vty('conf t', 'router bgp {}'.format(_asn(name)), 'bgp graceful-restart',
+                                  'bgp graceful-restart restart-time 60', 'bgp graceful-restart stalepath-time 120'))
+    for name in tgen.routers():
+        tgen.gears[name].cmd(_vty('clear bgp *'))
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < wait:
+        time.sleep(3)
+        states = []
+        for name in tgen.routers():
+            out = tgen.gears[name].vtysh_cmd('show bgp l2vpn evpn summary json', isjson=True) or {}
+            states += [p.get('state') for p in (out.get('peers') or {}).values()]
+        if states and all(s == 'Established' for s in states):
+            break
+    return tgen.gears['leaf2'].cmd('vtysh -c "show bgp neighbors eth-spine1 graceful-restart" 2>&1')[:1500]
+
+
+def bgp_fault_test(tgen, leaves, vteps, placement, fault, after=1.5, settle=180, workdir=None, out_dir=None, tag=None):
+    """Move every host one leaf, disturb bgpd mid-move, undo it, wait until the kernel view is
+    right (or `settle` passes), then audit every router's BGP tables. A second audit 45 s later
+    tells a lasting inconsistency from late convergence."""
+    routers, inject, undo, down = BGP_FAULTS[fault]
+    tag = tag or fault
+    for i in placement:
+        placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
+    counters0 = {name: _bgp_counters(tgen.gears[name]) for name in tgen.routers()}
+    cpu0 = {name: _cpu_seconds(tgen.gears[name], 'bgpd') for name in tgen.routers()}
+    t0 = time.monotonic()
+    for leaf in leaves:
+        _learn(tgen.gears[leaf], [host(i) for i, at in placement.items() if at == leaf], workdir, 'bgpfault-' + leaf)
+    time.sleep(max(0, after - (time.monotonic() - t0)))
+    fault_at = time.monotonic() - t0
+    log = [_apply(tgen, name, inject, vteps) for name in routers] if inject else []
+    if undo:
+        time.sleep(down)
+        log += [_apply(tgen, name, undo, vteps) for name in routers]
+    undone_at = time.monotonic() - t0
+    converged, wrong = None, {}
+    while time.monotonic() - t0 < settle:
+        wrong, _ = _identity(tgen, leaves, vteps, placement)
+        if not wrong:
+            converged = time.monotonic() - t0
+            break
+        time.sleep(3)
+    time.sleep(10)
+    first = _audit(tgen, out_dir or workdir, tag + '-a', placement, vteps)
+    second = None
+    if first['problems'] or wrong:
+        time.sleep(45)
+        wrong, _ = _identity(tgen, leaves, vteps, placement)
+        second = _audit(tgen, out_dir or workdir, tag + '-b', placement, vteps)
+    # A leaf holding a route its spines no longer have: record what each spine says about it.
+    spine_view = []
+    for row in ((second or first)['examples'].get('stale_route_from_old_leaf') or [])[:2]:
+        for spine in sorted(n for n in tgen.routers() if n.startswith('spine')):
+            node = tgen.gears[spine]
+            spine_view.append(dict(
+                spine=spine, leaf=row['router'], mac=row['mac'], rd=row['rd'], kind=row['kind'],
+                spine_table=node.cmd('vtysh -c "show bgp l2vpn evpn route rd {} mac {}"'.format(row['rd'], row['mac'])).strip()[:1500],
+                advertised_to_leaf=node.cmd('vtysh -c "show bgp l2vpn evpn neighbors eth-{} advertised-routes" | grep -c "{}"'.format(
+                    row['router'], row['mac'])).strip(),
+                advertised_to_others={leaf: node.cmd('vtysh -c "show bgp l2vpn evpn neighbors eth-{} advertised-routes" | grep -c "{}"'.format(
+                    leaf, row['mac'])).strip() for leaf in leaves if leaf != row['router']},
+                update_groups=node.cmd('vtysh -c "show bgp l2vpn evpn update-groups"').strip()[:2500]))
+    counters1 = {name: _bgp_counters(tgen.gears[name]) for name in tgen.routers()}
+    cpu1 = {name: _cpu_seconds(tgen.gears[name], 'bgpd') for name in tgen.routers()}
+    alive = {name: bool(tgen.gears[name].cmd('pid=$(cat /var/run/frr/bgpd.pid 2>/dev/null); [ -n "$pid" ] && [ -d /proc/$pid ] && echo up').strip())
+             for name in tgen.routers()}
+    return dict(fault=fault, on=routers, moves=len(placement), fault_at_s=round(fault_at, 2), undone_at_s=round(undone_at, 2),
+                kernel_correct_s=None if converged is None else round(converged, 2),
+                kernel_wrong={leaf: len(b) for leaf, b in wrong.items()},
+                audit_problems=first['counts'], audit_problems_45s_later=None if second is None else second['counts'],
+                examples=(second or first)['examples'], show_seconds_max=first['show_seconds_max'],
+                updates_received={n: counters1[n][0] - counters0[n][0] for n in counters0},
+                session_drops={n: counters1[n][1] - counters0[n][1] for n in counters0},
+                bgpd_cpu_s={n: round(cpu1[n] - cpu0[n], 2) if cpu1[n] is not None and cpu0[n] is not None else None for n in cpu0},
+                bgpd_alive=alive, spine_view=spine_view, vtysh_output=[o.strip()[:200] for o in log if o and o.strip()])
+
+
+def _unlearn(node, hosts, workdir, tag):
+    batch = workdir / (tag + '.del')
+    for start in range(0, len(hosts), 200):  # small batches: a large one overflows zebra's default socket (finding 6)
+        chunk = hosts[start:start + 200]
+        batch.write_text(''.join('fdb del {} dev {} master\n'.format(mac, PORT) for mac, _ in chunk))
+        node.cmd('bridge -force -batch {} 2>/dev/null'.format(batch))
+        batch.write_text(''.join('neigh del {} dev br1000\n'.format(ip) for _, ip in chunk))
+        node.cmd('ip -force -batch {} 2>/dev/null'.format(batch))
+        time.sleep(.03)
+
+
+def _bgp_memory(node):
+    """bgpd's own allocation counts per memory type: {type: (count, bytes)}."""
+    out = {}
+    for line in node.cmd('vtysh -d bgpd -c "show memory" 2>/dev/null').splitlines():
+        if ':' not in line or line.startswith('---') or 'Total heap' in line:
+            continue
+        name, _, rest = line.partition(':')
+        f = rest.split()
+        if len(f) >= 3 and f[0].isdigit():
+            total = f[2] if f[2].isdigit() else f[1] if f[1].isdigit() else '0'
+            out[name.strip()] = (int(f[0]), int(total))
+    return out
+
+
+def bgp_leak_test(tgen, leaves, vteps, placement, cycles=6, settle=120, workdir=None, out_dir=None):
+    """Remove every host, wait until no router holds a MAC/IP route, record bgpd's memory by
+    type, add the hosts back on the next leaf, and repeat. With no hosts, every cycle should
+    end with the same allocation counts; a count that keeps rising is a leak."""
+    routers = list(tgen.routers())
+    snapshots, rounds = [], []
+
+    def macip_routes(name):
+        text = tgen.gears[name].cmd('vtysh -c "show bgp l2vpn evpn route type macip" 2>/dev/null | grep -c "^ *[*>=i ]*\\[2\\]:.*{}"'.format(MAC_PREFIX))
+        return int(text.strip() or 0) if text.strip().isdigit() else -1
+
+    for cycle in range(cycles):
+        t0 = time.monotonic()
+        for leaf in leaves:
+            _unlearn(tgen.gears[leaf], [host(i) for i, at in placement.items() if at == leaf], workdir, 'leak-' + leaf)
+        left = {}
+        while time.monotonic() - t0 < settle:
+            left = {name: macip_routes(name) for name in routers}
+            if not any(left.values()):
+                break
+            time.sleep(3)
+        emptied = time.monotonic() - t0
+        time.sleep(15)
+        snapshots.append({name: _bgp_memory(tgen.gears[name]) for name in routers})
+        rss = {name: _rss_kb(tgen.gears[name], 'bgpd') for name in routers}
+        for i in placement:
+            placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
+        t1 = time.monotonic()
+        for leaf in leaves:
+            _learn(tgen.gears[leaf], [host(i) for i, at in placement.items() if at == leaf], workdir, 'leak-add-' + leaf)
+        wrong = {}
+        while time.monotonic() - t1 < settle:
+            wrong, _ = _identity(tgen, leaves, vteps, placement)
+            if not wrong:
+                break
+            time.sleep(3)
+        rounds.append(dict(cycle=cycle, emptied_s=round(emptied, 1), routes_left=left, bgpd_rss_kb_empty=rss,
+                           relearn_s=round(time.monotonic() - t1, 1), kernel_wrong={leaf: len(b) for leaf, b in wrong.items()}))
+        time.sleep(10)
+    growth = {}
+    if len(snapshots) >= 3:
+        for name in routers:
+            for mtype in snapshots[-1][name]:
+                series = [s[name].get(mtype, (0, 0))[0] for s in snapshots]
+                # Ignore the first cycle (tables and hashes reach their high-water size once).
+                if series[-1] > series[1] and all(b >= a for a, b in zip(series[1:], series[2:])):
+                    growth.setdefault(name, {})[mtype] = series
+    if out_dir:
+        (Path(out_dir) / 'bgp_memory_snapshots.json').write_text(json.dumps(snapshots))
+    final = _audit(tgen, out_dir or workdir, 'leak-end', placement, vteps)
+    return dict(cycles=rounds, counts_still_rising=growth, audit_problems=final['counts'], examples=final['examples'])
+
+
+def vrf_split_test(tgen, leaves, vteps, placement, watch='leaf1', settle=120, workdir=None, out_dir=None, table=500):
+    """How long does the tenant-VRF host route of a moving host point at both the old and the
+    new leaf, or at nothing? Records every kernel route change on one leaf (`ip monitor`)
+    while every host moves one leaf, then replays the changes per host."""
+    import re
+    node = tgen.gears[watch]
+    log = Path(out_dir or workdir) / 'vrf-routes-{}.log'.format(watch)
+    node.cmd('nohup ip -ts -o monitor route > {} 2>/dev/null & echo $! > {}.pid'.format(log, log))
+    time.sleep(1)
+    old = dict(placement)
+    for i in placement:
+        placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
+    started = time.time()
+    t0 = time.monotonic()
+    for leaf in leaves:
+        _learn(tgen.gears[leaf], [host(i) for i, at in placement.items() if at == leaf], workdir, 'split-' + leaf)
+    converged = None
+    while time.monotonic() - t0 < settle:
+        wrong, _ = _identity(tgen, leaves, vteps, placement)
+        if not wrong:
+            converged = time.monotonic() - t0
+            break
+        time.sleep(3)
+    time.sleep(15)
+    node.cmd('kill $(cat {}.pid)'.format(log))
+    by_ip = {host(i)[1]: i for i in placement}
+    events = {}
+    stamp = re.compile(r'^\[(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)\.(\d+)\]\s+(Deleted\s+)?(\S+)')
+    import calendar
+    for line in log.read_text(errors='replace').splitlines():
+        m = stamp.match(line)
+        if not m or 'table {}'.format(table) not in line and 'vrf' not in line:
+            continue
+        i = by_ip.get(m.group(9).split('/')[0])
+        if i is None:
+            continue
+        t = calendar.timegm(tuple(int(x) for x in m.groups()[:6])) + int(m.group(7)) / 1e6
+        hops = set() if m.group(8) else set(re.findall(r'via (\d+\.\d+\.\d+\.\d+)', line))
+        events.setdefault(i, []).append((t, hops))
+    # ip -ts prints local time; align on the first event rather than trust the zone.
+    first = min((ev[0][0] for ev in events.values()), default=started)
+    split, gone, changes, stuck_split = [], [], [], 0
+    for i, ev in events.items():
+        if placement[i] == watch or old[i] == watch:
+            continue  # only hosts that are remote before and after, so the route should just change VTEP
+        both = none = 0.0
+        for (t, hops), nxt in zip(ev, ev[1:] + [None]):
+            end = nxt[0] if nxt else None
+            if len(hops) > 1:
+                if end is None:
+                    stuck_split += 1
+                else:
+                    both += end - t
+            elif not hops and end is not None:
+                none += end - t
+        changes.append(len(ev))
+        if both:
+            split.append(both)
+        if none:
+            gone.append(none)
+
+    def stats(values):
+        values = sorted(values)
+        return dict(routes=len(values), median_ms=round(1000 * values[len(values) // 2]), p95_ms=round(1000 * values[int(len(values) * .95)]),
+                    max_ms=round(1000 * values[-1])) if values else dict(routes=0)
+    return dict(watch=watch, moves=len(placement), kernel_correct_s=None if converged is None else round(converged, 2),
+                remote_to_remote_routes=len(changes), route_changes_per_host=dict(median=sorted(changes)[len(changes) // 2] if changes else 0,
+                                                                                 max=max(changes, default=0)),
+                pointed_at_two_vteps=stats(split), absent=stats(gone), still_two_vteps_at_end=stuck_split,
+                first_event_after_move_s=round(first - started, 2), log=str(log))
+
+
+def enable_bgp_debug(tgen, routers=('spine1', 'spine2'), light=False):
+    """bgpd's own record of the UPDATEs it builds and of update-group changes, on the spines."""
+    out = {}
+    for name in routers:
+        node = tgen.gears[name]
+        out[name] = node.cmd('vtysh -c "conf t" -c "log file {}/{}/bgp-debug.log debugging" -c "log timestamp precision 6" -c "end"'.format(tgen.logdir, name))
+        out[name] += node.cmd('vtysh -d bgpd -c "debug bgp neighbor-events" -c "debug bgp update-groups"' if light else
+                              'vtysh -d bgpd -c "debug bgp updates" -c "debug bgp update-groups"')
+    return out
+
+
+def bgp_churn_fault_test(tgen, leaves, vteps, placement, fault, waves=40, period=0.5, fraction=0.1, every=12, seed=1,
+                         settle=180, workdir=None, out_dir=None, tag=None):
+    """Continuous moves instead of one big move: every `period` seconds a random `fraction` of the
+    hosts moves to a random other leaf, and the bgpd fault is injected every `every` waves while
+    that goes on. Afterwards wait for the kernel view and audit every router's BGP tables."""
+    routers, inject, undo, down = BGP_FAULTS[fault]
+    tag = tag or 'churn-' + fault
+    rng = random.Random(seed)
+    ids = sorted(placement)
+    moves, injected = 0, []
+    t0 = time.monotonic()
+    for wave in range(waves):
+        start = time.monotonic()
+        moved = rng.sample(ids, max(1, int(len(ids) * fraction)))
+        for i in moved:
+            placement[i] = rng.choice([leaf for leaf in leaves if leaf != placement[i]])
+        moves += len(moved)
+        chosen = set(moved)
+        for leaf in leaves:
+            batch = [host(i) for i in chosen if placement[i] == leaf]
+            if batch:
+                _learn(tgen.gears[leaf], batch, workdir, 'churn-' + leaf)
+        if inject and wave % every == every // 2:
+            for name in routers:
+                _apply(tgen, name, inject, vteps)
+            if undo:
+                time.sleep(down)
+                for name in routers:
+                    _apply(tgen, name, undo, vteps)
+            injected.append(round(time.monotonic() - t0, 2))
+        time.sleep(max(0.0, period - (time.monotonic() - start)))
+    churn_s = time.monotonic() - t0
+    converged, wrong = None, {}
+    while time.monotonic() - t0 < churn_s + settle:
+        wrong, _ = _identity(tgen, leaves, vteps, placement)
+        if not wrong:
+            converged = time.monotonic() - t0 - churn_s
+            break
+        time.sleep(3)
+    time.sleep(10)
+    first = _audit(tgen, out_dir or workdir, tag + '-a', placement, vteps)
+    second = None
+    if first['problems'] or wrong:
+        time.sleep(45)
+        wrong, _ = _identity(tgen, leaves, vteps, placement)
+        second = _audit(tgen, out_dir or workdir, tag + '-b', placement, vteps)
+    return dict(fault=fault, on=routers, hosts=len(ids), waves=waves, period_s=period, fraction=fraction, moves=moves,
+                churn_seconds=round(churn_s, 1), fault_at_s=injected,
+                kernel_correct_s=None if converged is None else round(converged, 2),
+                kernel_wrong={leaf: len(b) for leaf, b in wrong.items()},
+                audit_problems=first['counts'], audit_problems_45s_later=None if second is None else second['counts'],
+                examples=(second or first)['examples'], dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves})
+
+
+def set_advertisement_interval(tgen, seconds, out_dir=None):
+    """MRAI on every router's fabric sessions: bgpd waits this long between UPDATE runs to a peer,
+    so more routes collect per UPDATE. FRR takes whole seconds (0-600); datacenter defaults use 0.
+    Writes mrai.json in out_dir so these runs stay out of the plain-move charts."""
+    for name in tgen.routers():
+        tgen.gears[name].cmd(_vty('conf t', 'router bgp {}'.format(_asn(name)), 'neighbor fabric advertisement-interval {}'.format(seconds)))
+    time.sleep(2)
+    shown = {name: tgen.gears[name].cmd('vtysh -c "show bgp neighbors" | grep -m1 "Minimum time between advertisement runs"').strip()
+             for name in tgen.routers()}
+    record = dict(seconds=seconds, shown=shown)
+    if out_dir:
+        (Path(out_dir) / 'mrai.json').write_text(json.dumps(record))
+    return record
+
+
+def set_bgp_timers(tgen, keepalive=1, hold=3, wait=90):
+    """Short BGP timers everywhere, then reset the sessions so they are negotiated."""
+    for name in tgen.routers():
+        tgen.gears[name].cmd(_vty('conf t', 'router bgp {}'.format(_asn(name)), 'timers bgp {} {}'.format(keepalive, hold)))
+    for name in tgen.routers():
+        tgen.gears[name].cmd(_vty('clear bgp *'))
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < wait:
+        time.sleep(3)
+        states = []
+        for name in tgen.routers():
+            out = tgen.gears[name].vtysh_cmd('show bgp l2vpn evpn summary json', isjson=True) or {}
+            states += [p.get('state') for p in (out.get('peers') or {}).values()]
+        if states and all(st == 'Established' for st in states):
+            break
+    time.sleep(20)
+    return tgen.gears['leaf1'].cmd('vtysh -c "show bgp neighbors eth-spine1" | grep -i "hold time"').strip()
+
+
+def stale_replay(logs, leaves, vteps, initial, truth, period, end):
+    """Replay `bridge -t monitor fdb` logs (one per leaf) against where each host really was.
+
+    initial: host -> leaf before the first move (the fabric had converged then, so every leaf's
+    entry starts there). truth: host -> [(move start time or None, leaf)] in move order; each start
+    is replaced by the time the new leaf's monitor saw the host learned locally, when it did.
+    Returns per-pair stale stretches and how many moves behind each leaf fell."""
+    import calendar, re
+    months = {m: n for n, m in enumerate('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(), 1)}
+    stamp = re.compile(r'^Timestamp: \w+ +(\w+) +(\d+) +(\d+):(\d+):(\d+) +(\d+) +(\d+) usec')
+    leaf_of = {ip: leaf for leaf, ip in vteps.items()}
+    index = {host(i)[0]: i for i in initial}
+    # The kernel forwards by the bridge (master) entry: on the injection port the host is local;
+    # on the VXLAN device the VXLAN (self) entry's dst names the leaf. A stale dst left beside a
+    # local master entry (finding 4) is ignored, as the kernel ignores it. Deletions count.
+    views, parsed = {}, 0  # (leaf, host) -> [(time, where)]
+    for name, log in logs.items():
+        when = None
+        state = {i: (PORT, None) if at == name else (VXLAN, vteps[at]) for i, at in initial.items()}
+        with Path(log).open(errors='replace') as stream:
+            for line in stream:
+                m = stamp.match(line)
+                if m:
+                    when = calendar.timegm((int(m.group(6)), months.get(m.group(1), 1), int(m.group(2)),
+                                            int(m.group(3)), int(m.group(4)), int(m.group(5)))) + int(m.group(7)) / 1e6
+                    continue
+                parts = line.split()
+                gone = bool(parts) and parts[0] == 'Deleted'
+                if gone:
+                    parts = parts[1:]
+                i = index.get(parts[0]) if parts and when is not None else None
+                if i is None or 'dev' not in parts:
+                    continue
+                dev = parts[parts.index('dev') + 1]
+                master, dst = state[i]
+                if 'master' in parts:
+                    master = None if gone else dev
+                elif 'dst' in parts and dev == VXLAN:
+                    dst = None if gone else parts[parts.index('dst') + 1]
+                else:
+                    continue
+                state[i] = (master, dst)
+                where = name if master == PORT else leaf_of.get(dst) if master == VXLAN and dst else None
+                parsed += 1
+                track = views.setdefault((name, i), [(float('-inf'), initial[i])])
+                if track[-1][1] != where:
+                    track.append((when, where))
+    # When each move really happened: the new leaf's first local learn after the previous move.
+    # A move the monitor did not see gets that wave's median time.
+    seen_at, by_wave = {}, {}
+    for i, moves in truth.items():
+        prev = float('-inf')
+        for k, (started, leaf) in enumerate(moves):
+            low = max(prev, started - 1) if started else prev
+            seen = [t for t, where in views.get((leaf, i), []) if where == leaf and t > low]
+            if seen:
+                seen_at[(i, k)] = prev = seen[0]
+                by_wave.setdefault(k, []).append(seen[0])
+    typical = {k: sorted(v)[len(v) // 2] for k, v in by_wave.items()}
+    moved_at = {}
+    for i, moves in truth.items():
+        times, prev = [], float('-inf')
+        for k, (started, leaf) in enumerate(moves):
+            t = seen_at.get((i, k)) or started or typical.get(k) or prev + period
+            times.append((max(t, prev), leaf))
+            prev = times[-1][0]
+        moved_at[i] = times
+    stretches, behind, never, unseen = [], {1: 0, 2: 0, 3: 0}, 0, sum(len(m) for m in truth.values()) - len(seen_at)
+    for name in logs:
+        for i, moves in moved_at.items():
+            track = views.get((name, i), [(float('-inf'), initial[i])])
+            events = sorted([(t, 0, leaf) for t, leaf in moves] + [(t, 1, where) for t, where in track])
+            real, view, stale_since, moved, deepest = initial[i], initial[i], None, 0, 0
+            for t, kind, where in events:
+                if kind == 0:
+                    real = where
+                    if stale_since is not None:
+                        moved += 1
+                else:
+                    view = where
+                if view != real and stale_since is None:
+                    stale_since, moved = t, 1
+                elif view == real and stale_since is not None:
+                    stretches.append(t - stale_since)
+                    deepest = max(deepest, moved)
+                    stale_since = None
+            if stale_since is not None:  # still stale when recording stopped; not a closed stretch
+                never += 1
+                deepest = max(deepest, moved)
+            for depth in (1, 2, 3):
+                if deepest >= depth:
+                    behind[depth] += 1
+    stretches.sort()
+    # Per move, per other leaf: how long until that leaf pointed at the robot's new leaf. The robot's
+    # new leaf learns it locally at once, so it is left out. A leaf that never got there before the
+    # robot moved again (or before recording stopped) counts as not caught up, never as missing.
+    lags, in_time, before_next, total = [], 0, 0, 0
+    for name in logs:
+        for i, moves in moved_at.items():
+            track = views.get((name, i), [(float('-inf'), initial[i])])
+            for k, (t, leaf) in enumerate(moves):
+                if leaf == name:
+                    continue
+                total += 1
+                nxt = moves[k + 1][0] if k + 1 < len(moves) else end
+                now = [w for when, w in track if when <= t][-1:] or [initial[i]]
+                caught = t if now[0] == leaf else next((when for when, w in track if when > t and w == leaf), None)
+                if caught is not None and caught < nxt:
+                    lags.append(caught - t)
+                    before_next += 1
+                    in_time += caught - t <= period
+                else:
+                    lags.append(float('inf'))
+    lags.sort()
+
+    def lag(q):
+        v = lags[min(len(lags) - 1, int(len(lags) * q))] if lags else None
+        return None if v is None or v == float('inf') else round(v, 3)
+    catch_up = dict(moves_x_leaves=total, median_s=lag(0.5), p95_s=lag(0.95),
+                    share_within_period=round(in_time / total, 4) if total else None,
+                    share_before_next_move=round(before_next / total, 4) if total else None)
+
+    def pick(q):
+        return round(stretches[min(len(stretches) - 1, int(len(stretches) * q))], 3) if stretches else None
+    pairs = len(logs) * len(initial)
+    return dict(monitor_events=parsed, pairs=pairs, never_caught_up=never, moves_not_seen=unseen,
+                stale_seconds=dict(median=pick(0.5), p95=pick(0.95), max=round(stretches[-1], 3) if stretches else None,
+                                   stretches=len(stretches)),
+                pairs_behind=dict(one_move=behind[1], two_moves=behind[2], three_or_more=behind[3]),
+                share_two_or_more=round(behind[2] / pairs, 4) if pairs else None,
+                catch_up=catch_up, _stretches=stretches, _behind=behind)
+
+
+def stale_lag_test(tgen, leaves, vteps, placement, waves=4, period=5.0, settle=240, workdir=None, out_dir=None, late=None, talk=None):
+    """How long, and for how many moves, does a leaf keep forwarding to a leaf the host has left?
+
+    Every host moves one leaf over, `waves` times, a new wave starting every `period` seconds
+    whether or not the last one has converged. `bridge monitor fdb` records every forwarding
+    change on every leaf with a timestamp. Replayed afterwards per host and per leaf: the
+    stretches of time in which the leaf's entry differs from where the host really is, and how
+    many moves the host made during each stretch (2 or more means the leaf was still on an older
+    position when the host moved again)."""
+    import calendar, re
+    out_dir = Path(out_dir or workdir)
+    watchers = list(leaves)  # leaf5 only routes; it has no forwarding entries for these hosts to watch
+    logs = {}
+    for name in watchers:
+        logs[name] = out_dir / 'fdb-monitor-{}.log'.format(name)
+        # stdout/stdin detached: an inherited pipe would make cmd() wait for the recorder to exit.
+        tgen.gears[name].cmd('nohup python3 {1} {0} </dev/null >/dev/null 2>{0}.err & echo $! > {0}.pid'.format(
+            logs[name], Path(__file__).resolve().parent / 'campaign' / 'fdbmon.py'))
+    talkers = {}
+    if talk:
+        # Robots that send a frame every `talk` seconds from wherever they are, with the bridge's
+        # normal 300 s ageing, so an entry on a leaf the robot has left times out as it would for real.
+        for leaf in leaves:
+            node = tgen.gears[leaf]
+            if 'veth' not in node.cmd('ip -d link show {}'.format(PORT)):
+                raise RuntimeError('talking robots need CAPSTONE_INJECT_VETH=1 (inj0 must be a veth pair)')
+            node.cmd('ip link set br1000 type bridge ageing_time 30000')
+            talkers[leaf] = out_dir / 'talk-{}.txt'.format(leaf)
+            talkers[leaf].write_text(''.join(host(i)[0] + '\n' for i, at in placement.items() if at == leaf))
+            node.cmd('nohup python3 {1} {2}p {0} {3} </dev/null >/dev/null 2>{0}.err & echo $! > {0}.pid'.format(
+                talkers[leaf], Path(__file__).resolve().parent / 'campaign' / 'talker.py', PORT, talk))
+    time.sleep(1)
+    before = {name: _bgp_counters(tgen.gears[name]) for name in tgen.routers()}
+    cpu0 = {name: _cpu_seconds(tgen.gears[name], 'bgpd') for name in tgen.routers()}
+    truth = {i: [] for i in placement}  # host -> [(wave start, leaf)]
+    t0 = time.monotonic()
+    for wave in range(waves):
+        while time.monotonic() - t0 < wave * period:
+            time.sleep(0.02)
+        started = time.time()
+        for i in placement:
+            placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
+            truth[i].append((started, placement[i]))
+        for leaf in leaves:
+            _learn(tgen.gears[leaf], [host(i) for i, at in placement.items() if at == leaf], workdir, 'stale-{}-{}'.format(wave, leaf))
+        for leaf, listing in talkers.items():  # each robot now talks from its new leaf only
+            listing.write_text(''.join(host(i)[0] + '\n' for i, at in placement.items() if at == leaf))
+    last_wave = time.monotonic()
+    converged = None
+    while time.monotonic() - last_wave < settle:
+        wrong, _ = _identity(tgen, leaves, vteps, placement)
+        if not wrong:
+            converged = time.monotonic() - last_wave
+            break
+        time.sleep(2)
+    time.sleep(5)
+    for name in watchers:
+        tgen.gears[name].cmd('kill $(cat {}.pid)'.format(logs[name]))
+    after = {name: _bgp_counters(tgen.gears[name]) for name in tgen.routers()}
+    # Who is still wrong at the end: the kernel view, and every router's BGP tables.
+    kernel_wrong, _ = _identity(tgen, leaves, vteps, placement)
+    final_wrong = {leaf: len(v) for leaf, v in kernel_wrong.items()}
+    wrong_examples = {leaf: [dict(host=i, mac=host(i)[0], really_on=placement[i], points_at=where,
+                                  visits=[leaf_at for _, leaf_at in truth[i]]) for i, where in v[:3]]
+                      for leaf, v in kernel_wrong.items()}
+    bgp = _audit(tgen, out_dir, 'stale-{}'.format(len(placement)), placement, vteps)
+    cpu1 = {name: _cpu_seconds(tgen.gears[name], 'bgpd') for name in tgen.routers()}
+    late_check = None
+    if late:
+        # Silent hosts: the old leaf's dynamic entry ages out after the bridge ageing time (300 s
+        # by default). Look again after that, measured from the last move.
+        while time.monotonic() - last_wave < late:
+            time.sleep(2)
+        wrong_late, _ = _identity(tgen, leaves, vteps, placement)
+        bgp_late = _audit(tgen, out_dir, 'stale-{}-late'.format(len(placement)), placement, vteps)
+        late_check = dict(after_last_move_s=round(time.monotonic() - last_wave, 1),
+                          kernel_wrong={leaf: len(v) for leaf, v in wrong_late.items()},
+                          bgp_problems=bgp_late.get('problems'))
+    for leaf, listing in talkers.items():
+        tgen.gears[leaf].cmd('kill $(cat {}.pid)'.format(listing))
+
+    initial = {i: moves[0][1] for i, moves in truth.items()}
+    initial = {i: leaves[(leaves.index(leaf) - 1) % len(leaves)] for i, leaf in initial.items()}
+    rep = stale_replay(logs, leaves, vteps, initial, truth, period, time.time())
+    overflows = sum(Path(log).read_text(errors='replace').count('OVERFLOW ') for log in logs.values())
+    stretches, behind, never, parsed = rep['_stretches'], rep['_behind'], rep['never_caught_up'], rep['monitor_events']
+
+    def pick(q):
+        return round(stretches[min(len(stretches) - 1, int(len(stretches) * q))], 3) if stretches else None
+    pairs = len(watchers) * len(placement)
+    moves_total = waves * len(placement)
+    updates = sum(after[n][0] - before[n][0] for n in after)
+    return dict(hosts=len(placement), waves=waves, period_s=period, moves=moves_total, leaves_watched=len(watchers),
+                converged_after_last_wave_s=round(converged, 2) if converged is not None else None,
+                monitor_events=parsed, pairs=pairs,
+                stale_seconds=dict(median=pick(0.5), p95=pick(0.95), max=stretches[-1] and round(stretches[-1], 3) if stretches else None,
+                                   stretches=len(stretches)),
+                pairs_behind=dict(one_move=behind[1], two_moves=behind[2], three_or_more=behind[3]),
+                share_two_or_more=round(behind[2] / pairs, 4) if pairs else None,
+                catch_up=rep.get('catch_up'), late_check=late_check, talk_every_s=talk,
+                never_caught_up=never,
+                monitor_overflows=overflows, moves_not_seen=rep.get('moves_not_seen'),
+                kernel_wrong_at_end=final_wrong, kernel_wrong_examples=wrong_examples,
+                bgp_audit_at_end=bgp.get('counts', {}), bgp_problems_at_end=bgp.get('problems'),
+                returns_to_first_leaf=waves >= len(leaves),
+                updates_received=updates, updates_per_move=round(updates / moves_total, 3),
+                bgpd_cpu_s=round(sum(cpu1[n] - cpu0[n] for n in cpu1), 2),
+                bgpd_cpu_ms_per_move=round(1000 * sum(cpu1[n] - cpu0[n] for n in cpu1) / moves_total, 3),
+                session_drops=sum(after[n][1] - before[n][1] for n in after))
+
+
+SHOW_COMMANDS = ('show bgp l2vpn evpn route json', 'show bgp l2vpn evpn route detail json', 'show bgp vni 1000 type 2 mac json',
+                 'show bgp vrf VRF500 ipv4 unicast json', 'show bgp l2vpn evpn route')
+
+
+def show_stall_test(tgen, target='leaf1', rounds=3, pause=5.0):
+    """No host moves at all: run large `show` commands on one router and see how long each
+    holds bgpd, and whether any BGP session drops. bgpd answers vtysh on its main thread, the
+    same thread that runs the hold timers."""
+    node = tgen.gears[target]
+
+    def neighbors():
+        out = {}
+        for name in tgen.routers():
+            data = tgen.gears[name].vtysh_cmd('show bgp neighbors json', isjson=True) or {}
+            out[name] = {peer: dict(dropped=v.get('connectionsDropped', 0), state=v.get('bgpState'),
+                                    reset=v.get('lastResetDueTo'), notification=v.get('lastNotificationReason'),
+                                    hold_ms=v.get('bgpTimerHoldTimeMsecs'))
+                         for peer, v in data.items() if isinstance(v, dict)}
+        return out
+    before = neighbors()
+    ev0 = _event_cpu(node, 'bgpd')
+    timings = []
+    for _ in range(rounds):
+        for command in SHOW_COMMANDS:
+            t0 = time.monotonic()
+            size = node.cmd('vtysh -c "{}" 2>/dev/null | wc -c'.format(command)).strip()
+            timings.append(dict(command=command, seconds=round(time.monotonic() - t0, 2), bytes=int(size) if size.isdigit() else None))
+            time.sleep(pause)
+    time.sleep(15)
+    after = neighbors()
+    ev1 = _event_cpu(node, 'bgpd')
+    drops = {name: {peer: dict(drops=v['dropped'] - before.get(name, {}).get(peer, {}).get('dropped', 0), reset=v['reset'],
+                               notification=v['notification'], state=v['state'])
+                    for peer, v in peers.items() if v['dropped'] != before.get(name, {}).get(peer, {}).get('dropped', 0)}
+             for name, peers in after.items()}
+    hold = sorted({v['hold_ms'] for peers in before.values() for v in peers.values() if v['hold_ms']})
+    slowest = {}
+    for row in timings:
+        slowest[row['command']] = max(slowest.get(row['command'], 0), row['seconds'])
+    return dict(target=target, hold_time_ms=hold, slowest_seconds=slowest, output_bytes={r['command']: r['bytes'] for r in timings},
+                session_drops={k: v for k, v in drops.items() if v},
+                longest_single_call_ms={'{} {}'.format(*k): v[2] / 1000.0 for k, v in ev1.items() if v[2] >= 500000},
+                starvation_log=node.cmd('grep -h "CPU starvation\\|SLOW" {}/{}/bgpd.log 2>/dev/null | tail -4 | cut -c1-400'.format(tgen.logdir, target)),
+                timings=timings)

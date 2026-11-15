@@ -1090,6 +1090,11 @@ def test_injected_churn():
         pytest.skip(tgen.errors)
     from injected_churn import run_waves
     leaves = _mobile_leaves()
+    if os.environ.get("CAPSTONE_BGP_MRAI"):
+        # Wait timer between UPDATE runs (whole seconds), set before any host is learned.
+        from injected_churn import set_advertisement_interval
+        set_advertisement_interval(tgen, int(os.environ["CAPSTONE_BGP_MRAI"]),
+                                   out_dir=_monitor.path if _monitor else tgen.logdir)
     summary = run_waves(tgen, leaves, {leaf: LEAVES[leaf]["lo"] for leaf in leaves}, hosts,
                         waves=int(os.environ.get("CAPSTONE_INJECT_WAVES", "4")),
                         timeout=float(os.environ.get("CAPSTONE_INJECT_TIMEOUT", "240")),
@@ -1135,6 +1140,51 @@ def test_injected_churn():
             if base in FAULTS:
                 out[name] = fault_test(tgen, leaves, vteps, summary["placement"], base, workdir=Path(tgen.logdir) / "injected",
                                        relearn=10.0 if talk == "talk" else None)
+        from injected_churn import bgp_fault_test, bgp_leak_test, enable_graceful_restart, BGP_FAULTS
+        bgp_out = _monitor.path if _monitor else tgen.logdir
+        for name in scenarios:  # bgpd scenarios, in the order given; "gr" turns graceful restart on for those after it
+            if name in ("bgpdebug", "bgpdebuglight"):
+                from injected_churn import enable_bgp_debug
+                out[name] = str(enable_bgp_debug(tgen, routers=list(tgen.routers()) if name == "bgpdebuglight" else ("spine1", "spine2"),
+                                                 light=name == "bgpdebuglight"))
+            elif name.startswith("timers:"):
+                from injected_churn import set_bgp_timers
+                k, h = name[7:].split("/")
+                out[name] = set_bgp_timers(tgen, int(k), int(h))
+            elif name == "gr":
+                out[name] = enable_graceful_restart(tgen, vteps)
+            elif name.startswith("bgp:") and name[4:] in BGP_FAULTS:
+                out[name + ("#%d" % len(out) if name in out else "")] = bgp_fault_test(
+                    tgen, leaves, vteps, summary["placement"], name[4:], workdir=Path(tgen.logdir) / "injected",
+                    out_dir=bgp_out, tag="%02d-%s" % (len(out), name[4:]))
+            elif name.startswith("churn:") and name[6:] in BGP_FAULTS:
+                from injected_churn import bgp_churn_fault_test
+                out[name + ("#%d" % len(out) if name in out else "")] = bgp_churn_fault_test(
+                    tgen, leaves, vteps, summary["placement"], name[6:], workdir=Path(tgen.logdir) / "injected", out_dir=bgp_out,
+                    tag="%02d-churn-%s" % (len(out), name[6:]), seed=len(out) + int(os.environ.get("CAPSTONE_INJECT_SEED", "1")),
+                    waves=int(os.environ.get("CAPSTONE_CHURN_WAVES", "40")), period=float(os.environ.get("CAPSTONE_CHURN_PERIOD", "0.5")),
+                    fraction=float(os.environ.get("CAPSTONE_CHURN_FRACTION", "0.1")))
+            elif name == "showstall":
+                from injected_churn import show_stall_test
+                out[name + ("#%d" % len(out) if name in out else "")] = show_stall_test(tgen)
+            elif name.startswith("stale"):
+                from injected_churn import stale_lag_test
+                bits = name.split(":")
+                period = float(bits[1]) if len(bits) > 1 else 5.0
+                stale_waves = int(bits[2]) if len(bits) > 2 else 4
+                late = float(bits[3]) if len(bits) > 3 and bits[3] != "0" else None  # stale:5:3:360 looks again 360 s after the last move
+                talk = float(bits[4][4:]) if len(bits) > 4 and bits[4].startswith("talk") else None  # stale:5:3:360:talk30
+                out[name + ("#%d" % len(out) if name in out else "")] = stale_lag_test(
+                    tgen, leaves, vteps, summary["placement"], period=period, waves=stale_waves,
+                    workdir=Path(tgen.logdir) / "injected", out_dir=Path(bgp_out), late=late, talk=talk)
+            elif name == "vrfsplit":
+                from injected_churn import vrf_split_test
+                out[name + ("#%d" % len(out) if name in out else "")] = vrf_split_test(
+                    tgen, leaves, vteps, summary["placement"], workdir=Path(tgen.logdir) / "injected", out_dir=bgp_out)
+            elif name == "bgpleak":
+                out[name] = bgp_leak_test(tgen, leaves, vteps, summary["placement"], workdir=Path(tgen.logdir) / "injected",
+                                          out_dir=bgp_out, cycles=int(os.environ.get("CAPSTONE_LEAK_CYCLES", "6")))
+            (Path(bgp_out) / "scenarios.json").write_text(_json.dumps(out, indent=1, default=str))
         if "zrestart+talk" in scenarios:  # as zrestart, but hosts are learned again 10 s after the restart
             out["zrestart+talk"] = bgpd_restart_test(tgen, leaves, vteps, summary["placement"], daemon="zebra", relearn=10.0,
                                                      workdir=Path(tgen.logdir) / "injected")
