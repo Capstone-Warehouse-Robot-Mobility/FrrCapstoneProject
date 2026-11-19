@@ -1,0 +1,46 @@
+[
+ {
+  "label": "s1-l4",
+  "run": "e6732bbc5b9f",
+  "spines": 1,
+  "leaves": 4,
+  "hosts": 1000,
+  "adverts_per_leaf": 2000.0,
+  "withdrawals_per_leaf": 2000.0,
+  "updates_per_leaf": 48.0,
+  "model_rt2_per_leaf": 4000
+ },
+ {
+  "label": "s2-l8",
+  "run": "807b17714a96",
+  "spines": 2,
+  "leaves": 8,
+  "hosts": 2000,
+  "adverts_per_leaf": 8000.0,
+  "withdrawals_per_leaf": 8000.0,
+  "updates_per_leaf": 770.0,
+  "model_rt2_per_leaf": 16000
+ },
+ {
+  "label": "s3-l12",
+  "run": "78ea7547b822",
+  "spines": 3,
+  "leaves": 12,
+  "hosts": 3000,
+  "adverts_per_leaf": 18000.0,
+  "withdrawals_per_leaf": 18000.0,
+  "updates_per_leaf": 6952.0,
+  "model_rt2_per_leaf": 36000
+ },
+ {
+  "label": "s4-l16",
+  "run": "6efa59a8f106",
+  "spines": 4,
+  "leaves": 16,
+  "hosts": 4000,
+  "adverts_per_leaf": 32000.0,
+  "withdrawals_per_leaf": 32000.0,
+  "updates_per_leaf": 14005.0,
+  "model_rt2_per_leaf": 64000
+ }
+]

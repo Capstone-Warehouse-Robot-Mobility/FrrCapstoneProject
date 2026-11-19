@@ -1,0 +1,54 @@
+[
+ {
+  "label": "s4-h8k",
+  "run": "fa39697f2930",
+  "spines": 4,
+  "leaves": 2,
+  "hosts": 8000,
+  "paths_per_leaf": 64000,
+  "leaf_bgpd_rss_kb": 83034.0,
+  "leaf_zebra_rss_kb": 24948.0,
+  "learn_s": 15.36,
+  "move_s": 27.95,
+  "session_drops": 0
+ },
+ {
+  "label": "s8-h8k",
+  "run": "d4a60fe7216b",
+  "spines": 8,
+  "leaves": 2,
+  "hosts": 8000,
+  "paths_per_leaf": 128000,
+  "leaf_bgpd_rss_kb": 119570.0,
+  "leaf_zebra_rss_kb": 25048.0,
+  "learn_s": 35.92,
+  "move_s": 61.83,
+  "session_drops": 0
+ },
+ {
+  "label": "s12-h8k",
+  "run": "32cf37cbfb45",
+  "spines": 12,
+  "leaves": 2,
+  "hosts": 8000,
+  "paths_per_leaf": 192000,
+  "leaf_bgpd_rss_kb": 157556.0,
+  "leaf_zebra_rss_kb": 26148.0,
+  "learn_s": 31.7,
+  "move_s": 41.43,
+  "session_drops": 0
+ },
+ {
+  "label": "s12-h16k",
+  "run": "7c521223d51a",
+  "spines": 12,
+  "leaves": 2,
+  "hosts": 16000,
+  "paths_per_leaf": 384000,
+  "leaf_bgpd_rss_kb": 293202.0,
+  "leaf_zebra_rss_kb": 33732.0,
+  "learn_s": 53.47,
+  "move_s": 90.86,
+  "session_drops": 0
+ }
+]

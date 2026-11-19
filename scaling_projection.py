@@ -42,20 +42,35 @@ CAPACITY = [
     dict(id='acx_mac', what='Juniper ACX7100 hardware MAC learning', value=14000, unit='MACs/s', kind='published',
          note='700,000 MACs in 50 s, Junos-EVO 22.2R1.', source='Juniper community blog (2022)',
          url='https://community.juniper.net/blogs/suneesh-babu/2022/11/29/acx7000-l2-mac-scale-and-learning-rate'),
-    dict(id='spectrum_mac', what='NVIDIA Spectrum-1 MAC table (default profile)', value=40000, unit='MACs held', kind='published',
-         note='88,000 on Spectrum-6.', source='NVIDIA Cumulus Linux docs',
+    dict(id='spectrum_mac', what='Typical leaf switch MAC table (default profile)', value=40000, unit='MACs held', kind='published',
+         note='Spectrum-1 and Broadcom Tomahawk default profiles: 40,000. Trident II/3: 32,000. Layer-2-heavy profiles 72,000-160,000.', source='NVIDIA Cumulus Linux docs',
          url='https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-518/Layer-3/Routing/Forwarding-Table-Size-and-Profiles/'),
     dict(id='cumulus_dad', what='Cumulus duplicate-address detection default', value=5, unit='moves in 180 s', kind='published',
          note='A robot moving more often than this is flagged as a duplicate.', source='NVIDIA Cumulus Linux docs',
          url='https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-40/Network-Virtualization/Ethernet-Virtual-Private-Network-EVPN/EVPN-Enhancements/'),
-    dict(id='cisco_install', what='Production router route installation (real Cisco router)', value=25000, unit='routes/s', kind='published',
-         note='No router handles millions of routes per second; past this, moves are not learned in time and robots stall.',
-         source='Patrice (industry experience, project meeting)', url=None),
+    # Production routers, published measurements. BGP processing (route processor) and hardware programming are
+    # separate limits: every spine's copy of a route is processed, but only the best one is programmed.
+    dict(id='rib_rate', what='Production router BGP processing (route processor)', value=62639, high=133000, unit='route changes/s', kind='published',
+         note='Cisco NCS5500: 62,639/s for a real Internet table, 133,000/s sorted. Juniper MX about 100,000/s.',
+         source='xrdocs NCS5500 FIB programming speed (2018)', url='https://xrdocs.io/ncs5500/tutorials/ncs5500-fib-programming-speed'),
+    dict(id='rib_top', what='Top-end multi-threaded BGP (estimate)', value=1000000, unit='route changes/s', kind='estimate',
+         note='Our extrapolation: Juniper MX about 100,000/s, and up to 9x faster with RIB sharding over 12 threads. Not a published rate.',
+         source='Juniper RIB sharding blog', url='https://community.juniper.net/blogs/ravindran-thangarajah/2022/10/24/bgp-rib-sharding'),
+    dict(id='cisco_install', what='Production router hardware programming', value=25000, high=38000, unit='entries/s', kind='published',
+         note='Patrice: about 25,000/s on a Cisco router. NCS5500 27,839-29,000/s, Jericho2 25-30k/s, Juniper PTX about 38,000/s.',
+         source='Patrice; xrdocs NCS5500; Juniper PTX blog', url='https://xrdocs.io/ncs5500/tutorials/full-internet-in-j2'),
+    dict(id='nexus_mac', what='Cisco Nexus 9300-EX/FX MAC table', value=90000, unit='MACs held', kind='published',
+         note='64,000 on older Nexus 9300; about 471,000 IPv4 host entries on the FX family.',
+         source='Cisco Nexus 9000 verified scalability guide 9.3(3)',
+         url='https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/scalability/guide-933/b-Cisco_Nexus-9000-Series-NX-OS-Verified-Scalability-Guide-933.html'),
+    dict(id='arista_mac', what='Arista 7280R (Jericho) MAC table', value=768000, unit='MACs held', kind='published',
+         note='768,000 MACs and host routes, 1-2M IPv4 prefixes: a router-class data-center switch.',
+         source='Arista 7280R datasheet', url='https://www.arista.com/assets/data/pdf/Datasheets/7280R-DataSheet.pdf'),
     dict(id='inet_table', what='Full IPv4 Internet routing table', value=1014091, unit='routes', kind='published',
          note='Passed 1 million in 2025 (1,002,006 in June 2025 per potaroo.net). Routers built for it carry multiple GB of RAM.',
          source='PacNOG 36 routing report, Nov 2025', url='https://bgp4all.com/pfs/_media/conferences/pacnog36-routingreport.pdf'),
     dict(id='old_guidance', what='Older router sizing guidance', value=135000, unit='routes in about 128 MB of RAM', kind='published',
-         note='About 1 KB per route; this computer measured 1.37 KB per EVPN route copy in bgpd.', source='inetdaemon.com (older guidance)', url=None),
+         note='About 1 KB per route.', source='inetdaemon.com (older guidance)', url=None),
     dict(id='kernel_fdb', what='Linux kernel FDB, bridge -batch into a VXLAN device', value=16300, high=24500, unit='MACs/s',
          kind='lab', note='Kernel alone, no zebra. campaign/fdbceil.sh.', source='This lab', url=None),
 ]
@@ -209,8 +224,14 @@ def _knee_runs():
         spine_names = [n for n in cpu if n.startswith('spine')]
         spine_bgpd = busy('bgpd', spine_names)
         achieved = moves / wall if wall else None
+        stuck = None  # entries the consistency check found wrong at the end (stuck-wave<N>.txt)
+        for f in sorted(run.glob('stuck-wave*.txt')):
+            try:
+                stuck = int(f.read_text().split(None, 1)[0])
+            except (OSError, ValueError, IndexError):
+                pass
         out.append(dict(
-            label=parts[1], run=run.name, spines=spines, leaves=len(leaves), hosts=churn['hosts'],
+            label=parts[1], run=run.name, spines=spines, stuck_entries=stuck, leaves=len(leaves), hosts=churn['hosts'],
             offered_moves_s=float(kv['rate']), achieved_moves_s=round(achieved, 1) if achieved else None,
             churn_s=round(wall, 1), moves=moves,
             rt2_per_leaf_s=round(4 * spines * achieved) if achieved else None,  # model: overstates when a robot moves again before bgpd sends
@@ -340,7 +361,8 @@ def projection():
     hold = hold_runs()
     mem_rows = [r for r in runs + hold if r.get('leaf_bgpd_rss_kb')]
     fits['leaf_bgpd_mem'] = line_fit([r['paths_per_leaf'] for r in mem_rows], [r['leaf_bgpd_rss_kb'] for r in mem_rows])
-    fits['spine_bgpd_mem'] = line_fit([2 * r['hosts'] for r in mem_rows], [r['spine_bgpd_rss_kb'] for r in mem_rows])
+    spine_rows = [r for r in mem_rows if r.get('spine_bgpd_rss_kb')]
+    fits['spine_bgpd_mem'] = line_fit([2 * r['hosts'] for r in spine_rows], [r['spine_bgpd_rss_kb'] for r in spine_rows])
     rates = [r['move_rt2_per_bgpd_cpu_s'] for r in runs]
     C = sum(rates) / len(rates) if rates else None  # RT2 one leaf's bgpd handles per CPU-second
 

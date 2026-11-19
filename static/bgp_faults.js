@@ -31,13 +31,15 @@
     if (lastText[url] === text) return null;
     lastText[url] = text; tipBox.hidden = true; return JSON.parse(text);
   }
+  // Charts in a two- or three-column layout get a narrower canvas, so their text stays readable.
+  const widthFor = (box, wide = 860) => box.closest('.three-col') ? 440 : box.closest('.two-col') ? 560 : wide;
   const order = (routers) => [...routers].sort((a, b) => (a.startsWith('spine') ? 0 : 1) - (b.startsWith('spine') ? 0 : 1) || a.localeCompare(b, 'en', {numeric: true}));
 
   // Spines on the top row, leaves on the bottom row, every leaf linked to every spine.
   function fabric(check) {
     const box = $('fabric'); box.replaceChildren();
     const routers = order(check.routers), spines = routers.filter((r) => r.startsWith('spine')), leaves = routers.filter((r) => !r.startsWith('spine'));
-    const W = 860, H = 250, w = 128, h = 52;
+    const W = 860, H = 250, h = 52, w = Math.min(128, W / (Math.max(check.routers.length - 1, 1) + 1) - 10);
     const svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
     const xs = (list, i) => W / (list.length + 1) * (i + 1);
     spines.forEach((s, i) => leaves.forEach((l, j) => el('line', {class: 'link', x1: xs(spines, i), y1: 30 + h, x2: xs(leaves, j), y2: 160}, svg)));
@@ -45,8 +47,9 @@
       const wrong = check.per_router[name] || 0;
       const g = el('g', {class: 'node' + (wrong ? ' bad' : '') + (check.on.includes(name) ? ' trig' : '')}, svg);
       el('rect', {x: x - w / 2, y, width: w, height: h, rx: 8}, g);
-      el('text', {class: 'name', x, y: y + 22, 'text-anchor': 'middle'}, g, name);
-      el('text', {class: 'count' + (wrong ? '' : ' ok'), x, y: y + 41, 'text-anchor': 'middle'}, g, wrong ? fmt(wrong) + ' wrong' : 'correct');
+      const tight = w < 90;
+      el('text', {class: 'name', x, y: y + 22, 'text-anchor': 'middle'}, g, tight ? name.replace('spine', 'S').replace('leaf', 'L') : name);
+      el('text', {class: 'count' + (wrong ? '' : ' ok'), x, y: y + 41, 'text-anchor': 'middle'}, g, wrong ? (tight ? short(wrong) : fmt(wrong) + ' wrong') : (tight ? '✓' : 'correct'));
       tip(g, wrong ? `${name}: ${fmt(wrong)} wrong entries` : `${name}: every route correct`);
     };
     spines.forEach((s, i) => draw(s, xs(spines, i), 30));
@@ -73,7 +76,7 @@
   function render() {
     const run = runs.find((r) => r.run_id === selectedRun);
     const list = $('checks'); list.replaceChildren();
-    if (!run) { $('check-title').textContent = 'No fault runs yet'; $('summary').textContent = 'Start one with the controls on the right.'; return; }
+    if (!run) { $('check-title').textContent = 'No fault runs yet'; $('summary').textContent = 'Start one on the right.'; return; }
     $('run-description').textContent = `${fmt(run.hosts)} robots · ${run.spines || '?'} spines · ${run.checks.length} check${run.checks.length === 1 ? '' : 's'}`;
     if (selectedCheck >= run.checks.length) selectedCheck = 0;
     run.checks.forEach((c, i) => {
@@ -87,8 +90,8 @@
     const wrongRouters = Object.keys(c.per_router).filter((r) => c.per_router[r]);
     const v = $('verdict'); v.className = 'verdict ' + (c.problems ? 'bad' : 'ok'); v.textContent = c.problems ? 'WRONG ROUTES LEFT' : 'CLEAN';
     $('summary').textContent = c.problems
-      ? `${fmt(c.problems)} wrong entries on ${wrongRouters.length} of ${c.routers.length} routers` + (c.has_later ? ', still there 45 s after the network settled.' : '.')
-      : `Every one of the ${c.routers.length} routers has the right route for all ${fmt(c.hosts)} robots.`;
+      ? `${fmt(c.problems)} wrong entries on ${wrongRouters.length} of ${c.routers.length} routers` + (c.has_later ? ', still there 45 s after settling.' : '.')
+      : `All ${c.routers.length} routers right for all ${fmt(c.hosts)} robots.`;
     fabric(c);
     $('facts').replaceChildren(
       fact('Robots moved', fmt(c.hosts)),
@@ -110,7 +113,7 @@
 
   function faultNote() {
     const f = (state.faults || []).find((x) => x.id === $('f-fault').value);
-    $('fault-command').textContent = f ? (f.command === 'none' ? 'Nothing is done to bgpd; use it as the baseline.' : `Runs: ${f.command}`) : '';
+    $('fault-command').textContent = f ? (f.command === 'none' ? 'Baseline: nothing done to bgpd.' : f.command) : '';
   }
 
 
@@ -128,7 +131,7 @@
     const sel = $('spine-hosts'), prev = sel.value;
     sel.replaceChildren(...sizes.map((h) => new Option(fmt(+h), h))); sel.value = sizes.includes(prev) ? prev : (sizes.includes('4000') ? '4000' : sizes[sizes.length - 1]);
     $('spine-picker').hidden = sizes.length < 2;
-    $('spine-size-note').textContent = `${fmt(+sel.value)} robots, every one moving once.`;
+    $('spine-size-note').textContent = `${fmt(+sel.value)} robots, each moving once, no fault.`;
     // The packing and wait-timer sections were measured at 4,000 robots only.
     ['pack-wrap', 'mrai-wrap'].forEach((id) => { $(id).dataset.size = sel.value === '4000' ? 'ok' : 'other'; });
     applySizeFilter();
@@ -138,8 +141,8 @@
       b.addEventListener('click', () => { spineMetric = x.id; spineRender(); }); return b; }));
     const first = rows[0], last = rows[rows.length - 1], prop = (r) => first[m.id] * r.spines / first.spines;
     const grew = last[m.id] / first[m.id], spinesGrew = last.spines / first.spines;
-    $('spine-summary').textContent = `${first.spines} to ${last.spines} spines is ${fmt(spinesGrew, 1)} times the spines and ${fmt(grew, 1)} times the ${m.label.startsWith('UPDATE') ? m.label : m.label.toLowerCase()}`
-      + (grew > spinesGrew * 1.15 ? ': faster than the spine count.' : grew < spinesGrew * 0.85 ? ': slower than the spine count.' : ': in step with the spine count.');
+    $('spine-summary').textContent = `${fmt(spinesGrew, 0)}× the spines → ${fmt(grew, grew < 10 ? 1 : 0)}× the ${m.label.startsWith('UPDATE') ? m.label : m.label.toLowerCase()}`
+      + (grew > spinesGrew * 1.15 ? ' (faster than the spines)' : grew < spinesGrew * 0.85 ? ' (slower than the spines)' : ' (in step)');
     const box = $('spine-chart'); box.replaceChildren();
     const W = 860, H = 380, L = 78, R = 30, T = 30, B = 56, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
     el('text', {x: 4, y: 16}, svg, m.note);
@@ -151,8 +154,7 @@
     el('text', {x: (L + W - R) / 2, y: H - 6, 'text-anchor': 'middle'}, svg, 'number of spines');
     el('polyline', {class: 'prop', points: rows.map((r) => `${x(r.spines)},${y(prop(r))}`).join(' ')}, svg);
     el('polyline', {class: 'meas', points: rows.map((r) => `${x(r.spines)},${y(r[m.id])}`).join(' ')}, svg);
-    const split = spineRoutes[sel.value] || [];
-    $('spine-routes-wrap').hidden = split.length < 2;
+    const split = $('spine-routes-wrap') ? spineRoutes[sel.value] || [] : [];
     if (split.length >= 2) pairBars('spine-routes', split.map((r) => ({label: `${r.spines} spine${r.spines === 1 ? '' : 's'}`, a: r.adverts, b: r.withdrawals})), {ytitle: 'routes per robot move', digits: 0, names: ['advertisements', 'withdrawals']});
     if (split.length >= 2) { const f = split[0], l = split[split.length - 1], per = (r) => (r.adverts + r.withdrawals) / r.messages;
       $('spine-routes-note').textContent = `Routes grow in step with the spines (${fmt(l.adverts / f.adverts, 0)} times for ${fmt(l.spines / f.spines, 0)} times the spines). Messages grow faster because each one carries fewer routes: about ${fmt(per(f))} routes per UPDATE at ${f.spines} spine${f.spines === 1 ? '' : 's'}, about ${fmt(per(l))} at ${l.spines}.`; }
@@ -176,14 +178,14 @@
   // Rows of "hits out of tries": a grey track as long as the tries, an orange part for the tries that went wrong.
   function tryBars(id, rows, name) {
     const box = $(id); box.replaceChildren(); if (!rows.length) return;
-    const W = 860, rowH = 38, L = 360, R = 190, H = rows.length * rowH + 6, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
+    const W = 860, rowH = 38, L = 360, R = 110, H = rows.length * rowH + 6, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
     const most = Math.max(...rows.map((r) => r.tries)), unit = (W - L - R) / most;
     rows.forEach((r, i) => {
       const y = i * rowH + 5;
       el('text', {class: 'lab', x: L - 12, y: y + 17, 'text-anchor': 'end'}, svg, name(r));
       el('rect', {class: 'track', x: L, y, width: r.tries * unit, height: 24, rx: 5}, svg);
       if (r.hits) el('rect', {class: 'hit', x: L, y, width: r.hits * unit, height: 24, rx: 5}, svg);
-      el('text', {class: 'num', x: L + r.tries * unit + 10, y: y + 17}, svg, `${r.hits} of ${r.tries} ${r.tries === 1 ? 'try' : 'tries'} went wrong`);
+      el('text', {class: 'num', x: L + r.tries * unit + 10, y: y + 17}, svg, `${r.hits} / ${r.tries}`);
       hit(svg, {x: 0, y: y - 4, width: W, height: rowH}, `${name(r)}: ${r.hits} of ${r.tries} ${r.tries === 1 ? 'try' : 'tries'} ended with wrong routes` + (r.worst ? `; the worst left ${fmt(r.worst)} wrong entries` : ''));
     });
   }
@@ -191,7 +193,7 @@
     const box = $('ov-stall'); box.replaceChildren(); if (!rows.length) return;
     const bySize = {}; rows.forEach((r) => { (bySize[r.hosts] = bySize[r.hosts] || []).push(r.held_s); });
     const pts = Object.keys(bySize).map(Number).sort((a, b) => a - b).map((h) => ({hosts: h, max: Math.max(...bySize[h]), min: Math.min(...bySize[h]), n: bySize[h].length}));
-    const W = 860, H = 300, L = 56, R = 30, T = 26, B = 50, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
+    const W = widthFor(box), H = 300, L = 56, R = 30, T = 26, B = 50, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
     const maxX = pts[pts.length - 1].hosts, maxY = Math.max(...pts.map((p) => p.max)) * 1.25;
     const x = (v) => L + (W - L - R) * v / maxX, y = (v) => T + (H - T - B) * (1 - v / maxY);
     for (let i = 0; i <= 4; i++) { const v = maxY * i / 4; el('line', {class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v)}, svg); el('text', {x: L - 6, y: y(v) + 3, 'text-anchor': 'end'}, svg, fmt(v, 1)); }
@@ -204,20 +206,19 @@
       el('text', {x: x(p.hosts), y: H - B + 20, 'text-anchor': p.hosts === maxX ? 'end' : 'middle'}, svg, fmt(p.hosts));
     });
     el('text', {x: (L + W - R) / 2, y: H - 6, 'text-anchor': 'middle'}, svg, 'number of robots');
-    el('text', {x: 4, y: 14}, svg, 'seconds bgpd was held');
   }
   async function overviewRefresh() {
     let o; try { o = await fetchChanged('/bgp-faults/overview'); } catch (err) { return; } if (!o) return;
     if (!(o.faults || []).length) return;
     const wrong = o.faults.filter((f) => f.hits), clean = o.faults.filter((f) => !f.hits);
-    tryBars('ov-faults', wrong, (r) => r.label.length > 48 ? r.label.slice(0, 47) + '…' : r.label);
-    $('ov-clean').textContent = clean.length ? `Always ended clean (${clean.reduce((n, f) => n + f.tries, 0)} tries): ` + clean.map((f) => f.label.charAt(0).toLowerCase() + f.label.slice(1)).join('; ') + '.' : '';
+    tryBars('ov-faults', wrong, (r) => r.label.length > 44 ? r.label.slice(0, 43) + '…' : r.label);
+    $('ov-clean').textContent = clean.length ? `Always clean (${clean.reduce((n, f) => n + f.tries, 0)} tries): ` + clean.map((f) => f.label.charAt(0).toLowerCase() + f.label.slice(1)).join(' · ') : '';
     tryBars('ov-hosts', o.softin_by_hosts, (r) => fmt(r.hosts) + ' robots');
     stallChart(o.stalls || []);
     const box = $('ov-split'); box.replaceChildren();
     const s = (o.splits || [])[0];
     const tile = (big, small) => { const d = document.createElement('div'), b = document.createElement('strong'), t = document.createElement('span'); b.textContent = big; t.textContent = small; d.append(b, t); return d; };
-    if (s) box.append(tile(`${fmt(s.split_routes)} of ${fmt(s.routes)}`, 'routes were split'), tile(fmt(s.median_s, 2) + ' s', 'typical duration'), tile(fmt(s.max_s, 2) + ' s', 'longest'));
+    if (s) box.append(tile(`${fmt(s.split_routes)} / ${fmt(s.routes)}`, 'routes split'), tile(fmt(s.median_s, 2) + ' s', 'median'), tile(fmt(s.max_s, 2) + ' s', 'longest'));
     else box.append(tile('—', 'no split-route run saved'));
   }
 
@@ -226,14 +227,14 @@
   // Lines over a numeric x. series: [{key, label, cls}], ref: optional {value, label} horizontal line.
   function lineChart(id, rows, xKey, series, opt = {}) {
     const box = $(id); box.replaceChildren(); if (!rows.length) return;
-    const W = 860, H = 360, L = 70, R = 30, T = 34, B = 56, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
+    const W = widthFor(box), H = W < 600 ? 330 : 360, L = 70, R = 30, T = 34, B = 56, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
     const has = (r, s) => r[s.key] != null && !Number.isNaN(r[s.key]);
     const maxX = Math.max(...rows.map((r) => r[xKey]));
     const maxY = Math.max(opt.ref ? opt.ref.value : 0, ...rows.flatMap((r) => series.filter((s) => has(r, s)).map((s) => r[s.key]))) * 1.18 || 1;
     const d = opt.digits == null ? 1 : opt.digits, unit = opt.unit || '';
     const x = (v) => L + (W - L - R) * v / (maxX || 1), y = (v) => T + (H - T - B) * (1 - v / maxY);
     if (opt.ytitle) el('text', {x: 4, y: 16}, svg, opt.ytitle);
-    for (let i = 0; i <= 4; i++) { const v = maxY * i / 4; el('line', {class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v)}, svg); el('text', {x: L - 8, y: y(v) + 4, 'text-anchor': 'end'}, svg, fmt(v, maxY < 20 ? 1 : 0) + unit); }
+    for (let i = 0; i <= 4; i++) { const v = maxY * i / 4; el('line', {class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v)}, svg); el('text', {x: L - 8, y: y(v) + 4, 'text-anchor': 'end'}, svg, (v >= 1e4 ? short(v) : fmt(v, maxY < 20 ? 1 : 0)) + unit); }
     el('line', {class: 'axis', x1: L, x2: W - R, y1: y(0), y2: y(0)}, svg);
     // Skip an x label that would collide with the one to its right (every point keeps its tooltip).
     let lastX = Infinity; const shown = new Set();
@@ -267,11 +268,11 @@
   // Pairs of bars per group. groups: [{label, a, b}]
   function pairBars(id, groups, opt = {}) {
     const box = $(id); box.replaceChildren(); if (!groups.length) return;
-    const W = 860, H = 340, L = 70, R = 20, T = 30, B = 62, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
+    const W = widthFor(box), H = 340, L = 70, R = 20, T = 30, B = 62, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
     const maxY = Math.max(...groups.flatMap((g) => [g.a, g.b])) * 1.18 || 1, y = (v) => T + (H - T - B) * (1 - v / maxY);
     const gw = (W - L - R) / groups.length, bw = Math.min(70, gw / 2 - 14), d = opt.digits == null ? 1 : opt.digits;
     if (opt.ytitle) el('text', {x: 4, y: 16}, svg, opt.ytitle);
-    for (let i = 0; i <= 4; i++) { const v = maxY * i / 4; el('line', {class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v)}, svg); el('text', {x: L - 8, y: y(v) + 4, 'text-anchor': 'end'}, svg, fmt(v, maxY < 20 ? 1 : 0)); }
+    for (let i = 0; i <= 4; i++) { const v = maxY * i / 4; el('line', {class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v)}, svg); el('text', {x: L - 8, y: y(v) + 4, 'text-anchor': 'end'}, svg, v >= 1e4 ? short(v) : fmt(v, maxY < 20 ? 1 : 0)); }
     groups.forEach((g, i) => {
       const cx = L + gw * i + gw / 2;
       [['b0', g.a, cx - bw - 2], ['b1', g.b, cx + 2]].forEach(([cls, v, bx]) => {
@@ -284,16 +285,17 @@
         + (opt.pct && g.a ? ` (${g.b >= g.a ? '+' : ''}${fmt(100 * (g.b / g.a - 1))}% with ${nb})` : ''));
     });
     el('line', {class: 'axis', x1: L, x2: W - R, y1: y(0), y2: y(0)}, svg);
+    if (opt.xtitle) el('text', {x: (L + W - R) / 2, y: H - 4, 'text-anchor': 'middle'}, svg, opt.xtitle);
   }
 
   // One bar per group, value labelled on top. rows: [{label, v}]
   function bars(id, rows, opt = {}) {
     const box = $(id); box.replaceChildren(); if (!rows.length) return;
-    const W = 860, H = 330, L = 70, R = 20, T = 30, B = 62, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
+    const W = widthFor(box), H = 330, L = 70, R = 20, T = 30, B = 62, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
     const maxY = (opt.max || Math.max(...rows.map((r) => r.v)) * 1.18) || 1, y = (v) => T + (H - T - B) * (1 - v / maxY);
     const gw = (W - L - R) / rows.length, bw = Math.min(80, gw - 24), unit = opt.unit || '', d = opt.digits || 0;
     if (opt.ytitle) el('text', {x: 4, y: 16}, svg, opt.ytitle);
-    for (let i = 0; i <= 4; i++) { const v = maxY * i / 4; el('line', {class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v)}, svg); el('text', {x: L - 8, y: y(v) + 4, 'text-anchor': 'end'}, svg, fmt(v) + unit); }
+    for (let i = 0; i <= 4; i++) { const v = maxY * i / 4; el('line', {class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v)}, svg); el('text', {x: L - 8, y: y(v) + 4, 'text-anchor': 'end'}, svg, (v >= 1e4 ? short(v) : fmt(v)) + unit); }
     rows.forEach((r, i) => {
       const cx = L + gw * i + gw / 2;
       el('rect', {class: r.cls || 'b0', x: cx - bw / 2, y: y(r.v), width: bw, height: Math.max(2, y(0) - y(r.v)), rx: 4}, svg);
@@ -309,18 +311,17 @@
     let o; try { o = await fetchChanged('/bgp-faults/robot-traffic'); } catch (err) { return; } if (!o) return;
     const routes = (o.sizes || []).filter((r) => r.adverts != null), msgs = (o.sizes || []).filter((r) => r.updates != null);
     if (routes.length) {
-      pairBars('robot-routes', routes.map((r) => ({label: `${fmt(r.hosts)} robots`, a: r.adverts, b: r.withdrawals,
-        tip: `${fmt(r.hosts)} robots: ${fmt(r.adverts)} advertisements and ${fmt(r.withdrawals)} withdrawals (${fmt(r.adverts_per_move, 0)} and ${fmt(r.withdrawals_per_move, 0)} per robot)`})),
-        {digits: 0, ytitle: 'routes, whole fabric', names: ['advertisements', 'withdrawals']});
+      bars('robot-routes', routes.map((r) => ({label: short(r.hosts), v: r.adverts + r.withdrawals,
+        title: `${fmt(r.hosts)} robots: ${fmt(r.adverts)} advertisements and ${fmt(r.withdrawals)} withdrawals (${fmt(r.adverts_per_move, 0)} and ${fmt(r.withdrawals_per_move, 0)} per robot)`})),
+        {xtitle: 'robots', ytitle: 'whole fabric'});
       const l = routes[routes.length - 1];
-      $('robot-routes-note').textContent = `Grows in a straight line with the robots: about ${fmt(l.adverts_per_move, 0)} advertisements and ${fmt(l.withdrawals_per_move, 0)} withdrawals for each robot that moves, at every size.`;
+      $('robot-routes-note').textContent = `${fmt(l.adverts_per_move, 0)} advertisements + ${fmt(l.withdrawals_per_move, 0)} withdrawals per robot moved, at every size.`;
     }
     if (msgs.length) {
       msgs.forEach((r) => { r.updates_tip = `${fmt(r.hosts)} robots: ${fmt(r.updates)} UPDATE messages (${fmt(r.updates_per_move, 2)} per robot)`; });
-      lineChart('robot-msgs', msgs, 'hosts', [{key: 'updates', label: 'UPDATE messages', cls: 's0'}], {digits: 0, ytitle: 'UPDATE messages, all routers', xtitle: 'number of robots', xunit: 'robots'});
+      lineChart('robot-msgs', msgs, 'hosts', [{key: 'updates', label: 'UPDATE messages', cls: 's0'}], {digits: 0, ytitle: 'all routers', xtitle: 'robots', xunit: 'robots'});
       const lo = Math.min(...msgs.map((r) => r.updates_per_move)), hi = Math.max(...msgs.map((r) => r.updates_per_move));
-      $('robot-msgs-note').textContent = `UPDATE messages per robot that moved: ${msgs.map((r) => `${fmt(r.updates_per_move, 2)} at ${fmt(r.hosts)} robots`).join(', ')}. `
-        + (hi < 1.5 ? `About ${fmt((lo + hi) / 2, 1)} per robot at every size, though each robot changes 72 routes: each UPDATE packs many robots' routes.` : '');
+      $('robot-msgs-note').textContent = `${fmt(lo, 2)}–${fmt(hi, 2)} UPDATEs per robot moved.`;
     }
   }
 
@@ -329,7 +330,7 @@
     const rows = (o.rows || []).filter((r) => r.hosts === 4000);
     $('pack-wrap').dataset.has = rows.length < 2 ? 'no' : 'yes'; applySizeFilter(); if (rows.length < 2) return;
     bars('pack-chart', rows.map((r) => ({label: `${r.spines} spine${r.spines === 1 ? '' : 's'}`, v: r.routes_per_message,
-      title: `${r.spines} spine${r.spines === 1 ? '' : 's'}: ${fmt(r.routes_per_message, 1)} routes per UPDATE (${fmt(r.messages)} messages for ${fmt(r.routes)} routes)`})), {digits: 0, ytitle: 'routes per UPDATE message'});
+      title: `${r.spines} spine${r.spines === 1 ? '' : 's'}: ${fmt(r.routes_per_message, 1)} routes per UPDATE (${fmt(r.messages)} messages for ${fmt(r.routes)} routes)`})), {digits: 0, ytitle: 'routes per UPDATE'});
     const f = rows[0], body = $('pack-table').tBodies[0]; body.replaceChildren();
     rows.forEach((r) => { const tr = body.insertRow();
       [r.spines, fmt(r.sessions), `${fmt(r.routes)} (×${fmt(r.routes / f.routes, 0)})`, `${fmt(r.messages)} (×${fmt(r.messages / f.messages, 0)})`,
@@ -342,13 +343,13 @@
     catch (err) { $('staggered-dad-status').textContent = 'Follow-up status unavailable; no result inferred.'; return; }
     if (!o) return;
     const rows = o.rows || [];
-    $('staggered-dad-status').textContent = `${o.status} · ${rows.length} / ${o.planned_runs} completed.`;
+    $('staggered-dad-status').textContent = `${rows.length} of ${o.planned_runs} runs done.`;
     const mean = (list) => list.length ? list.reduce((a, r) => a + r.peak_flags, 0) / list.length : null;
     const groups = [40, 400, 2000, 4000].map((hosts) => ({label: `${fmt(hosts)} robots`,
       a: mean(rows.filter((r) => r.hosts === hosts && r.timer_s === 0)),
       b: mean(rows.filter((r) => r.hosts === hosts && r.timer_s === 1))})).filter((r) => r.a != null && r.b != null);
-    if (groups.length) pairBars('staggered-dad-flags', groups, {digits: 0, ytitle: 'peak duplicate-MAC flags (average across repeats)', names: ['0 s timer', '1 s timer']});
-    else $('staggered-dad-flags').textContent = 'Awaiting a completed 0 s / 1 s pair; individual results appear below.';
+    if (groups.length) pairBars('staggered-dad-flags', groups, {digits: 0, ytitle: 'peak duplicate-MAC flags', names: ['0 s timer', '1 s timer']});
+    else $('staggered-dad-flags').textContent = 'No complete 0 s / 1 s pair yet.';
     const body = $('staggered-dad-table').tBodies[0]; body.replaceChildren();
     rows.forEach((r) => {
       const tr = body.insertRow();
@@ -364,7 +365,7 @@
     catch (err) { $('robot-dad-wait-status').textContent = 'Comparison status unavailable; no result inferred.'; return; }
     if (!o) return;
     const rows = o.rows || [];
-    $('robot-dad-wait-status').textContent = `${o.status} · ${rows.length} / ${o.planned_runs} runs finished. Only completed runs are plotted.`;
+    $('robot-dad-wait-status').textContent = `${rows.length} of ${o.planned_runs} runs done.`;
     for (const hosts of [400, 2000]) {
       const points = Array.from({length: 12}, (_, i) => {
         const point = {round: i + 1};
@@ -377,8 +378,8 @@
         return point;
       }).filter((p) => p.t0 != null || p.t1 != null);
       const id = 'robot-dad-wait-' + hosts;
-      if (points.length) lineChart(id, points, 'round', [{key: 't0', label: '0 s timer', cls: 's0'}, {key: 't1', label: '1 s timer', cls: 's2'}], {digits: 0, ytitle: 'duplicate-MAC flags across 4 leaves', xtitle: 'movement round', xunit: 'round'});
-      else $(id).textContent = 'Awaiting completed runs; no DAD result yet.';
+      if (points.length) lineChart(id, points, 'round', [{key: 't0', label: '0 s timer', cls: 's0'}, {key: 't1', label: '1 s timer', cls: 's2'}], {digits: 0, ytitle: 'duplicate-MAC flags', xtitle: 'round', xunit: 'round'});
+      else $(id).textContent = 'No runs yet.';
     }
     const body = $('robot-dad-wait-table').tBodies[0]; body.replaceChildren();
     rows.forEach((r) => {
@@ -394,9 +395,9 @@
     const comparisons = [4, 6].map((sp) => {
       const base = rows.find((r) => r.spines === sp && r.mrai_s === 0 && !r.earlier);
       const one = rows.find((r) => r.spines === sp && r.mrai_s === 1);
-      return base && one && base.messages > 0 ? `${sp} spines: ${fmt(base.messages)} → ${fmt(one.messages)} UPDATEs with 1 s (${fmt(100 * (1 - one.messages / base.messages), 0)}% fewer)` : null;
+      return base && one && base.messages > 0 ? `${sp} spines: ${fmt(100 * (1 - one.messages / base.messages), 0)}% fewer UPDATEs with a 1 s wait` : null;
     }).filter(Boolean);
-    if ($('robot-wait-summary')) $('robot-wait-summary').textContent = comparisons.length ? comparisons.join(' · ') + '. Matched sweep runs; DAD reduction not measured.' : 'No matched 0 s / 1 s measurements available yet.';
+    if ($('robot-wait-summary')) $('robot-wait-summary').textContent = comparisons.length ? comparisons.join(' · ') + '.' : '';
 
     $('mrai-wrap').dataset.has = 'yes'; applySizeFilter();
     if (!rows.length) { ['mrai-msgs', 'mrai-time', 'mrai-cpu'].forEach((id) => $(id).replaceChildren()); return; }
@@ -409,12 +410,12 @@
       return `${sp} spines, ${w} s wait: ${fmt(r[k], dd)}${u} (${r.runs > 1 ? `average of ${r.runs} runs, ${fmt(lo, dd)} to ${fmt(hi, dd)}` : '1 run'})`; };
     const wide = (k) => waits.map((w) => ({wait: w, s4: pick(4, w, k), s6: pick(6, w, k), s4_tip: tip(4, w, k), s6_tip: tip(6, w, k)})).filter((r) => r.s4 != null || r.s6 != null);
     const series = [{key: 's4', label: '4 spines', cls: 's0'}, {key: 's6', label: '6 spines', cls: 's2'}];
-    lineChart('mrai-msgs', wide('messages'), 'wait', series, {digits: 0, ytitle: 'UPDATE messages for the move', xtitle: 'wait between UPDATE runs (seconds)', xunit: 's wait', labelAll: true});
-    if ($('robot-mrai-msgs')) lineChart('robot-mrai-msgs', wide('messages'), 'wait', series, {digits: 0, ytitle: 'UPDATE messages for the move', xtitle: 'wait between UPDATE runs (seconds)', xunit: 's wait', labelAll: true});
-    lineChart('mrai-cpu', wide('bgpd_cpu_s'), 'wait', series, {digits: 0, unit: ' s', ytitle: 'bgpd CPU seconds for the move, all routers added', xtitle: 'wait between UPDATE runs (seconds)', xunit: 's wait', labelAll: true});
-    if ($('robot-mrai-cpu')) lineChart('robot-mrai-cpu', wide('bgpd_cpu_s'), 'wait', series, {digits: 0, unit: ' s', ytitle: 'bgpd CPU seconds for the move, all routers added', xtitle: 'wait between UPDATE runs (seconds)', xunit: 's wait', labelAll: true});
-    lineChart('mrai-time', wide('converge_s'), 'wait', series, {digits: 0, unit: ' s', ytitle: 'seconds until every leaf is right', xtitle: 'wait between UPDATE runs (seconds)', xunit: 's wait', labelAll: true});
-    if ($('robot-mrai-time')) lineChart('robot-mrai-time', wide('converge_s'), 'wait', series, {digits: 0, unit: ' s', ytitle: 'seconds until every leaf is right', xtitle: 'wait between UPDATE runs (seconds)', xunit: 's wait', labelAll: true});
+    lineChart('mrai-msgs', wide('messages'), 'wait', series, {digits: 0, ytitle: '', xtitle: 'wait (s)', xunit: 's wait'});
+    if ($('robot-mrai-msgs')) lineChart('robot-mrai-msgs', wide('messages'), 'wait', series, {digits: 0, ytitle: '', xtitle: 'wait (s)', xunit: 's wait'});
+    lineChart('mrai-cpu', wide('bgpd_cpu_s'), 'wait', series, {digits: 0, unit: ' s', ytitle: '', xtitle: 'wait (s)', xunit: 's wait'});
+    if ($('robot-mrai-cpu')) lineChart('robot-mrai-cpu', wide('bgpd_cpu_s'), 'wait', series, {digits: 0, unit: ' s', ytitle: '', xtitle: 'wait (s)', xunit: 's wait'});
+    lineChart('mrai-time', wide('converge_s'), 'wait', series, {digits: 0, unit: ' s', ytitle: '', xtitle: 'wait (s)', xunit: 's wait'});
+    if ($('robot-mrai-time')) lineChart('robot-mrai-time', wide('converge_s'), 'wait', series, {digits: 0, unit: ' s', ytitle: '', xtitle: 'wait (s)', xunit: 's wait'});
     const body = $('mrai-table').tBodies[0]; body.replaceChildren();
     rows.forEach((r) => { const tr = body.insertRow();
       [r.spines, r.mrai_s + ' s' + (r.earlier ? ' (earlier spine run)' : ''), fmt(r.messages), fmt(r.routes_per_message, 0), fmt(r.routes), r.converge_s == null ? 'not within the limit' : fmt(r.converge_s, 1) + ' s', fmt(r.bgpd_cpu_s, 0) + ' s'].forEach((v) => { tr.insertCell().textContent = v; }); });
@@ -423,13 +424,12 @@
   async function batchRefresh() {
     let o; try { o = await fetchChanged('/bgp-faults/batch-size'); } catch (err) { return; } if (!o) return;
     const rows = o.sizes || []; $('batch-empty').hidden = !!rows.length; if (!rows.length) return;
-    const lab = (r) => `${fmt(r.moved_per_round)} per round`;
-    pairBars('batch-routes', rows.map((r) => ({label: lab(r), a: r.adverts_per_move, b: r.withdrawals_per_move})), {digits: 0, ytitle: 'routes per robot that moved', names: ['advertisements', 'withdrawals']});
+    const lab = (r) => `${fmt(r.moved_per_round)}`;
+    pairBars('batch-routes', rows.map((r) => ({label: lab(r), a: r.adverts_per_move, b: r.withdrawals_per_move})), {digits: 0, xtitle: 'robots moved per round', names: ['advertisements', 'withdrawals']});
     const m = rows.filter((r) => r.updates_per_move != null);
-    bars('batch-msgs', m.map((r) => ({label: lab(r), v: r.updates_per_move, title: `${fmt(r.moved_per_round)} robots per round: ${fmt(r.updates_per_move, 2)} UPDATE messages per robot`})), {digits: 2, ytitle: 'UPDATE messages per robot that moved'});
+    bars('batch-msgs', m.map((r) => ({label: lab(r), v: r.updates_per_move, title: `${fmt(r.moved_per_round)} robots per round: ${fmt(r.updates_per_move, 2)} UPDATE messages per robot`})), {digits: 2, xtitle: 'robots moved per round'});
     const f = rows[0], l = rows[rows.length - 1];
-    $('batch-note').textContent = `Routes per robot: ${fmt(f.adverts_per_move, 0)} advertisements at ${fmt(f.moved_per_round)} per round, ${fmt(l.adverts_per_move, 0)} at ${fmt(l.moved_per_round)}. `
-      + (m.length > 1 ? `Messages per robot: ${fmt(m[0].updates_per_move, 2)} at ${fmt(m[0].moved_per_round)} per round, ${fmt(m[m.length - 1].updates_per_move, 2)} at ${fmt(m[m.length - 1].moved_per_round)}.` : '');
+    $('batch-note').textContent = m.length > 1 ? `Routes per robot stay flat; UPDATEs per robot: ${fmt(m[0].updates_per_move, 2)} moving ${fmt(m[0].moved_per_round)} at a time, ${fmt(m[m.length - 1].updates_per_move, 2)} moving ${fmt(m[m.length - 1].moved_per_round)}.` : '';
   }
 
   let hostScalingData = null;
@@ -444,28 +444,26 @@
     const rows = Object.entries(groups).filter(([key]) => traffic ? key.startsWith('5/3/traffic/') : key === '5/3')
       .flatMap(([, values]) => values).sort((a, b) => a.hosts - b.hosts || (a.talk_every_s || 0) - (b.talk_every_s || 0));
     $('hosts-empty').hidden = !!rows.length;
-    $('host-traffic-note').textContent = traffic
-      ? 'Robots sending traffic: a real Ethernet frame from each robot at its current leaf. Frame intervals are shown on each bar; bridge MAC ageing is 300 seconds. These runs are kept separate from silent robots.'
-      : 'Silent robots: locations are injected at each move, with no traffic between moves. The harness uses one-day MAC ageing. These runs are kept separate from robots sending traffic.';
+    $('host-traffic-note').textContent = traffic ? 'Each robot sends a frame at its current leaf (interval under each bar); MAC ageing 300 s.' : 'Robots silent between moves; MAC ageing one day.';
     if (!rows.length) {
       ['host-behind', 'host-stale'].forEach((id) => { $(id).textContent = 'No completed runs for this traffic behavior yet.'; });
       ['host-behind-note', 'host-stale-note'].forEach((id) => { $(id).textContent = ''; });
       return;
     }
-    const period = rows[0].period_s, lab = (r) => `${fmt(r.hosts)} robots\n${r.talk_every_s ? 'frame every ' + fmt(r.talk_every_s) + ' s' : fmt(r.moves_per_s) + ' moves/s'}`;
+    const period = rows[0].period_s, lab = (r) => `${fmt(r.hosts)}\n${r.talk_every_s ? 'frame ' + fmt(r.talk_every_s) + ' s' : fmt(r.moves_per_s) + '/s'}`;
     bars('host-behind', rows.map((r) => ({label: lab(r), v: 100 * r.share_two_or_more, cls: r.share_two_or_more > 0 ? 'b1' : 'b0',
       title: `${fmt(r.hosts)} robots (${fmt(r.moves_per_s)} moves/s): ${fmt(100 * r.share_two_or_more, 1)}% of robot-and-leaf pairs fell two or more moves behind at some point; ${fmt(r.kernel_wrong_at_end)} leaf entries still wrong when the test ended (${r.runs} run${r.runs === 1 ? '' : 's'})`})),
-      {unit: '%', max: 100, ytitle: 'robot-and-leaf pairs that fell two or more moves behind'});
+      {unit: '%', max: 100, xtitle: 'robots, moves per second'});
     const ok = rows.filter((r) => r.caught_within_period != null && r.caught_within_period >= 0.999), bad = rows.find((r) => r.caught_within_period != null && r.caught_within_period < 0.999);
     const stuck = rows.filter((r) => r.kernel_wrong_at_end);
-    $('host-behind-note').textContent = (ok.length && bad ? `In this lab the fabric kept up at ${fmt(ok[ok.length - 1].hosts)} robots (${fmt(ok[ok.length - 1].moves_per_s)} moves per second) and started failing at ${fmt(bad.hosts)} (${fmt(bad.moves_per_s)} per second).` : '')
-      + (stuck.length ? ` From ${fmt(stuck[0].hosts)} robots some leaf entries had not caught up at the end of observation: ${stuck.map((r) => `${fmt(r.kernel_wrong_at_end)} at ${fmt(r.hosts)}`).join(', ')}, still wrong when the test ended.` : ' Every leaf was right once the moves stopped.')
-      + rows.filter((r) => r.late_check).map((r) => ` Looked again ${fmt(r.late_check.after_last_move_s)} s after the last move (past the 300 s ageing) at ${fmt(r.hosts)} robots: ${fmt(Object.values(r.late_check.kernel_wrong).reduce((a, b) => a + b, 0))} still wrong.`).join('');
+    $('host-behind-note').textContent = (ok.length && bad ? `Keeps up at ${fmt(ok[ok.length - 1].moves_per_s)} moves/s, falls behind at ${fmt(bad.moves_per_s)}/s. ` : '')
+      + (stuck.length ? `From ${fmt(stuck[0].hosts)} robots, entries stay wrong after moves stop (${fmt(stuck[stuck.length - 1].kernel_wrong_at_end)} at ${fmt(stuck[stuck.length - 1].hosts)}).` : 'Every leaf right once moves stop.');
     const cu = rows.filter((r) => r.caught_within_period != null);
     bars('host-stale', cu.map((r) => ({label: lab(r), v: 100 * r.caught_within_period, cls: r.caught_within_period < 0.999 ? 'b1' : 'b0',
       title: `${fmt(r.hosts)} robots (${fmt(r.moves_per_s)} moves/s): ${fmt(100 * r.caught_within_period, 1)}% of leaves caught up within ${fmt(+period, 0)} s, ${fmt(100 * r.caught_before_next, 1)}% before the robot's next move; median ${r.catch_up_median_s == null ? 'not reached (more than half never caught up in time)' : fmt(r.catch_up_median_s, 1) + ' s'}`})),
-      {unit: '%', max: 100, ytitle: `leaves that caught up within ${fmt(+period, 0)} s of a move`});
-    $('host-stale-note').textContent = cu.map((r) => `${fmt(r.hosts)}: median ${r.catch_up_median_s == null ? 'not reached' : fmt(r.catch_up_median_s, 1) + ' s'}`).join(' · ') + '. "Not reached" means more than half the leaves never caught up in time.';
+      {unit: '%', max: 100, xtitle: 'robots, moves per second'});
+    const never = cu.find((r) => r.catch_up_median_s == null);
+    $('host-stale-note').textContent = 'Median catch-up: ' + cu.filter((r) => r.catch_up_median_s != null).map((r) => `${fmt(r.catch_up_median_s, 1)} s at ${fmt(r.hosts)}`).join(' · ') + (never ? ` · never from ${fmt(never.hosts)} robots` : '');
   }
   // Wrong entries over time for the DAD runs: a band while robots move, dashed markers when DAD
   // fires and when the freeze ends, one line per freeze setting.
@@ -479,7 +477,7 @@
     const maxX = Math.max(...lines.flatMap((l) => l.run.checks.map((c) => c.t))), total = 128;
     const maxY = Math.max(20, ...lines.flatMap((l) => l.run.checks.map((c) => c.wrong))) * 1.2;
     const x = (v) => L + (W - L - R) * v / maxX, y = (v) => T + (H - T - B) * (1 - v / maxY);
-    el('text', {x: 4, y: 16}, svg, `wrong entries on the leaves (of ${total} checked)`);
+    el('text', {x: 4, y: 16}, svg, `wrong entries (of ${total})`);
     const ref = on || off;
     el('rect', {class: 'band', x: x(0), y: T, width: x(ref.last_move_s) - x(0), height: H - T - B}, svg);
     el('text', {class: 'mark', x: x(ref.last_move_s / 2), y: T - 8, 'text-anchor': 'middle'}, svg, `robots moving (${ref.moves} moves)`);
@@ -503,18 +501,18 @@
       el('text', {class: 'val', x: x(last.t) + 8, y: ly + 15}, svg, `${last.wrong} still wrong`);
     });
     const endOn = on && on.checks[on.checks.length - 1], endOff = off && off.checks[off.checks.length - 1];
-    $('dad-note').textContent = (on ? `With freeze on, ${endOn.wrong} entries were still wrong ${fmt(endOn.t - on.last_move_s)} s after the last move, all of them IP entries (${endOn.ip}).` : '')
-      + (repeat.length ? ` The repeat run (${repeat[0].run_id}) gave the same numbers.` : '')
-      + (off ? ` With freeze off, ${endOff.wrong} at the end.` : '');
+    $('dad-note').textContent = (on ? `Freeze on: ${endOn.wrong} IP entries still wrong ${fmt(endOn.t - on.last_move_s)} s after the last move` + (repeat.length ? ' (repeated twice).' : '.') : '')
+      + (off ? ` Freeze off: ${endOff.wrong}.` : '');
   }
 
   async function bmpRefresh() {
     let o; try { o = await fetchChanged('/bgp-faults/bmp-cost'); } catch (err) { return; } if (!o) return;
     const sizes = o.sizes || []; $('bmp-empty').hidden = !!sizes.length; if (!sizes.length) return;
-    pairBars('bmp-cpu', sizes.map((s) => ({label: `${fmt(s.hosts)} robots`, a: s.off.bgpd_ms, b: s.on.bgpd_ms})), {digits: 1, ytitle: 'ms of bgpd CPU per robot move', names: ['BMP off', 'BMP on'], unit: ' ms', pct: true});
-    pairBars('bmp-conv', sizes.map((s) => ({label: `${fmt(s.hosts)} robots`, a: s.off.converge_s, b: s.on.converge_s})), {digits: 1, ytitle: 'seconds until every leaf is right', names: ['BMP off', 'BMP on'], unit: ' s', pct: true});
+    pairBars('bmp-cpu', sizes.map((s) => ({label: short(s.hosts), a: s.off.bgpd_ms, b: s.on.bgpd_ms})), {digits: 1, ytitle: 'ms', names: ['BMP off', 'BMP on'], unit: ' ms', pct: true, xtitle: 'robots'});
+    pairBars('bmp-conv', sizes.map((s) => ({label: short(s.hosts), a: s.off.converge_s, b: s.on.converge_s})), {digits: 0, ytitle: 'seconds', names: ['BMP off', 'BMP on'], unit: ' s', pct: true, xtitle: 'robots'});
     const pct = (a, b) => (b >= a ? '+' : '') + fmt(100 * (b / a - 1)) + '%';
-    $('bmp-note').textContent = 'With BMP on: ' + sizes.map((s) => `${fmt(s.hosts)} robots, CPU ${pct(s.off.bgpd_ms, s.on.bgpd_ms)} and time ${pct(s.off.converge_s, s.on.converge_s)}`).join('; ') + '. One run each way per size; times describe this 4-CPU VM.';
+    const rng = (k) => { const v = sizes.map((s) => s.on[k] / s.off[k]); return `${pct(1, Math.min(...v))} to ${pct(1, Math.max(...v))}`; };
+    $('bmp-note').textContent = `BMP on: bgpd CPU ${rng('bgpd_ms')}, convergence ${rng('converge_s')} (one run per size).`;
   }
 
   async function refresh() {
@@ -547,7 +545,7 @@
     $('request-status').textContent = 'Starting…';
     const res = await fetch('/bgp-faults/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     const out = await res.json().catch(() => ({}));
-    $('request-status').textContent = res.ok ? 'Started. The result appears here when the run finishes.' : (out.error || 'The run did not start.');
+    $('request-status').textContent = res.ok ? 'Started.' : (out.error || 'The run did not start.');
     refresh();
   });
   $('stop').addEventListener('click', async () => {
@@ -573,6 +571,9 @@
       el('polygon', {class: 'zone', points: [`${x(xmin)},${y(ymax)}`, ...xs.map((v) => `${x(v)},${y(Math.min(opt.zone.fn(v), ymax))}`), `${x(xmax)},${y(ymax)}`].join(' ')}, svg);
       el('text', {class: 'zone-label', x: W - R - 10, y: T + 18, 'text-anchor': 'end'}, svg, opt.zone.label);
     }
+    (opt.bands || []).forEach((b) => { if (b.y0 > ymax) return; const top = y(Math.min(b.y1, ymax));
+      el('rect', {class: 'band-' + (b.cls || 'prod'), x: L, width: W - L - R, y: top, height: y(b.y0) - top}, svg);
+      el('text', {class: 'lbl hl-label ' + (b.cls || 'prod'), x: L + 8, y: top + 17}, svg, b.label); });
     el('line', {class: 'axis', x1: L, x2: W - R, y1: y(0), y2: y(0)}, svg);
     el('line', {class: 'axis', x1: L, x2: L, y1: T - 6, y2: y(0)}, svg);
     (opt.xticks || []).forEach((t) => {
@@ -586,7 +587,7 @@
     (opt.notes || []).forEach((n, i) => el('text', {class: 'note', x: L, y: 38 + 18 * i}, svg, n));
     (opt.hlines || []).forEach((h) => { if (h.y > ymax) return;
       el('line', {class: 'hl ' + (h.cls || ''), x1: L, x2: W - R, y1: y(h.y), y2: y(h.y)}, svg);
-      el('text', {class: 'lbl hl-label ' + (h.cls || ''), x: L + 8, y: y(h.y) - 7}, svg, h.label); });
+      el('text', {class: 'lbl hl-label ' + (h.cls || ''), x: h.right ? W - R - 8 : L + 8, y: y(h.y) - 7, 'text-anchor': h.right ? 'end' : 'start'}, svg, h.label); });
     (opt.vlines || []).filter((v) => v.x >= xmin && v.x <= xmax).forEach((v, i) => {
       el('line', {class: 'vl ' + (v.cls || ''), x1: x(v.x), x2: x(v.x), y1: T - 4, y2: y(0)}, svg);
       const right = x(v.x) + 8 + v.label.length * 7.6 > W - R;  // flip left when it would run off the chart
@@ -638,8 +639,10 @@
   let proj = null;
   // The proposal's warehouses. 10 robots per access point in both; 25 access points per leaf
   // gives 250 robots per leaf, the ratio measured on this computer.
-  const WH = {small: {name: 'Small warehouse', robots: 100, aps: 10, spines: 2}, large: {name: 'Large warehouse', robots: 50000, aps: 5000, spines: 4}};
-  const APS_PER_LEAF = 25, GRAPH_SPINES = 4, GRAPH_MAX = 60000;
+  const WH = {small: {name: 'Small warehouse', robots: 100, aps: 10, spines: 2}, large: {name: 'Large warehouse', robots: 50000, aps: 5000, spines: 4},
+    // Patrice: one robot per access point, one access point per leaf, and the data-center leaf:spine ratio of 4:1.
+    patrice: {name: "Patrice's topology", robots: 4000, aps: 4000, leaves: 4000, spines: 1000}};
+  const APS_PER_LEAF = 25, GRAPH_SPINES = 4, GRAPH_MAX = 200000;
   const leavesFor = (robots) => Math.max(2, Math.ceil(robots / 10 / APS_PER_LEAF));
   const timesText = (n) => n === 1 ? 'once a minute' : `${n} times a minute`;
   // First robot count (100..1,000,000) where an increasing need passes a limit.
@@ -650,121 +653,167 @@
   }
   const round = (n) => n >= 1000 ? Math.round(n / 100) * 100 : Math.round(n);
 
+  // Runs at a sustained move rate: one row per spine count, a dot per run (green: every leaf right in the end).
+  function stripChart(id, runs) {
+    const box = $(id); box.replaceChildren(); if (!runs.length) return;
+    const rowsBy = {}; runs.forEach((k) => { (rowsBy[k.spines] = rowsBy[k.spines] || []).push(k); });
+    const spines = Object.keys(rowsBy).map(Number).sort((a, b) => a - b);
+    const W = 900, rowH = 64, L = 96, R = 28, T = 16, B = 50, H = T + rowH * spines.length + B;
+    const svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
+    const xmax = niceMax(Math.max(...runs.map((k) => k.achieved_moves_s)) * 1.05), x = (v) => L + (W - L - R) * v / xmax;
+    for (let i = 0; i <= 5; i++) { const v = xmax * i / 5;
+      el('line', {class: 'grid', x1: x(v), x2: x(v), y1: T, y2: H - B}, svg);
+      el('text', {class: 'tick', x: x(v), y: H - B + 20, 'text-anchor': i === 5 ? 'end' : 'middle'}, svg, fmt(v)); }
+    el('text', {class: 'title', x: (L + W - R) / 2, y: H - 6, 'text-anchor': 'middle'}, svg, 'robot moves per second (achieved)');
+    spines.forEach((s, i) => {
+      const cy = T + rowH * i + rowH / 2;
+      el('line', {class: 'axis', x1: L, x2: W - R, y1: cy, y2: cy}, svg);
+      el('text', {class: 'lab', x: L - 14, y: cy + 5, 'text-anchor': 'end'}, svg, sp(s));
+      rowsBy[s].forEach((k) => {
+        el('circle', {class: k.caught_up ? 'dot-ok' : 'dot-bad', cx: x(k.achieved_moves_s), cy, r: 9}, svg);
+        hit(svg, {cx: x(k.achieved_moves_s), cy, r: 14}, `${sp(s)}, ${fmt(k.hosts)} robots, ${fmt(k.achieved_moves_s)} moves/s: ` + (k.caught_up ? `every leaf right after ${fmt(k.catch_up_s, 1)} s` : `${k.stuck_entries == null ? 'some' : fmt(k.stuck_entries)} entries stuck wrong`) + ` (run ${k.run})`);
+      });
+    });
+  }
+
   function projRender() {
     const o = proj; if (!o || !(o.runs || []).length) return;
     const f = o.fits, C = o.rt2_per_bgpd_cpu_s, mem = f.leaf_bgpd_mem, cap = (id) => o.capacity.find((c) => c.id === id);
-    const kern = cap('kernel_fdb'), inet = cap('inet_table'), old = cap('old_guidance'), spec = cap('spectrum_mac'), dadCap = cap('cumulus_dad'), cisco = cap('cisco_install');
+    const kern = cap('kernel_fdb'), inet = cap('inet_table'), old = cap('old_guidance'), spec = cap('spectrum_mac'), dadCap = cap('cumulus_dad');
+    const hw = cap('cisco_install'), rib = cap('rib_rate'), top = cap('rib_top'), nexus = cap('nexus_mac'), arista = cap('arista_mac');
     const mpm = +$('wh-mpm').value || 3, w = WH[$('wh-preset').value] || WH.large;
     const zebraAt = (leaves) => 1 / powerAt(f.zebra_s_per_mac, leaves / o.model.leaves_per_spine);
     const memMB = (copies) => mem ? (mem.base + mem.k * copies) / 1024 : null;
     const sizeMB = (mb) => mb >= 1024 ? `${fmt(mb / 1024, 1)} GB` : `${fmt(mb)} MB`;
-    const per = (robots, S) => ({moves: robots * mpm / 60, rt2: robots * mpm / 60 * 4 * S, held: 2 * robots * S, mac: robots, leaves: leavesFor(robots)});
+    // Per leaf: BGP receives 4 route changes per move from every spine (MAC and MAC+IP, advertised and withdrawn);
+    // only the best copy is programmed, so hardware changes 2 entries per move whatever the spine count.
+    const per = (robots, S) => ({moves: robots * mpm / 60, rt2: robots * mpm / 60 * 4 * S, hw: robots * mpm / 60 * 2, held: 2 * robots * S, mac: robots, leaves: leavesFor(robots)});
 
-    // ---- the chosen warehouse, checked
-    const L = leavesFor(w.robots), n = per(w.robots, w.spines), dad = 3 * mpm;
+    // ---- the chosen warehouse: one tile per limit. A limit with a range (lo..hi) is "at risk" inside it.
+    const L = w.leaves || leavesFor(w.robots), n = per(w.robots, w.spines), dad = 3 * mpm, zl = 2 * zebraAt(Math.min(L, 4 * w.spines));
     const checks = [
-      {what: 'RT2 routes to process per second', need: n.rt2, lim: C, src: "FRR bgpd, projected from this computer's CPU", fail: n.rt2 > C},
-      {what: 'Routes to install per second, production router', need: n.rt2, lim: cisco.value, src: 'Real Cisco router (Patrice)', fail: n.rt2 > cisco.value},
-      {what: 'FDB installs per second', need: n.moves, lim: zebraAt(L), src: `FRR zebra, projected from this computer${L > 16 ? ` (measured to 16 leaves, extended to ${fmt(L)})` : ''}`, fail: n.moves > zebraAt(L)},
-      {what: 'Route copies held', need: n.held, lim: inet.value, src: 'Full IPv4 Internet table (Nov 2025)', fail: n.held > inet.value,
-       extra: `${sizeMB(memMB(n.held))} in bgpd` + (n.held > old.value ? `; ${fmt(n.held / old.value, 1)}× older router sizing (${fmt(old.value)} routes)` : '')},
-      {what: 'MAC entries in the switch', need: n.mac, lim: spec.value, src: 'NVIDIA Spectrum-1, default profile', fail: n.mac > spec.value},
-      {what: 'Moves per robot in 180 s', need: dad, lim: dadCap.value, src: 'Cumulus duplicate-address detection default', fail: dad >= dadCap.value, dadRow: true},
+      {what: 'BGP processing · this computer', unit: 'changes/s', need: n.rt2, lo: C, src: 'FRR bgpd, measured here'},
+      {what: 'BGP processing · production router', unit: 'changes/s', need: n.rt2, lo: rib.value, hi: rib.high, src: `published ${short(rib.value)}–${short(rib.high)}/s · top-end ~${fmt(top.value / 1e6)}M/s (estimate)`},
+      {what: 'Hardware installs', unit: 'entries/s', need: n.hw, lo: hw.value, hi: hw.high, src: `Patrice ${short(hw.value)}/s · vendors up to ${short(hw.high)}/s`},
+      {what: 'FDB installs · this computer', unit: 'entries/s', need: n.hw, lo: zl, src: 'FRR zebra, measured here' + (Math.min(L, 4 * w.spines) > 16 ? ` (to 16 leaves, extended to ${fmt(Math.min(L, 4 * w.spines))}: rough)` : '')},
+      {what: 'BGP table', unit: 'stored routes', need: n.held, lo: inet.value, src: `~1M (full Internet table) · ${sizeMB(memMB(n.held))} in FRR`},
+      {what: 'Hardware MAC table', unit: 'MACs', need: n.mac, lo: spec.value, hi: nexus.value, top: arista.value, src: `${short(spec.value)} typical leaf · ${short(nexus.value)} Nexus 9300-FX · ${short(arista.value)} Arista 7280R`},
+      {what: 'Duplicate detection', unit: 'moves / 180 s', need: dad, lo: dadCap.value, src: 'Cumulus default', dadRow: true},
     ];
-    const tb = $('wh-table').tBodies[0]; tb.replaceChildren();
     checks.forEach((c) => {
-      const tr = tb.insertRow(), x = c.need / c.lim; tr.className = c.fail ? 'bad-row' : 'ok-row';
-      [c.what, fmt(c.need, c.need < 10 && c.need % 1 ? 1 : 0), fmt(c.lim), c.src,
-       (c.fail ? (c.dadRow ? 'FAILS: every robot is flagged as a duplicate' : `FAILS: ${fmt(x, x < 10 ? 1 : 0)}× the limit`) : `OK: ${x < 0.01 ? 'under 1' : fmt(100 * x)}% of the limit`) + (c.extra ? ` (${c.extra})` : '')]
-        .forEach((v) => { tr.insertCell().textContent = v; });
+      const over = c.dadRow ? c.need >= c.lo : c.need > c.lo;
+      c.state = !over ? 'ok' : c.top ? (c.need > c.top ? 'bad' : 'warn') : c.hi && c.need <= c.hi ? 'warn' : 'bad';
+      const r = c.need / (c.hi || c.lo);
+      c.verdict = c.state === 'ok' ? `✓ ${c.need / c.lo < 0.01 ? '<1' : fmt(100 * c.need / c.lo)}% of limit`
+        : c.dadRow ? '✗ every robot flagged'
+        : c.top ? (c.state === 'bad' ? `✗ ${fmt(c.need / c.top, 1)}× the biggest` : c.need > c.hi ? '! needs a router-class switch' : '! needs a bigger leaf switch')
+        : c.state === 'warn' ? '! inside the limit range' : `✗ ${fmt(r, r < 10 ? 1 : 0)}× over`;
     });
-    const failed = checks.filter((c) => c.fail);
-    $('wh-headline').textContent = `${w.name}: ${fmt(w.robots)} robots on ${fmt(L)} leaves and ${w.spines} spines, each moving ${timesText(mpm)} (${fmt(n.moves)} moves per second). `
-      + (failed.length ? `It fails ${failed.length} of ${checks.length} checks.` : 'It passes every check.');
-    $('wh-note').textContent = `${fmt(L)} leaves: ${fmt(w.aps)} access points at ${APS_PER_LEAF} per leaf (the proposal counts access points, not leaves, so this is an assumption). Each check is per leaf: every leaf learns every robot's move.`;
-    $('wh-fabric').textContent = `10 robots per access point (as in both of the proposal's warehouses) and ${APS_PER_LEAF} access points per leaf, so 250 robots per leaf, the ratio measured here. The small warehouse uses 2 spines, the large one ${WH.large.spines}; graphs 1 to 4 use ${GRAPH_SPINES} spines throughout.`;
+    const tiles = $('wh-tiles'); tiles.replaceChildren();
+    checks.forEach((c) => {
+      const t = document.createElement('div'); t.className = 'tile ' + c.state;
+      const add = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; t.append(e); };
+      add('span', 't-what', c.what);
+      add('strong', 't-verdict', c.verdict);
+      add('span', 't-nums', `${short(c.need)} vs ${short(c.lo)}${c.hi ? '–' + short(c.hi) : ''} ${c.unit}`);
+      add('small', 't-src', c.src);
+      tiles.append(t);
+    });
+    const bad = checks.filter((c) => c.state === 'bad').length, risk = checks.filter((c) => c.state === 'warn').length;
+    $('wh-headline').textContent = `${w.name}: ` + (bad ? `fails ${bad} of ${checks.length} limits` : 'within every limit') + (risk ? `, ${risk} at risk` : '');
+    $('wh-note').textContent = `${fmt(w.robots)} robots · ${fmt(L)} leaves · ${fmt(w.spines)} spines · ${fmt(n.moves, n.moves < 10 ? 1 : 0)} moves/s · numbers per leaf`;
+    $('wh-fabric').textContent = (w.leaves ? "Patrice's topology: one robot per access point, one access point per leaf, 4 leaves per spine. " : '')
+      + `Proposal warehouses: 10 robots per access point; assumed ${APS_PER_LEAF} access points per leaf (250 robots per leaf, as measured here). Small warehouse 2 spines, large ${WH.large.spines}; graphs use ${GRAPH_SPINES} spines. `
+      + 'Per move, each leaf receives 4 route changes from every spine (MAC and MAC+IP, advertised and withdrawn) but programs only 2 hardware entries.';
 
-    // ---- graphs 1-4: x = robots in the warehouse, 4 spines, leaves = robots / 250
-    const S = GRAPH_SPINES, xs = span(0, GRAPH_MAX, 120).map((v) => Math.max(v, 100));
-    const xTicks = [0, 10000, 20000, 30000, 40000, 50000, 60000].map((v) => ({v, label: v ? fmt(v) : '0', sub: v ? `${fmt(leavesFor(v))} leaves` : ''}));
+    // ---- graphs: x = robots in the warehouse, 4 spines, leaves = robots / 250
+    const S = GRAPH_SPINES, xs = span(0, GRAPH_MAX, 160).map((v) => Math.max(v, 100));
+    const xTicks = [0, 50000, 100000, 150000, 200000].map((v) => ({v, label: v ? short(v) : '0', sub: v ? `${fmt(leavesFor(v))} leaves` : ''}));
     const measuredMax = Math.max(...o.runs.filter((r) => r.spines === S).map((r) => r.hosts), 0) || 4000;
-    const wmarks = (fn) => [{x: WH.large.robots, y: fn(WH.large.robots), cls: 'wh'}];
-    const wlabel = (fn, cls, text) => ({x: WH.large.robots - 600, y: fn(WH.large.robots), text, cls, anchor: 'end', dy: 26});  // under and left of the point, below the rising line
-    const common = {xmin: 0, xmax: GRAPH_MAX, xticks: xTicks, xtitle: `robots in the warehouse (${S} spines, 250 robots per leaf)`, height: 400};
-    const crossLine = (x, what) => x ? [{x, label: `${what} at ${fmt(round(x))} robots (${fmt(leavesFor(x))} leaves)`, cls: 'cross'}] : [];
+    const big = WH.large.robots;
+    const wmarks = (fn) => [{x: big, y: fn(big), cls: 'wh'}];
+    const wlabel = (fn, cls, text, dy = 26) => ({x: big - 1500, y: fn(big), text, cls, anchor: 'end', dy});
+    const common = {xmin: 0, xmax: GRAPH_MAX, xticks: xTicks, xtitle: `robots in the warehouse (${S} spines)`, height: 380};
+    const vline = (x, label, cls = 'cross') => x && x <= GRAPH_MAX ? [{x, label, cls}] : [];
+    const at = (x) => `${x >= 1e6 ? short(x) : fmt(round(x))} robots`;
+    const perRobot = per(1, S);  // route changes and installs grow in a straight line with the robots
+    $('g-rt2-sub').textContent = `Advertisements + withdrawals: ${4 * S} per move at ${S} spines · each robot moves ${timesText(mpm)}`;
 
-    const rt2 = (h) => per(h, S).rt2, xRt2 = crossRobots(rt2, () => C), xProd = crossRobots(rt2, () => cisco.value);
-    $('g-rt2-sub').textContent = `Robot moves per second × 16 RT2s per move (2 advertisements + 2 withdrawals from each of ${S} spines). Each robot moves ${timesText(mpm)}.`;
-    plot('g-rt2', {...common, ymax: Math.max(rt2(GRAPH_MAX), cisco.value * 1.4),
-      zone: {fn: () => C, label: 'FRR on this computer cannot keep up'}, hlines: [{y: C, label: `FRR bgpd, projected from this computer: ${fmt(C)}/s`, cls: 'limit'}, {y: cisco.value, label: `production router (real Cisco, per Patrice): ${fmt(cisco.value)}/s`, cls: 'prod'}],
+    const rt2 = (h) => per(h, S).rt2, xRt2 = crossRobots(rt2, () => C), xLo = crossRobots(rt2, () => rib.value), xHi = crossRobots(rt2, () => rib.high), xTop = top.value / perRobot.rt2;
+    plot('g-rt2', {...common, ymax: Math.max(rt2(GRAPH_MAX), rib.high * 1.15),
+      zone: {fn: () => C, label: 'over FRR on this computer'},
+      bands: [{y0: rib.value, y1: rib.high, label: `production router (published): ${short(rib.value)}–${short(rib.high)}/s`, cls: 'prod'}],
+      hlines: [{y: C, label: `FRR, this computer: ${fmt(C)}/s`, cls: 'limit'}, {y: top.value, label: `top-end estimate: ~${fmt(top.value / 1e6)}M/s`, cls: 'warn'}],
       lines: [{cls: 's2', pts: xs.map((h) => ({x: h, y: rt2(h)})), from: measuredMax}],
-      marks: wmarks(rt2), labels: [wlabel(rt2, 's2', `large warehouse: ${fmt(rt2(WH.large.robots))}/s, ${fmt(rt2(WH.large.robots) / C, 1)}× the limit`)],
-      vlines: crossLine(xRt2, 'this computer fails').concat(crossLine(xProd, 'production router fails').map((v) => ({...v, cls: 'prod'}))), ytitle: 'RT2 routes per second, per leaf'});
-    $('g-rt2-note').textContent = (xRt2 ? `FRR on this computer falls behind at about ${fmt(round(xRt2))} robots. ` : '') + (xProd ? `Even a production router installing ${fmt(cisco.value)} routes/s falls behind at about ${fmt(round(xProd))} robots (${fmt(leavesFor(xProd))} leaves). ` : '') + `The large warehouse needs ${fmt(rt2(WH.large.robots))}/s per leaf: ${fmt(rt2(WH.large.robots) / cisco.value, 1)} times a production router, ${fmt(rt2(WH.large.robots) / C, 1)} times this computer.`;
+      marks: wmarks(rt2), labels: [wlabel(rt2, 's2', `large: ${short(rt2(big))}/s`)],
+      vlines: vline(xRt2, `this computer: ${short(round(xRt2))}`).concat(vline(xLo, `production: ${short(round(xLo))}–${xHi ? short(round(xHi)) : '…'}`, 'prod')), ytitle: 'route changes per second'});
+    $('g-rt2-note').textContent = `This computer falls behind at ${at(xRt2)}; a production router between ${fmt(round(xLo))} and ${at(xHi)}; a top-end router (~${fmt(top.value / 1e6)}M/s, estimate) at about ${at(xTop)}.`;
 
-    const fdb = (h) => per(h, S).moves, zeb = (h) => zebraAt(leavesFor(h)), xFdb = crossRobots(fdb, zeb);
-    plot('g-fdb', {...common, ymax: Math.max(fdb(GRAPH_MAX), zeb(4000)) * 1.1,
-      zone: {fn: zeb, label: 'zebra cannot keep up'},
-      notes: [`The Linux kernel installs ${fmt(kern.value)}–${fmt(kern.high)} per second on this computer, far above this chart: it is never the limit.`],
-      lines: [{cls: 'zebra', pts: xs.map((h) => ({x: h, y: zeb(h)})), from: measuredMax, end: 'zebra limit'}, {cls: 's2', pts: xs.map((h) => ({x: h, y: fdb(h)})), from: measuredMax}],
-      marks: wmarks(fdb), labels: [wlabel(fdb, 's2', `large warehouse: ${fmt(fdb(WH.large.robots))}/s`)],
-      vlines: crossLine(xFdb, 'fails'), ytitle: 'FDB installs per second, per leaf'});
-    $('g-fdb-note').textContent = (xFdb ? `zebra falls behind at about ${fmt(round(xFdb))} robots. ` : '') + `zebra gets slower per entry as leaves are added (measured up to 16 leaves, extended beyond), while the need grows with the robots.`;
+    const ins = (h) => per(h, S).hw, zeb = (h) => 2 * zebraAt(leavesFor(h)), xZeb = crossRobots(ins, zeb), xHw = crossRobots(ins, () => hw.value);
+    plot('g-fdb', {...common, ymax: Math.max(ins(GRAPH_MAX), hw.value) * 1.15,
+      zone: {fn: zeb, label: 'zebra too slow'},
+      hlines: [{y: hw.value, label: `switch hardware: ${short(hw.value)}/s`, cls: 'prod', right: true}],
+      lines: [{cls: 'zebra', pts: xs.map((h) => ({x: h, y: zeb(h)})), from: measuredMax, end: 'zebra, this computer'}, {cls: 's2', pts: xs.map((h) => ({x: h, y: ins(h)})), from: measuredMax}],
+      marks: wmarks(ins), labels: [wlabel(ins, 's2', `large: ${short(ins(big))}/s`)],
+      vlines: vline(xZeb, `zebra: ${short(round(xZeb))}`).concat(vline(xHw, `hardware: ${short(round(xHw))}`, 'prod')), ytitle: 'entries per second'});
+    $('g-fdb-note').textContent = `zebra on this computer falls behind at ${at(xZeb)}; switch hardware (${short(hw.value)}/s) at ${at(xHw)}. The Linux kernel installs ${short(kern.value)}–${short(kern.high)}/s.`;
 
-    const held = (h) => per(h, S).held, hold = o.hold || [];
+    const held = (h) => per(h, S).held, hold = o.hold || [], xInet = crossRobots(held, () => inet.value);
     plot('g-hold', {...common, ymax: Math.max(held(GRAPH_MAX), inet.value) * 1.12,
-      zone: {fn: () => inet.value, label: 'more routes than the whole Internet'},
-      hlines: [{y: inet.value, label: `full IPv4 Internet table: ${fmt(inet.value)} routes`, cls: 'limit'}, {y: old.value, label: `older router sizing: ${fmt(old.value)} routes in about 128 MB`, cls: 'warn'}],
+      zone: {fn: () => inet.value, label: 'more than a full Internet table'},
+      hlines: [{y: inet.value, label: `~1M: full Internet table`, cls: 'limit'}, {y: old.value, label: `older router sizing: ${short(old.value)}`, cls: 'warn'}],
       lines: [{cls: 's0', pts: xs.map((h) => ({x: h, y: held(h)})), from: measuredMax}],
-      dots: o.runs.filter((r) => r.spines === S).map((r) => ({x: r.hosts, y: r.paths_per_leaf, cls: 's0', tip: `${r.label}: ${fmt(r.paths_per_leaf)} route copies per leaf, ${fmt(r.leaf_bgpd_rss_kb / 1024, 1)} MB, measured`}))
-        .concat(hold.filter((r) => r.spines === S).map((r) => ({x: r.hosts, y: r.paths_per_leaf, cls: 's0', tip: `${r.label}: ${fmt(r.paths_per_leaf)} route copies, measured`}))),
-      marks: wmarks(held), labels: [wlabel(held, 's0', `large warehouse: ${fmt(held(WH.large.robots))} copies, ${sizeMB(memMB(held(WH.large.robots)))} in bgpd`)],
-      ytitle: 'route copies per leaf'});
-    const xInet = crossRobots(held, () => inet.value);
-    $('g-hold-note').textContent = `bgpd used ${mem ? fmt(mem.k * 1024) : '—'} bytes per route copy on this computer, close to the older guidance of about 1 KB per route. `
-      + `The large warehouse stays under the Internet table (${fmt(100 * held(WH.large.robots) / inet.value)}%) but holds ${fmt(held(WH.large.robots) / old.value, 1)} times what older routers were sized for`
-      + (xInet ? `; it would reach Internet-table size at about ${fmt(round(xInet))} robots.` : '.');
+      dots: o.runs.filter((r) => r.spines === S).map((r) => ({x: r.hosts, y: r.paths_per_leaf, cls: 's0', tip: `measured: ${fmt(r.paths_per_leaf)} routes, ${fmt(r.leaf_bgpd_rss_kb / 1024, 1)} MB`}))
+        .concat(hold.filter((r) => r.spines === S).map((r) => ({x: r.hosts, y: r.paths_per_leaf, cls: 's0', tip: `measured: ${fmt(r.paths_per_leaf)} routes`}))),
+      marks: wmarks(held), labels: [wlabel(held, 's0', `large: ${short(held(big))}`, -12)],
+      vlines: vline(xInet, `full: ${short(round(xInet))}`), ytitle: 'routes stored per leaf'});
+    $('g-hold-note').textContent = `Reaches a full Internet table (~1M routes) at ${at(xInet)}. The large warehouse stores ${short(held(big))} (${sizeMB(memMB(held(big)))} in FRR, about ${fmt(Math.round(mem.k * 102.4) * 10)} bytes per route).`;
 
-    const mac = (h) => h, spec6 = 88000;
-    plot('g-mac', {...common, ymax: spec6 * 1.1, height: 340,
-      zone: {fn: () => spec.value, label: 'MAC table full'},
-      hlines: [{y: spec.value, label: `Spectrum-1 switch, default: ${fmt(spec.value)} MACs`, cls: 'limit'}, {y: spec6, label: `Spectrum-6: ${fmt(spec6)} MACs`, cls: 'warn'}],
+    const mac = (h) => h;
+    plot('g-mac', {...common, ymax: GRAPH_MAX * 1.1, height: 340,
+      zone: {fn: () => spec.value, label: 'too big for a typical leaf'},
+      hlines: [{y: spec.value, label: `typical leaf: ${short(spec.value)}`, cls: 'limit'}, {y: nexus.value, label: `Cisco Nexus 9300-FX: ${short(nexus.value)}`, cls: 'warn'}],
       lines: [{cls: 's0', pts: xs.map((h) => ({x: h, y: mac(h)}))}],
-      marks: wmarks(mac), labels: [wlabel(mac, 's0', `large warehouse: ${fmt(WH.large.robots)}`)],
-      vlines: crossLine(spec.value, 'full'), ytitle: 'MAC entries per leaf'});
-    $('g-mac-note').textContent = `Every leaf needs an entry for every robot, wherever it is. A Spectrum-1 switch's default table fills at ${fmt(spec.value)} robots; the large warehouse needs ${fmt(WH.large.robots)}. Newer switches (88,000 on Spectrum-6) would fit it.`;
+      marks: wmarks(mac), labels: [wlabel(mac, 's0', `large: ${short(big)}`)],
+      vlines: vline(spec.value, `typical: ${short(spec.value)}`).concat(vline(nexus.value, `Nexus: ${short(nexus.value)}`, 'prod')), ytitle: 'MAC addresses per leaf'});
+    $('g-mac-note').textContent = `A typical leaf switch is full at ${short(spec.value)} robots, a Cisco Nexus 9300-FX at ${short(nexus.value)}; a router-class Arista 7280R holds ${short(arista.value)}.`;
 
-    // ---- graph 5: measured RT2 vs UPDATE
+    // ---- measured RT2 vs UPDATE (Cost per move tab)
     const runs = o.runs, bySize = {}; runs.forEach((r) => { (bySize[r.spines] = bySize[r.spines] || []).push(r); });
     const sizes = Object.keys(bySize).map(Number).sort((a, b) => a - b), avg = (l, k) => l.reduce((a, r) => a + r[k], 0) / (l.length || 1);
     const counted = {}; (o.rt2_counted || []).forEach((r) => { counted[r.spines] = r; });
     const rt2Of = (s) => counted[s] ? counted[s].adverts_per_leaf + counted[s].withdrawals_per_leaf : 4 * bySize[s][0].hosts * s;
     groupBars('g-msgs', sizes.map((s) => ({label: sp(s), sub: `${fmt(4 * s)} leaves, ${fmt(bySize[s][0].hosts)} robots`, bars: [
-      {v: rt2Of(s), cls: 'b0', tip: `${sp(s)}: ${fmt(rt2Of(s))} RT2 routes per leaf`},
-      {v: avg(bySize[s], 'move_updates_per_leaf'), cls: 'b1', tip: `${sp(s)}: ${fmt(avg(bySize[s], 'move_updates_per_leaf'))} UPDATE messages per leaf`}]})), {ytitle: 'per leaf, one move of every robot'});
+      {v: rt2Of(s), cls: 'b0', tip: `${sp(s)}: ${fmt(rt2Of(s))} RT2 routes per leaf` + (counted[s] ? ' (counted with BMP)' : '')},
+      {v: avg(bySize[s], 'move_updates_per_leaf'), cls: 'b1', tip: `${sp(s)}: ${fmt(avg(bySize[s], 'move_updates_per_leaf'))} UPDATE messages per leaf`}]})), {ytitle: 'per leaf'});
     const rpu = (s) => rt2Of(s) / avg(bySize[s], 'move_updates_per_leaf');
-    $('g-msgs-note').textContent = `RT2 routes grow with robots × spines. UPDATE messages grow faster, because each carries fewer routes as spines are added: about ${fmt(rpu(sizes[0]))} per message at ${sp(sizes[0])}, ${fmt(rpu(sizes[sizes.length - 1]), 1)} at ${sp(sizes[sizes.length - 1])}.`;
+    $('g-msgs-note').textContent = `Routes grow with robots × spines; UPDATEs grow faster: ${fmt(rpu(sizes[0]))} routes per UPDATE at ${sp(sizes[0])}, ${fmt(rpu(sizes[sizes.length - 1]), 1)} at ${sp(sizes[sizes.length - 1])}.`;
 
-    // ---- 6: continuous movement
+    // ---- continuous movement (Continuous moves tab)
     const knee = o.knee || [];
     $('knee-empty').hidden = knee.length > 0;
+    stripChart('knee-chart', knee);
     const kt = $('knee-table').tBodies[0]; kt.replaceChildren();
     knee.forEach((k) => { const tr = kt.insertRow(); tr.className = k.caught_up ? 'ok-row' : 'bad-row';
       [k.spines, fmt(k.hosts), k.seed || 1, fmt(k.achieved_moves_s), k.updates_per_leaf_s == null ? '—' : fmt(k.updates_per_leaf_s),
-       k.caught_up ? `${fmt(k.catch_up_s, 2)} s` : 'never: robots left on the wrong leaf', k.run].forEach((v) => { tr.insertCell().textContent = v; }); });
-    const stuck = knee.filter((k) => !k.caught_up);
-    $('knee-note').textContent = knee.length ? (stuck.length
-      ? `${stuck.length} of ${knee.length} runs left robots on the wrong leaf for good: a leaf replaced its own newer entry with an older route from another leaf. This happened at ${stuck.map((k) => fmt(k.achieved_moves_s)).join(', ')} moves per second, on a fabric of only 2 leaves.`
-      : 'Every run ended with every leaf right.') : '';
+       k.caught_up ? `right after ${fmt(k.catch_up_s, 1)} s` : `${k.stuck_entries == null ? '' : fmt(k.stuck_entries) + ' '}entries stuck`, k.run].forEach((v) => { tr.insertCell().textContent = v; }); });
+    const stuck = knee.filter((k) => !k.caught_up), clean = knee.filter((k) => k.caught_up);
+    if (knee.length) {
+      const maxClean = Math.max(0, ...clean.map((k) => k.achieved_moves_s));
+      const worst = Math.max(0, ...stuck.map((k) => k.stuck_entries || 0));
+      $('knee-note').textContent = stuck.length
+        ? `Stuck in ${stuck.length} of ${knee.length} runs (up to ${fmt(worst)} entries). Every run above ${fmt(maxClean)} moves/s got stuck: that is ${fmt(round(maxClean * 60 / mpm))} robots moving ${timesText(mpm)}.`
+        : 'Every run ended with every leaf right.';
+    }
 
     // ---- sources
     const ct = $('proj-capacity').tBodies[0]; ct.replaceChildren();
-    const rows = [['FRR bgpd, EVPN routes', `${fmt(C)} RT2 per second`, 'Projected from this computer: one bgpd core.', 'This computer', null],
-      ['FRR zebra, forwarding entries', `${fmt(zebraAt(2))} per second at 2 leaves, ${fmt(zebraAt(16))} at 16`, 'Projected from this computer; slower as leaves are added.', 'This computer', null],
-      ['FRR bgpd memory', mem ? `${fmt(mem.k * 1024)} bytes per route copy` : '—', 'Straight-line fit against routes held.', 'This computer', null]];
-    ['cisco_install', 'inet_table', 'old_guidance', 'spectrum_mac', 'cumulus_dad', 'kernel_fdb', 'frr_ipv4'].forEach((id) => { const c = cap(id); if (c) rows.push([c.what, `${fmt(c.value)}${c.high ? '–' + fmt(c.high) : ''} ${c.unit}`, c.note, c.source, c.url]); });
-    rows.forEach(([what, value, note, source, url]) => {
-      const tr = ct.insertRow(); [what, value, note].forEach((v) => { tr.insertCell().textContent = v; });
+    const rows = [['FRR bgpd route processing', `${fmt(C)} RT2/s`, 'This computer', null],
+      ['FRR zebra FDB installs', `${fmt(zebraAt(2))}/s at 2 leaves, ${fmt(zebraAt(16))}/s at 16`, 'This computer', null],
+      ['FRR bgpd memory', mem ? `${fmt(Math.round(mem.k * 102.4) * 10)} bytes per route` : '—', 'This computer', null]];
+    ['rib_rate', 'rib_top', 'cisco_install', 'inet_table', 'old_guidance', 'spectrum_mac', 'nexus_mac', 'arista_mac', 'cumulus_dad', 'kernel_fdb', 'frr_ipv4'].forEach((id) => { const c = cap(id); if (c) rows.push([c.what, `${fmt(c.value)}${c.high ? '–' + fmt(c.high) : ''} ${c.unit}`, c.source, c.url]); });
+    rows.forEach(([what, value, source, url]) => {
+      const tr = ct.insertRow(); [what, value].forEach((v) => { tr.insertCell().textContent = v; });
       const td = tr.insertCell();
       if (url) { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.className = 'text-link'; a.textContent = source + ' ↗'; td.append(a); } else td.textContent = source;
     });
@@ -776,10 +825,10 @@
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tabs button').forEach((o) => o.setAttribute('aria-selected', o === b));
     tipBox.hidden = true;
-    ['summary', 'spines', 'hosts', 'bmp', 'proj', 'inspect'].forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
+    ['proj', 'moves', 'cost', 'faults', 'inspect'].forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
     try { localStorage.setItem('bgp-faults-tab', b.dataset.tab); } catch (err) { /* private window */ }
   }));
-  try { const t = localStorage.getItem('bgp-faults-tab'); if (t) document.querySelector(`.tabs button[data-tab=${t}]`).click(); } catch (err) { /* keep the first tab */ }
+  try { const t = localStorage.getItem('bgp-faults-tab'), b = t && document.querySelector(`.tabs button[data-tab=${t}]`); if (b) b.click(); } catch (err) { /* keep the first tab */ }
   $('spine-hosts').addEventListener('change', spineRender);
   $('host-traffic-mode').addEventListener('change', renderHosts);
   staggeredDadRefresh(); setInterval(staggeredDadRefresh, 15000);
