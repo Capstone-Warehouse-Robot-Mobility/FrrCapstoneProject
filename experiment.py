@@ -43,6 +43,12 @@ class Experiment:
     profile: str = "full"
     capture: bool = True
     mobility: str = "prewired"
+    # Prewired only. "bbm": break before make (old port off, then new port on).
+    # "mbb": make before break (handover.py): new port on, old port off mbb_hold s later.
+    handover: str = "bbm"
+    mbb_hold: float = 1.0
+    # The controller pings every moving robot every 20 ms (reachability.json).
+    probe: bool = False
 
     @classmethod
     def parse(cls, value):
@@ -72,6 +78,14 @@ class Experiment:
             raise ValueError("mobility must be prewired or namespace")
         if type(result.capture) is not bool:
             raise ValueError("capture must be a boolean")
+        if result.handover not in ("bbm", "mbb"):
+            raise ValueError("handover must be bbm or mbb")
+        if result.handover == "mbb" and result.mobility != "prewired":
+            raise ValueError("handover mbb needs prewired mobility")
+        if type(result.mbb_hold) not in (float, int) or not math.isfinite(result.mbb_hold) or not 0 <= result.mbb_hold <= 60:
+            raise ValueError("mbb_hold must be between 0 and 60 seconds")
+        if type(result.probe) is not bool:
+            raise ValueError("probe must be a boolean")
         return result
 
     def as_dict(self):

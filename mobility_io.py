@@ -173,8 +173,12 @@ class LinkControl:
 
 
 class MobilityIO:
-    def __init__(self, tgen, hosts, leaves, bridge, mode="namespace", placement=None):
+    def __init__(self, tgen, hosts, leaves, bridge, mode="namespace", placement=None, handover="bbm", hold=1.0):
         self.mode = mode
+        self.handover = handover
+        self.hold = hold
+        self.pending = {}  # host -> (timer, old leaf): MBB breaks still to do
+        self.pending_lock = threading.Lock()
         self.generator = "prewired_links_v1" if mode == "prewired" else "namespace_sockets_v1"
         self.active = {h: placement[h] for h in hosts} if placement else {}
         self.ports = {}
@@ -210,13 +214,58 @@ class MobilityIO:
             self.close()
             raise
 
+    def _break(self, host, old):
+        """MBB: disable the old port after the hold time, then let the robot's frames through again."""
+        with self.pending_lock:
+            if self.pending.get(host, (None, None))[1] != old:
+                return
+            self.pending.pop(host)
+        from handover import unblock_towards
+        self.links[old].set_port_state(self.ports[old][host], BR_STATE_DISABLED)
+        unblock_towards(self.tgen, host, old)
+
+    def finish_breaks(self):
+        """Do every pending MBB break now (end of the workload, or before a robot moves again)."""
+        with self.pending_lock:
+            items = list(self.pending.items())
+        for host, (timer, old) in items:
+            timer.cancel()
+            self._break(host, old)
+
     def close(self):
+        self.finish_breaks()
         for sock in self.sockets:
             sock.close()
         self.sockets.clear()
 
     def move(self, host, old, new, observe):
         port = 'eth-' + host
+        if self.mode == 'prewired' and getattr(self, 'handover', 'bbm') == 'mbb':
+            from handover import block_towards
+            with self.pending_lock:
+                earlier = self.pending.get(host)
+            if earlier:  # the robot moves again before its last break: break now
+                earlier[0].cancel()
+                self._break(host, earlier[1])
+            if self.active.get(host) != old:
+                raise RuntimeError('Robot has no confirmed active path: ' + host)
+            # Make: the new path first. The access bridge's leaf ports are isolated
+            # (handover.prepare_access), so two open ports cannot join the leaves.
+            self.links[new].set_port_state(self.ports[new][host], BR_STATE_FORWARDING)
+            self.active[host] = new
+            observe(host, 'attached')
+            self.links[new].wait_ready(port, self.bridges[new])
+            observe(host, 'access_ready')
+            # The robot now talks only to the new leaf; the old leaf can still deliver
+            # traffic sent to it before the fabric learns the move.
+            block_towards(self.tgen, host, old, new)
+            observe(host, 'detached')
+            timer = threading.Timer(self.hold, self._break, (host, old))
+            timer.daemon = True
+            with self.pending_lock:
+                self.pending[host] = (timer, old)
+            timer.start()
+            return
         if self.mode == 'prewired':
             if self.active.get(host) != old:
                 raise RuntimeError('Robot has no confirmed active path: ' + host)

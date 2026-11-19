@@ -969,9 +969,23 @@ def _run_experiment(tgen, placement):
             _monitor.record('health', source='bmp', status='gap', detail='BMP baseline not ready before workload')
     # Open sockets outside the timed workload; only active robots need ARP sockets.
     active = {host for _, host in EXPERIMENT.schedule(placement)}
+    if (EXPERIMENT.mobility == 'prewired' and (EXPERIMENT.handover == 'mbb' or EXPERIMENT.probe)
+            and os.environ.get('CAPSTONE_ACCESS_PREP') != '0'):
+        # Same access bridges for BBM and MBB when they are compared (handover.py).
+        from handover import prepare_access
+        prep = os.environ.get('CAPSTONE_ACCESS_PREP', 'all')
+        prepare_access(tgen, sorted(active), ring, ('iso', 'tc') if prep in ('1', 'all') else tuple(prep.split('+')),
+                       gateway_mac=ANYCAST_MAC)
     io = MobilityIO(tgen, {h: hosts[h] for h in active}, ring, MOBILE_L2BR,
-                    mode=EXPERIMENT.mobility, placement=placement)
+                    mode=EXPERIMENT.mobility, placement=placement,
+                    handover=EXPERIMENT.handover, hold=EXPERIMENT.mbb_hold)
     failures = []
+    probe = None
+    if EXPERIMENT.probe:
+        from handover import ReachabilityProbe
+        probe = ReachabilityProbe(tgen, {h: hosts[h]['ip'].split('/')[0] for h in sorted(active)}, _monitor.path)
+        probe.start()
+        time.sleep(1)  # a baseline of replies before the first move
 
     last_move = {}
     rng = random.Random(EXPERIMENT.seed)
@@ -992,6 +1006,8 @@ def _run_experiment(tgen, placement):
                 placement[host] = new
             record_move(host, phase, error, monotonic)
         observe(host, 'started')
+        if probe:
+            probe.moved(host, old, new)
         try:
             io.move(host, old, new, observe)
             placement[host] = new
@@ -1059,6 +1075,8 @@ def _run_experiment(tgen, placement):
         run_schedule(EXPERIMENT, placement, move, _monitor.record)
     finally:
         io.close()
+        from handover import close_access
+        close_access()
     if _monitor.collect_bmp:
         # Run until every router's routes stop changing, however long that takes.
         _monitor.record('experiment', phase='recovery', mode='until_settled', quiet_seconds=SETTLE_QUIET_SECONDS)
@@ -1073,6 +1091,12 @@ def _run_experiment(tgen, placement):
         time.sleep(float(os.environ.get('CAPSTONE_CONSISTENCY_TAIL', '20')))
         checker_stop.set()
         checker.join(30)
+    if probe:
+        from handover import write_summary
+        summary = probe.stop()
+        write_summary(_monitor.path, EXPERIMENT.handover, summary)
+        _monitor.record('reachability', handover=EXPERIMENT.handover,
+                        **{k: v for k, v in summary.items() if k != 'per_move'})
     if failures:
         raise RuntimeError(f'{len(failures)} generator moves failed; first failures: {failures[:3]}')
 
