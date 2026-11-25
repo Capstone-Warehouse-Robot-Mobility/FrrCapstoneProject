@@ -119,7 +119,10 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
         lines += ['  advertise-all-vni', f'  vni {vni}', f'   rd {lo}:{vni}',
                   f'   route-target import {vni}:{vni}', f'   route-target export {vni}:{vni}', '  exit-vni']
         freeze = os.environ.get('CAPSTONE_DAD_FREEZE')
-        if freeze:
+        if os.environ.get('CAPSTONE_DAD_OFF') == '1':
+            # Duplicate-address detection off entirely (FRR enables it by default: 5 moves in 180 s).
+            lines += ['  no dup-addr-detection']
+        elif freeze:
             # After advertise-all-vni, which these commands require.
             # Duplicate-address detection with freeze: a flagged MAC/IP is held for
             # this many seconds ('permanent' holds it until cleared by hand).

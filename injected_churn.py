@@ -393,7 +393,33 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     if period:
         # Final wait: does the fabric reach the last placement after overlapping churn?
         phase(waves, set(), wait=True)
+    if os.environ.get('CAPSTONE_VERIFY_FINAL') == '1':
+        summary['final_verify'] = _verify_final(tgen, leaves, vteps, placement, Path(out_dir or workdir))
+        if out_dir:
+            (Path(out_dir) / 'injected_churn.json').write_text(json.dumps(summary, indent=2))
     return summary
+
+
+def _verify_final(tgen, leaves, vteps, placement, out_dir):
+    """Per robot, per leaf, once moves have stopped: the robot's own leaf forwards it locally, and
+    every other leaf's MAC (FDB) and MAC+IP (neighbor) entries point at that leaf. Also records
+    each leaf's duplicate-address-detection state."""
+    remote_wrong = _stuck_dump(tgen, leaves, vteps, placement, out_dir / 'final-verify-remote.txt', limit=5)
+    macs = {host(i)[0]: i for i in placement}
+    home_wrong = []
+    for leaf in leaves:
+        master, _ = _fdb(tgen.gears[leaf], macs)
+        home_wrong += [(leaf, i) for i, at in placement.items() if at == leaf and master.get(host(i)[0]) != 'local']
+    dad = {}
+    for leaf in leaves:
+        z = tgen.gears[leaf].vtysh_cmd('show evpn json', isjson=True) or {}
+        dad[leaf] = z.get('isDuplicateAddrDetection')
+    checks = len(placement) * len(leaves) * 2 - len(placement)  # remote MAC + MAC+IP on other leaves, local MAC on own leaf
+    result = dict(robots=len(placement), leaves=len(leaves), checks=checks, remote_wrong=remote_wrong,
+                  home_wrong=len(home_wrong), home_wrong_sample=home_wrong[:10], dad_enabled=dad,
+                  all_correct=remote_wrong == 0 and not home_wrong)
+    (out_dir / 'final-verify.json').write_text(json.dumps(result, indent=1))
+    return result
 
 
 # ---------------------------------------------------------------- scenarios
