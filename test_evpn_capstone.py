@@ -218,10 +218,12 @@ def _viz_publish_topology():
         logger.info("Visualizer not reachable at %s, skipping", VISUALIZER_URL)
         return False
 
+    # "plane" lets the page group each plane's spines and leaves (always 0 with one plane).
     for spine in SPINES:
-        _viz_post({"action": "ADD_NODE", "id": spine, "type": "spine"})
+        _viz_post({"action": "ADD_NODE", "id": spine, "type": "spine",
+                   "plane": spine_plane(spine, len(SPINES), PLANES)})
     for leaf, spec in LEAVES.items():
-        _viz_post({"action": "ADD_NODE", "id": leaf, "type": "vtep"})
+        _viz_post({"action": "ADD_NODE", "id": leaf, "type": "vtep", "plane": spec.get("plane", 0)})
         for host in spec["hosts"]:
             _viz_post({"action": "ADD_NODE", "id": host, "type": "host"})
 
@@ -229,7 +231,7 @@ def _viz_publish_topology():
         for leaf in plane_peers(spine, LEAVES, SPINES):
             _viz_post({"action": "ADD_LINK", "source": spine, "target": leaf})
     for leaf, spec in LEAVES.items():
-        for host in spec["hosts"]:
+        for host in list(spec["hosts"]) + spec.get("legs", []):  # legs: the controller's link into each other plane
             _viz_post({"action": "ADD_LINK", "source": leaf, "target": host})
     return True
 

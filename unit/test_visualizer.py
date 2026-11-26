@@ -82,6 +82,34 @@ class VisualizerTests(unittest.TestCase):
         self.assertFalse(server.cache_monitor_event(dict(action='MONITOR_BATCH', run_id='old', records=[entry])))
         self.assertEqual(len(self.client.get('/monitor/snapshot').json['records']), 1)
 
+    def test_planes_tab_reads_saved_results(self):
+        o = self.client.get('/bgp-faults/planes').json
+        designs = {(d['planes'], d['spines_per_plane']): d for d in o['designs']}
+        self.assertEqual(designs[(2, 2)]['routes_per_leaf'], designs[(2, 2)]['model'])  # campaign/planes_measured.json
+        self.assertEqual(designs[(1, 4)]['runs'], 2)
+        self.assertTrue(all(r['route_changes_per_cpu_s'] > 0 for r in o['sustained']))
+        self.assertEqual(o['plane_down']['victim_plane'], 1)
+        self.assertGreater(o['frr_changes_per_cpu_s'], 0)
+        with self.client.get('/bgp-faults') as page:
+            self.assertIn(b'data-tab="planes"', page.data)
+
+    def test_planes_tab_without_results(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as empty:
+            o = server.planes_summary(Path(empty))
+        self.assertEqual((o['designs'], o['sustained'], o['plane_down'], o['frr_changes_per_cpu_s']), ([], [], None, None))
+
+    def test_injected_run_rejects_bad_plane_settings(self):
+        base = dict(hosts=2000, waves=1, spines=4, leaves=8, planes=2, count_routes=False)
+        for change in (dict(planes=3), dict(spines=3), dict(leaves=6), dict(hosts=2004),
+                       dict(planes=1, scenarios=['plane-down']), dict(scenarios=['reset']),
+                       dict(scenarios=['plane-down'], waves=0), dict(spines=8, leaves=8, planes=4, hosts=4000, scenarios=['flap'])):
+            with patch.object(server.subprocess, 'Popen') as popen:
+                response = self.client.post('/injected/run', json=dict(base, **change))
+            self.assertEqual(response.status_code, 400, change)
+            self.assertIn('error', response.json)
+            popen.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

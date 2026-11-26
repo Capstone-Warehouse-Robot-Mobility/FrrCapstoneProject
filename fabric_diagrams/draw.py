@@ -228,7 +228,7 @@ def ten_planes():
     s.notes(640, [('10 independent EVPN fabrics. Each spine peers only with its own plane\'s 3 leaves; no link or BGP session joins two planes.', True),
                   ('Each robot belongs to one plane for good and only moves between that plane\'s 2 leaves: a leaf tracks 200 robots, not 2,000.', True),
                   ('Each plane has its own route targets (1000:p, 500:p), so a route that leaked into another plane would not be imported.', True),
-                  ('Tested: 2,000 robots, 1,500 moves/s for 60 s: busiest leaf bgpd 1.5% busy, 0 stuck, the same as one plane run alone.', False),
+                  ('Tested: 2,000 robots, 1,500 moves/s for 60 s: busiest leaf bgpd 1.6% busy, 0 stuck, about the same as one plane alone (1.5%).', False),
                   ('Same work with 1 plane and 1 spine: 19% busy. Original fabric (1 plane, 4 spines, 8 leaves): 67% busy.', False),
                   ('Cost: 10 spines and 10 controller leaves; with one spine per plane, a failed spine cuts off that plane\'s 200 robots.', False)])
     s.save('6-ten-planes-tested')

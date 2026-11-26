@@ -36,14 +36,16 @@
 </div>
 <aside class="controls panel"><div class="panel-heading"><div><div class="eyebrow">RUN CONTROLS</div><h2>Set the churn</h2></div><span class="control-icon">⇶</span></div><form id="settings">
 <div class="field-pair"><label>Hosts<input name="hosts" id="f-hosts" type="number" min="100" max="16000" step="4" value="4000" required></label><label>Waves<input name="waves" id="f-waves" type="number" min="0" max="4" value="3" required></label></div>
-<label>Spines<select name="spines" id="f-spines"><option>2</option><option>4</option><option>6</option></select></label>
+<div class="field-pair"><label>Spines (total)<select name="spines" id="f-spines"><option>2</option><option>4</option><option>6</option><option>8</option></select></label><label>Robot leaves<select name="leaves" id="f-leaves"><option>4</option><option>8</option></select></label></div>
+<label>Planes<select name="planes" id="f-planes"><option value="1">1 (one fabric)</option><option value="2">2</option><option value="4">4</option></select><small id="planes-note">Each robot belongs to one plane; spines and leaves are split evenly between planes.</small></label>
 <fieldset class="scenario-pick"><legend>Scenarios after the waves</legend>
-<label class="check"><input type="checkbox" name="scenario" value="flap" id="f-flap"> Move away and back (1, 3, 10 s)</label>
-<label class="check"><input type="checkbox" name="scenario" value="move" id="f-move"> One-way move, checked host by host</label>
-<label class="check"><input type="checkbox" name="scenario" value="reset" id="f-reset"> Reset spine1's BGP sessions mid-move</label>
-<label class="check"><input type="checkbox" name="scenario" value="restart" id="f-restart"> Kill and restart leaf2's bgpd mid-move</label>
-<label class="check"><input type="checkbox" name="scenario" value="dup" id="f-dup"> Learn 50 hosts on a second leaf (duplicates)</label>
-<label class="check"><input type="checkbox" name="scenario" value="peerdel" id="f-peerdel"> Delete a loaded BGP peer (runs last)</label>
+<label class="check" data-planes="many"><input type="checkbox" name="scenario" value="plane-down" id="f-planedown"> Stop one plane's spines mid-move (20 s)</label>
+<label class="check" data-planes="one"><input type="checkbox" name="scenario" value="flap" id="f-flap"> Move away and back (1, 3, 10 s)</label>
+<label class="check" data-planes="one"><input type="checkbox" name="scenario" value="move" id="f-move"> One-way move, checked host by host</label>
+<label class="check" data-planes="one"><input type="checkbox" name="scenario" value="reset" id="f-reset"> Reset spine1's BGP sessions mid-move</label>
+<label class="check" data-planes="one"><input type="checkbox" name="scenario" value="restart" id="f-restart"> Kill and restart leaf2's bgpd mid-move</label>
+<label class="check" data-planes="one"><input type="checkbox" name="scenario" value="dup" id="f-dup"> Learn 50 hosts on a second leaf (duplicates)</label>
+<label class="check" data-planes="one"><input type="checkbox" name="scenario" value="peerdel" id="f-peerdel"> Delete a loaded BGP peer (runs last)</label>
 </fieldset>
 <label class="check"><input type="checkbox" id="f-count" checked> Count exact routes per move (BMP mirroring)</label>
 <details class="advanced"><summary>Advanced settings</summary><label>Wave timeout (s)<input id="f-timeout" type="number" min="30" max="1800" value="600"><small>A wave still converging after this is reported as not converged.</small></label></details>

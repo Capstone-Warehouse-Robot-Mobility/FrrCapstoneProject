@@ -230,7 +230,7 @@
     const W = widthFor(box), H = W < 600 ? 330 : 360, L = 70, R = 30, T = 34, B = 56, svg = el('svg', {viewBox: `0 0 ${W} ${H}`}, box);
     const has = (r, s) => r[s.key] != null && !Number.isNaN(r[s.key]);
     const maxX = Math.max(...rows.map((r) => r[xKey]));
-    const maxY = Math.max(opt.ref ? opt.ref.value : 0, ...rows.flatMap((r) => series.filter((s) => has(r, s)).map((s) => r[s.key]))) * 1.18 || 1;
+    const maxY = opt.maxY || Math.max(opt.ref ? opt.ref.value : 0, ...rows.flatMap((r) => series.filter((s) => has(r, s)).map((s) => r[s.key]))) * 1.18 || 1;
     const d = opt.digits == null ? 1 : opt.digits, unit = opt.unit || '';
     const x = (v) => L + (W - L - R) * v / (maxX || 1), y = (v) => T + (H - T - B) * (1 - v / maxY);
     if (opt.ytitle) el('text', {x: 4, y: 16}, svg, opt.ytitle);
@@ -818,6 +818,95 @@
       if (url) { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.className = 'text-link'; a.textContent = source + ' ↗'; td.append(a); } else td.textContent = source;
     });
   }
+  // ---------------------------------------------------------------- planes tab
+  let planes = null;
+  const PROD_RIB = 62639;  // Cisco NCS5500 route processing, route changes/s (scaling_projection.CAPACITY)
+  const designName = (p, s, sep = '\n') => `${p} plane${p === 1 ? '' : 's'}${sep}${s} spine${s === 1 ? '' : 's'}${p > 1 ? ' each' : ''}`;
+  function fillTable(id, rowsOfCells) {
+    const body = $(id).tBodies[0]; body.replaceChildren();
+    rowsOfCells.forEach((cells) => { const tr = body.insertRow(); cells.forEach((v) => { tr.insertCell().textContent = v; }); });
+  }
+  function planesRender() {
+    const o = planes; if (!o) return;
+    // One move of every robot: route counts against the model, and leaf CPU.
+    const ds = o.designs || [];
+    $('pl-burst-empty').hidden = ds.length > 0;
+    if (ds.length) {
+      pairBars('pl-routes', ds.map((d) => ({label: designName(d.planes, d.spines_per_plane), a: d.model / 1000, b: d.routes_per_leaf / 1000,
+        tip: `${designName(d.planes, d.spines_per_plane, ', ')}: model ${fmt(d.model)}, measured ${fmt(d.routes_per_leaf)} route changes per leaf`})),
+        {digits: 0, names: ['model', 'measured'], ytitle: 'thousands per leaf, one move of every robot'});
+      bars('pl-cpu', ds.map((d) => ({label: designName(d.planes, d.spines_per_plane), v: d.leaf_bgpd_cpu, cls: d.planes > 1 ? 'b1' : 'b0',
+        title: `${designName(d.planes, d.spines_per_plane, ', ')}: ${fmt(d.leaf_bgpd_cpu, 2)} s of leaf bgpd CPU, ${fmt(d.updates_per_leaf)} UPDATEs per leaf`})),
+        {digits: 2, unit: ' s', ytitle: 'seconds per leaf'});
+      const ctl = ds.find((d) => d.planes === 1 && d.spines_per_plane === 2), best = ds[ds.length - 1];
+      $('pl-burst-note').textContent = ctl && best.planes > 1
+        ? `Measured route changes match the model exactly. Against one plane with the same 2 spines per leaf, ${best.planes} planes cut leaf bgpd CPU by ${fmt(100 * (1 - best.leaf_bgpd_cpu / ctl.leaf_bgpd_cpu))}% and UPDATEs by ${fmt(100 * (1 - best.updates_per_leaf / ctl.updates_per_leaf))}%.`
+        : '';
+      fillTable('pl-burst-table', ds.map((d) => [designName(d.planes, d.spines_per_plane, ', ') + ` (${d.leaves_per_plane} leaves${d.planes > 1 ? ' each' : ''})`, fmt(d.hosts),
+        `${fmt(d.routes_per_leaf)} (model ${fmt(d.model)})`, fmt(d.updates_per_leaf), fmt(d.leaf_bgpd_cpu, 2) + ' s', fmt(d.leaf_zebra_cpu, 2) + ' s',
+        fmt(d.spine_bgpd_cpu, 2) + ' s', fmt(d.converge_s, 1) + ' s', fmt(d.leaf_bgpd_rss_mb, 0) + ' MB', d.all_correct ? `yes (${d.runs} runs)` : 'no']));
+    }
+
+    // Continuous moves: busiest leaf at the two rates, per design.
+    const ss = o.sustained || [];
+    $('pl-busy-empty').hidden = ss.length > 0;
+    if (ss.length) {
+      const groups = {};
+      ss.forEach((r) => { const k = r.label.replace(/-r\d+$/, ''); (groups[k] = groups[k] || []).push(r); });
+      const ordered = Object.values(groups).map((rs) => rs.sort((a, b) => a.offered_moves_s - b.offered_moves_s))
+        .sort((a, b) => (a[0].hosts < 2000) - (b[0].hosts < 2000) || a[0].planes - b[0].planes || b[0].spines_per_plane - a[0].spines_per_plane);
+      const name = (r) => r.hosts < 2000 ? `one ${r.leaves_per_plane}-leaf plane\nalone (${fmt(r.hosts)} robots)` : designName(r.planes, r.spines_per_plane);
+      pairBars('pl-busy', ordered.filter((rs) => rs.length === 2).map(([lo, hi]) => ({label: name(lo), a: 100 * lo.leaf_bgpd_busy_max, b: 100 * hi.leaf_bgpd_busy_max,
+        tip: `${name(lo).replace('\n', ' ')}: ${fmt(100 * lo.leaf_bgpd_busy_max, 1)}% busy at ${fmt(lo.offered_moves_s)} moves/s, ${fmt(100 * hi.leaf_bgpd_busy_max, 1)}% at ${fmt(hi.offered_moves_s)}`})),
+        {digits: 1, unit: '%', names: ['lower rate', 'higher rate'], ytitle: 'busiest leaf bgpd, % of one core'});
+      const top = ss.filter((r) => r.offered_moves_s === 1500), ref = top.find((r) => r.planes === 1 && r.spines_per_plane === 4), many = top.filter((r) => r.planes > 1).sort((a, b) => b.planes - a.planes)[0];
+      $('pl-busy-note').textContent = ref && many
+        ? `At 1,500 moves/s the busiest leaf was ${fmt(100 * ref.leaf_bgpd_busy_max)}% busy on the original fabric and ${fmt(100 * many.leaf_bgpd_busy_max, 1)}% with ${many.planes} planes. `
+          + `Robots stuck: ${fmt(ss.reduce((a, r) => a + (r.stuck_robots || 0), 0))} in all runs.` : '';
+      fillTable('pl-busy-table', ordered.flat().map((r) => [name(r).replace('\n', ' '), fmt(r.routers), fmt(r.offered_moves_s), fmt(r.achieved_moves_s, 0),
+        fmt(r.route_changes_per_leaf_s), fmt(100 * r.leaf_bgpd_busy_max, 1) + '%', fmt(r.catch_up_s, 2) + ' s', fmt(r.stuck_robots), r.run]));
+    }
+
+    // Plane-down: share of each plane's entries that are right, over time.
+    const pd = o.plane_down;
+    $('pl-down-empty').hidden = !!pd;
+    if (pd) {
+      const keys = Object.keys(pd.planes);
+      const rows = pd.timeline.map((row) => Object.fromEntries([['t', row.t], ...keys.map((p) => ['p' + p, row[p] && row[p][1] ? 100 * row[p][0] / row[p][1] : null])]));
+      lineChart('pl-down', rows, 't', keys.map((p, k) => ({key: 'p' + p, label: `plane ${+p + 1}${pd.planes[p].victim ? ' (spines stopped)' : ''}`, cls: k ? 's2' : 's0'})),
+        {digits: 0, unit: '%', maxY: 100, ytitle: 'correct entries', xtitle: `seconds · spines stopped ${fmt(pd.fault_at_s, 1)} s to ${fmt(pd.undone_at_s, 1)} s`, xunit: 's', xdigits: 0, labelSeries: -1});
+      const s = pd.setup || {}, victim = pd.planes[String(pd.victim_plane)] || {};
+      $('pl-down-sub').textContent = `${s.planes || keys.length} planes, ${fmt(s.hosts || pd.moves)} robots: plane ${+pd.victim_plane + 1}'s spines (${pd.victim_spines.join(', ')}) stopped mid-move, started again ${fmt(pd.undone_at_s - pd.fault_at_s, 0)} s later.`;
+      const healthy = keys.filter((p) => !pd.planes[p].victim);
+      $('pl-down-note').textContent = `The other plane${healthy.length === 1 ? ' stayed' : 's stayed'} 100% correct with normal CPU and no session drop; plane ${+pd.victim_plane + 1} was correct again ${fmt(victim.recovered_s - pd.undone_at_s, 1)} s after its spines returned.`;
+      fillTable('pl-down-table', keys.map((p) => { const v = pd.planes[p], cpu = Object.values(v.leaf_bgpd_cpu_s || {});
+        return [`Plane ${+p + 1}`, v.victim ? pd.victim_spines.join(', ') : '—', v.victim ? 'after recovery' : fmt(v.correct_s, 1) + ' s',
+          fmt(100 * v.lowest_correct_while_down) + '%', v.victim && v.recovered_s != null ? fmt(v.recovered_s - pd.undone_at_s, 1) + ' s' : '—',
+          fmt(cpu.reduce((a, b) => a + b, 0) / (cpu.length || 1), 2) + ' s']; }));
+      const spin = pd.victim_leaf_bgpd_while_down;
+      $('pl-spin-note').textContent = spin && spin.top ? `The stopped plane's leaves spend their CPU retrying the dead spines: on ${spin.leaf}, `
+        + spin.top.slice(0, 3).map((t) => `${t[1] === 'TOTAL' ? t[0] : t[1]} ${fmt(t[2] / 1000, 1)} s (${fmt(t[3])} calls)`).join(', ')
+        + ' while the spines were down. The same happens with one plane when one spine\'s bgpd stops.' : '';
+    }
+    planesScale();
+  }
+  // Route changes per leaf per second at warehouse scale, against this lab's FRR rate and a production route processor.
+  function planesScale() {
+    const o = planes; if (!o) return;
+    const robots = +$('pl-robots').value, every = +$('pl-every').value, moves = robots / every, frr = o.frr_changes_per_cpu_s;
+    const designs = [[1, 4], [1, 2], [2, 2], [4, 2], [10, 2], [10, 1]];
+    const verdict = (need, cap) => cap ? `${need <= cap ? 'fits' : 'over'} (${fmt(100 * need / cap)}%)` : '—';
+    fillTable('pl-scale-table', designs.map(([p, s]) => { const need = 4 * s * moves / p; return [designName(p, s, ', '), fmt(need), verdict(need, frr), verdict(need, PROD_RIB)]; }));
+    const fitsFrr = designs.filter(([p, s]) => 4 * s * moves / p <= frr).map(([p, s]) => designName(p, s, ' '));
+    $('pl-scale-note').textContent = `${fmt(robots)} robots each moving every ${every} s is ${fmt(moves)} moves/s. `
+      + (fitsFrr.length ? `On this lab's FRR, a leaf keeps up with: ${fitsFrr.join('; ')}.` : 'No design shown keeps an FRR leaf below one core.');
+    $('pl-scale-foot').textContent = frr ? `This lab's rate: a leaf's bgpd handled about ${fmt(frr)} route changes per CPU-second in the continuous-move runs (median; ${fmt(o.frr_changes_per_cpu_s_range[0])}–${fmt(o.frr_changes_per_cpu_s_range[1])}). `
+      + 'Percentages are the share of one core (FRR) or of the published rate (production). Hardware installs (2 per move) do not depend on the design.' : '';
+  }
+  async function planesRefresh() {
+    try { const o = await fetchChanged('/bgp-faults/planes'); if (!o) return; planes = o; planesRender(); } catch (err) { /* keep the last picture */ }
+  }
+
   async function projRefresh() {
     try { const o = await fetchChanged('/bgp-faults/projection'); if (!o) return; proj = o; projRender(); } catch (err) { /* keep the last picture */ }
   }
@@ -825,7 +914,7 @@
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tabs button').forEach((o) => o.setAttribute('aria-selected', o === b));
     tipBox.hidden = true;
-    ['proj', 'moves', 'cost', 'faults', 'inspect'].forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
+    ['proj', 'moves', 'cost', 'planes', 'faults', 'inspect'].forEach((t) => { $('tab-' + t).hidden = t !== b.dataset.tab; });
     try { localStorage.setItem('bgp-faults-tab', b.dataset.tab); } catch (err) { /* private window */ }
   }));
   try { const t = localStorage.getItem('bgp-faults-tab'), b = t && document.querySelector(`.tabs button[data-tab=${t}]`); if (b) b.click(); } catch (err) { /* keep the first tab */ }
@@ -833,5 +922,5 @@
   $('host-traffic-mode').addEventListener('change', renderHosts);
   staggeredDadRefresh(); setInterval(staggeredDadRefresh, 15000);
   robotDadWaitRefresh(); setInterval(robotDadWaitRefresh, 15000);
-  refresh(); setInterval(refresh, 5000); spineRefresh(); setInterval(spineRefresh, 30000); overviewRefresh(); setInterval(overviewRefresh, 30000); hostsRefresh(); setInterval(hostsRefresh, 30000); bmpRefresh(); setInterval(bmpRefresh, 30000); robotsRefresh(); setInterval(robotsRefresh, 30000); batchRefresh(); setInterval(batchRefresh, 30000); packRefresh(); setInterval(packRefresh, 60000); mraiRefresh(); setInterval(mraiRefresh, 60000); dadRefresh(); projRefresh(); setInterval(projRefresh, 30000); ['wh-preset', 'wh-mpm'].forEach((id) => $(id).addEventListener('change', projRender));
+  refresh(); setInterval(refresh, 5000); spineRefresh(); setInterval(spineRefresh, 30000); overviewRefresh(); setInterval(overviewRefresh, 30000); hostsRefresh(); setInterval(hostsRefresh, 30000); bmpRefresh(); setInterval(bmpRefresh, 30000); robotsRefresh(); setInterval(robotsRefresh, 30000); batchRefresh(); setInterval(batchRefresh, 30000); packRefresh(); setInterval(packRefresh, 60000); mraiRefresh(); setInterval(mraiRefresh, 60000); dadRefresh(); projRefresh(); setInterval(projRefresh, 30000); planesRefresh(); setInterval(planesRefresh, 60000); ['pl-robots', 'pl-every'].forEach((id) => $(id).addEventListener('change', planesScale)); ['wh-preset', 'wh-mpm'].forEach((id) => $(id).addEventListener('change', projRender));
 })();

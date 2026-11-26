@@ -163,6 +163,10 @@
         var nodeTypeById = new Map();
         var hostVmSlots = new Map();
         var hostLeaf = new Map();
+        // Multi-plane fabrics: each spine and leaf names its plane, and planes are drawn side by side
+        // with a wider gap between them. Always 0 with one plane, so the layout is unchanged.
+        var nodePlane = new Map();
+        var PLANE_GAP = 260;
         var typeToNodeIds = {
             spine: [],
             vtep: [],
@@ -223,11 +227,24 @@
 
             var spacing = SPACING_X[type];
             var centerX = (type === 'spine') ? 0 : getSpineCenterX();
-            var startX = centerX - ((ids.length - 1) * spacing) / 2;
             var rowY = LEVEL_Y[type];
 
+            // Offsets along the row, with an extra gap wherever the plane changes.
+            var offsets = [];
+            var at = 0;
             ids.forEach(function(id, index) {
-                setFixedPosition(id, startX + (index * spacing), rowY, false);
+                if (index > 0) {
+                    at += spacing;
+                    if ((nodePlane.get(id) || 0) !== (nodePlane.get(ids[index - 1]) || 0)) {
+                        at += PLANE_GAP;
+                    }
+                }
+                offsets.push(at);
+            });
+            var startX = centerX - at / 2;
+
+            ids.forEach(function(id, index) {
+                setFixedPosition(id, startX + offsets[index], rowY, false);
             });
         }
 
@@ -245,8 +262,9 @@
                 if (a === 'controller' || b === 'controller') {
                     return (a === 'controller') - (b === 'controller');
                 }
-                var prefix = (type === 'spine') ? 'spine' : type;
-                return parseOrdinal(a, prefix) - parseOrdinal(b, prefix);
+                var prefix = (type === 'spine') ? 'spine' : (type === 'vtep') ? 'leaf' : type;
+                return ((nodePlane.get(a) || 0) - (nodePlane.get(b) || 0))
+                    || (parseOrdinal(a, prefix) - parseOrdinal(b, prefix));
             });
 
             relayoutTypeRow(type);
@@ -654,6 +672,7 @@
             nodeTypeById.clear();
             nodeConfigs.clear();
             hostLeaf.clear();
+            nodePlane.clear();
             typeToNodeIds = { spine: [], vtep: [], host: [] };
             configPanel.style.display = 'none';
             setMobilityStatus(false, 'Test starting');
@@ -704,6 +723,7 @@
                         physics: false
                     });
                     nodeTypeById.set(msg.id, msg.type);
+                    nodePlane.set(msg.id, msg.plane || 0);
                     if (msg.type === 'spine' || msg.type === 'vtep' || msg.type === 'host') {
                         registerStaticNode(msg.id, msg.type);
                     }

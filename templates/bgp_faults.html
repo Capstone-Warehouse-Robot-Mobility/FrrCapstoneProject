@@ -12,6 +12,7 @@
   <button role="tab" data-tab="proj" aria-selected="true">At scale</button>
   <button role="tab" data-tab="moves" aria-selected="false">Continuous moves</button>
   <button role="tab" data-tab="cost" aria-selected="false">Cost per move</button>
+  <button role="tab" data-tab="planes" aria-selected="false">Planes</button>
   <button role="tab" data-tab="faults" aria-selected="false">bgpd faults</button>
   <button role="tab" data-tab="inspect" aria-selected="false">Inspect a run</button>
 </div>
@@ -154,6 +155,40 @@
   <div class="big-chart" id="staggered-dad-flags"></div>
   <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="staggered-dad-table"><thead><tr><th>Robots</th><th>Timer</th><th>Repeat</th><th>Moves/s</th><th>Peak flags</th><th>UPDATEs</th><th>CPU (s)</th><th>Settled (s)</th><th>Run</th></tr></thead><tbody></tbody></table></div></details>
 </details>
+</div>
+
+<!-- ============ PLANES ============ -->
+<div id="tab-planes" class="tab-body" hidden>
+<section class="panel"><div class="panel-heading"><div><h2>Splitting robots into planes divides each leaf's work</h2><p>Same robots and robot leaves, split into independent EVPN planes; each robot belongs to one plane. One move of every robot, routes counted with BMP.</p></div></div>
+  <p class="takeaway" id="pl-burst-note"></p>
+  <div class="two-col">
+    <div><h3 class="sub">Route changes per leaf</h3><div class="legend chart-legend"><span><i class="sq off"></i>model: 4 × robots per plane × spines per plane</span><span><i class="sq on"></i>measured</span></div><div class="big-chart" id="pl-routes"></div></div>
+    <div><h3 class="sub">Leaf bgpd CPU for the move</h3><div class="big-chart" id="pl-cpu"></div></div>
+  </div>
+  <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="pl-burst-table"><thead><tr><th>Design</th><th>Robots</th><th>Route changes per leaf</th><th>UPDATEs per leaf</th><th>Leaf bgpd CPU</th><th>Leaf zebra CPU</th><th>Spine bgpd CPU</th><th>Converged</th><th>Leaf bgpd memory</th><th>All correct</th></tr></thead><tbody></tbody></table></div></details>
+  <p class="tab-empty" id="pl-burst-empty">No runs yet: <code>sh campaign/planes-bmp.sh campaign/planes-bmp.list</code>, then <code>planes_summary.py</code>.</p>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>Continuous moves: how busy the busiest leaf gets</h2><p>2,000 robots moving for 60 s at a set rate, then every robot checked on every leaf.</p></div></div>
+  <p class="takeaway" id="pl-busy-note"></p>
+  <div class="legend chart-legend"><span><i class="sq off"></i>1,000 moves/s</span><span><i class="sq on"></i>1,500 moves/s</span><span>(one small plane alone: 100 and 150 moves/s)</span></div>
+  <div class="big-chart" id="pl-busy"></div>
+  <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="pl-busy-table"><thead><tr><th>Design</th><th>Routers</th><th>Moves/s offered</th><th>Achieved</th><th>Route changes per leaf per s</th><th>Busiest leaf bgpd</th><th>Caught up after</th><th>Robots stuck</th><th>Run</th></tr></thead><tbody></tbody></table></div></details>
+  <p class="tab-empty" id="pl-busy-empty">No runs yet: <code>sh campaign/planes.sh campaign/planes-ctl.list</code>, then <code>planes_stuck_summary.py</code>.</p>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>One plane fails, the others do not notice</h2><p id="pl-down-sub">Every spine of one plane stopped mid-move, then started again.</p></div></div>
+  <p class="takeaway" id="pl-down-note"></p>
+  <div class="legend chart-legend"><span><i class="sq off"></i>healthy plane</span><span><i class="sq on"></i>plane whose spines were stopped</span></div>
+  <div class="big-chart" id="pl-down"></div>
+  <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="pl-down-table"><thead><tr><th>Plane</th><th>Spines stopped</th><th>Move finished</th><th>Lowest correct while down</th><th>Correct again after spines returned</th><th>Leaf bgpd CPU (mean)</th></tr></thead><tbody></tbody></table></div>
+    <p class="table-note" id="pl-spin-note"></p></details>
+  <p class="tab-empty" id="pl-down-empty">No run yet: an injected run with planes and <code>CAPSTONE_INJECT_SCENARIOS=plane-down</code>.</p>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>At warehouse scale</h2><p>Route changes each leaf must process per second: 4 per move × spines per plane × the plane's share of the moves.</p></div>
+  <div class="run-picker"><label for="pl-robots">Robots</label><select id="pl-robots"><option value="10000">10,000</option><option value="50000" selected>50,000</option></select><label for="pl-every">Each moves every</label><select id="pl-every"><option value="60">60 s</option><option value="10" selected>10 s</option></select></div></div>
+  <p class="takeaway" id="pl-scale-note"></p>
+  <div class="table-wrap"><table id="pl-scale-table"><thead><tr><th>Design</th><th>Route changes per leaf per s</th><th>FRR leaf, this lab's rate</th><th>Production route processor (62,639/s)</th></tr></thead><tbody></tbody></table></div>
+  <p class="table-note" id="pl-scale-foot"></p>
+</section>
 </div>
 
 <!-- ============ BGPD FAULTS ============ -->

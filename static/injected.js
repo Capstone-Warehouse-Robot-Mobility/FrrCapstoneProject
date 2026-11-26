@@ -92,11 +92,64 @@
   function verdict(label, kind) { const s = document.createElement('span'); s.className = 'verdict ' + kind; s.textContent = label; return s; }
   const total = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
 
+  // Share of each plane's expected entries that were right, over the plane-down test.
+  function planeTimeline(parent, r) {
+    const box = document.createElement('div'); box.className = 'inj-chart'; parent.appendChild(box);
+    const tl = r.timeline || [], planes = Object.keys(r.planes || {}); if (!tl.length) return;
+    const W = Math.max(300, (parent.clientWidth || 600) - 20), H = 190, top = 16, bottom = 28, left = 44, right = 16;
+    const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Correct entries per plane over time'}, box);
+    const maxT = tl[tl.length - 1].t || 1, x = (t) => left + (W - left - right) * t / maxT, y = (v) => top + (H - top - bottom) * (1 - v);
+    for (const v of [0, .5, 1]) { el('line', {x1: left, x2: W - right, y1: y(v), y2: y(v), stroke: '#eef2f6'}, svg); text(svg, left - 6, y(v) + 3, fmt(v * 100) + '%', {'text-anchor': 'end'}); }
+    if (r.fault_at_s != null) el('rect', {x: x(r.fault_at_s), y: top, width: Math.max(1, x(r.undone_at_s ?? maxT) - x(r.fault_at_s)), height: H - top - bottom, fill: '#fdecec'}, svg);
+    if (r.fault_at_s != null) text(svg, x(r.fault_at_s) + 4, top + 12, `plane ${+r.victim_plane + 1}'s spines stopped`, {class: 'val'});
+    const colours = ['#169bb2', '#d69a35', '#7a5cc7', '#3f9d5a'];
+    const legend = document.createElement('div'); legend.className = 'legend inj-legend';
+    planes.forEach((p, k) => {
+      const pts = tl.map((row) => [row.t, row[p] && row[p][1] ? row[p][0] / row[p][1] : null]).filter((q) => q[1] != null);
+      el('polyline', {points: pts.map(([t, v]) => `${x(t)},${y(v)}`).join(' '), fill: 'none', stroke: colours[k % colours.length], 'stroke-width': 2.5}, svg);
+      const item = document.createElement('span'), dot = document.createElement('i');
+      dot.className = 'dot'; dot.style.background = colours[k % colours.length];
+      item.append(dot, `plane ${+p + 1}${r.planes[p].victim ? ' (spines stopped)' : ''}`); legend.appendChild(item);
+    });
+    for (const t of [0, maxT / 2, maxT]) text(svg, x(t), H - 8, fmt(t, 0) + ' s', {'text-anchor': t === 0 ? 'start' : t === maxT ? 'end' : 'middle'});
+    parent.insertBefore(legend, box);
+  }
+
   function scenarios(run) {
-    const sc = run.scenarios, box = $('scenarios'); box.replaceChildren();
-    $('scenario-panel').hidden = !sc;
-    if (!sc) return;
+    const sc = run.scenarios, fv = run.churn.final_verify, box = $('scenarios'); box.replaceChildren();
+    $('scenario-panel').hidden = !sc && !fv;
+    if (!sc && !fv) return;
     const section = (title, v, kind) => { const d = document.createElement('div'); const h = document.createElement('h3'); h.textContent = title; if (v) h.appendChild(verdict(v, kind)); d.appendChild(h); box.appendChild(d); return d; };
+    if (fv) {  // CAPSTONE_VERIFY_FINAL: every robot checked on every leaf of its plane once moves stop
+      const d = section('Final check, every robot on every leaf', fv.all_correct ? 'all correct' : 'wrong entries', fv.all_correct ? 'ok' : 'bad');
+      d.appendChild(table(['Robots', 'Planes', 'Checks', 'Wrong remote entries', 'Wrong home entries', "Entries for another plane's robots"],
+        [[fmt(fv.robots), fmt(fv.planes), fmt(fv.checks), fmt(fv.remote_wrong), fmt(fv.home_wrong), fmt(fv.foreign_entries)]]));
+    }
+    if (!sc) return;
+    const pd = sc['plane-down'];
+    if (pd) {
+      const healthy = Object.values(pd.planes).filter((v) => !v.victim), victim = Object.values(pd.planes).find((v) => v.victim) || {};
+      const calm = healthy.every((v) => v.lowest_correct_while_down >= 1);
+      const d = section(`Stop plane ${+pd.victim_plane + 1}'s spines mid-move`, pd.all_correct && calm ? 'other planes unaffected' : 'other planes disturbed', pd.all_correct && calm ? 'ok' : 'bad');
+      d.appendChild(table(['Plane', 'Spines stopped', 'Move finished', 'Lowest correct while down', 'Correct again after spines returned', 'Leaf bgpd CPU (mean)'],
+        Object.entries(pd.planes).map(([p, v]) => {
+          const cpu = Object.values(v.leaf_bgpd_cpu_s || {}), mean = cpu.length ? cpu.reduce((a, b) => a + b, 0) / cpu.length : null;
+          return [`Plane ${+p + 1}`, v.victim ? pd.victim_spines.join(', ') : '—', v.victim ? 'after recovery' : fmt(v.correct_s, 1) + ' s',
+            fmt(100 * v.lowest_correct_while_down) + '%', v.victim && v.recovered_s != null ? fmt(v.recovered_s - pd.undone_at_s, 1) + ' s' : '—', fmt(mean, 2) + ' s'];
+        })));
+      planeTimeline(d, pd);
+      const p = document.createElement('p');
+      p.textContent = `Spines stopped ${fmt(pd.fault_at_s, 1)} s into the move and started again at ${fmt(pd.undone_at_s, 1)} s. Sessions dropped only on: `
+        + (Object.keys(pd.session_drops || {}).join(', ') || 'none') + '.';
+      d.appendChild(p);
+      const spin = pd.victim_leaf_bgpd_while_down;
+      if (spin && spin.top && spin.top.length) {
+        const q = document.createElement('p');
+        q.textContent = `Where ${spin.leaf}'s bgpd spent its CPU while its spines were down: `
+          + spin.top.slice(0, 3).map((t) => `${t[1] === 'TOTAL' ? t[0] : t[1]} ${fmt(t[2] / 1000, 1)} s (${fmt(t[3])} calls)`).join(', ') + '.';
+        d.appendChild(q);
+      }
+    }
     if (sc.flap) {
       const bad = sc.flap.reduce((a, f) => a + total(f.wrong_after_settle), 0), stale = sc.flap.reduce((a, f) => a + total(f.stale_vxlan_after_settle), 0);
       const d = section('Move away and back', bad ? 'misforwarded hosts' : stale ? 'stale VXLAN entries' : 'clean', bad ? 'bad' : stale ? 'warn' : 'ok');
@@ -141,7 +194,9 @@
     const run = runs.find((r) => r.run_id === selected);
     if (!run) return;
     const rs = rows(run), moves = rs.filter((r) => r.wave >= 0), e = run.experiment || {};
-    $('run-description').textContent = `${fmt(run.churn.hosts)} hosts · ${e.spines || 2} spines · ${new Date(run.started * 1000).toLocaleString()}` + (run.in_progress ? ' · running' : '');
+    const planes = e.planes || 1;
+    $('run-description').textContent = `${fmt(run.churn.hosts)} hosts · ${e.spines || 2} spines · ${e.leaves || 4} leaves`
+      + (planes > 1 ? ` · ${planes} planes` : '') + ` · ${new Date(run.started * 1000).toLocaleString()}` + (run.in_progress ? ' · running' : '');
     const all = moves.length ? moves : rs;
     $('s-moves').textContent = fmt(all.reduce((a, r) => a + r.moves, 0));
     $('s-moves-note').textContent = moves.length ? `${moves.length} waves of ${fmt(run.churn.hosts)}` : 'Initial learn only';
@@ -164,10 +219,20 @@
   }
 
   function preview() {
-    const h = +$('f-hosts').value || 0, w = +$('f-waves').value || 0, s = +$('f-spines').value;
-    $('preview').textContent = `${fmt(h)} hosts × ${w} wave${w === 1 ? '' : 's'}, ${s} spines`;
+    const h = +$('f-hosts').value || 0, w = +$('f-waves').value || 0, s = +$('f-spines').value, l = +$('f-leaves').value, p = +$('f-planes').value;
+    // Single-plane scenarios with one plane; plane-down only with several (the server checks this too).
+    document.querySelectorAll('[data-planes]').forEach((lab) => {
+      const off = (lab.dataset.planes === 'many') !== (p > 1), box = lab.querySelector('input');
+      box.disabled = off; if (off) box.checked = false; lab.classList.toggle('muted', off);
+    });
+    const split = s % p === 0 && l % p === 0 && l / p >= 2, routers = s + l + p;
+    $('planes-note').textContent = p === 1 ? 'One fabric: every leaf learns every host.'
+      : split ? `${p} planes of ${s / p} spine${s / p === 1 ? '' : 's'} and ${l / p} robot leaves, plus a controller leaf each: a leaf learns ${fmt(h / p)} hosts, not ${fmt(h)}.`
+      : `Spines and leaves must split evenly into ${p} planes, with at least 2 robot leaves each.`;
+    $('preview').textContent = `${fmt(h)} hosts × ${w} wave${w === 1 ? '' : 's'}, ${s} spines, ${l} leaves` + (p > 1 ? `, ${p} planes` : '');
     const picks = [...document.querySelectorAll('input[name=scenario]:checked')].map((c) => c.parentElement.textContent.trim().toLowerCase());
-    $('preview-detail').textContent = `${fmt(h * w)} moves` + (picks.length ? ' · then ' + picks.join(', ') : '') + ($('f-count').checked ? ' · routes counted' : '');
+    $('preview-detail').textContent = `${fmt(h * w)} moves · ${routers} routers` + (routers > 24 ? ' (too many for this page)' : '')
+      + (picks.length ? ' · then ' + picks.join(', ') : '') + ($('f-count').checked ? ' · routes counted' : '');
   }
 
   async function refresh() {
@@ -191,7 +256,8 @@
   document.querySelectorAll('#settings input, #settings select').forEach((c) => c.addEventListener('input', preview));
   $('settings').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const body = {hosts: +$('f-hosts').value, waves: +$('f-waves').value, spines: +$('f-spines').value, timeout: +$('f-timeout').value,
+    const body = {hosts: +$('f-hosts').value, waves: +$('f-waves').value, spines: +$('f-spines').value,
+      leaves: +$('f-leaves').value, planes: +$('f-planes').value, timeout: +$('f-timeout').value,
       count_routes: $('f-count').checked, scenarios: [...document.querySelectorAll('input[name=scenario]:checked')].map((c) => c.value)};
     $('request-status').textContent = 'Starting…';
     const res = await fetch('/injected/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});

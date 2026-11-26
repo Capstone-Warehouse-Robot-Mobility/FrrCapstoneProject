@@ -22,6 +22,7 @@ import re
 import signal
 from collections import deque
 from experiment import Experiment
+from benchmark_topology import check_scenarios_for_planes
 from bmp_report import render_html
 from performance_view import PerformanceStore
 from timeseries import TimeseriesStore, load_curve_point
@@ -205,7 +206,9 @@ def experiment_runs():
 # injected_churn.py), so the load lands on FRR rather than on the robot harness.
 INJECT_ROOT = Path(os.environ.get('EVPN_INJECT_OUTPUT', '/tmp/capstone-inject'))
 INJECT_CACHE = Path(os.environ.get('EVPN_INJECT_CACHE', '/tmp/capstone-ui-cache'))
-INJECT_SCENARIOS = ('flap', 'move', 'reset', 'dup', 'restart', 'peerdel')
+INJECT_SCENARIOS = ('flap', 'move', 'reset', 'dup', 'restart', 'peerdel', 'plane-down')
+# Planes runs from this page stay small enough for the lab VM (spines + leaves + one controller leaf per plane).
+INJECT_MAX_ROUTERS = 24
 INJECT_MIN_MEMORY_KB = 400000
 inject_counting = set()
 
@@ -241,24 +244,35 @@ def injected_run():
     body = request.get_json(silent=True) or {}
     try:
         hosts, waves, spines = int(body.get('hosts', 4000)), int(body.get('waves', 3)), int(body.get('spines', 2))
+        leaves, planes = int(body.get('leaves', 4)), int(body.get('planes', 1))
         timeout = float(body.get('timeout', 600))
         scenarios = [str(x) for x in body.get('scenarios', [])]
         counting = bool(body.get('count_routes', True))
     except (TypeError, ValueError):
-        return {'error': 'Hosts, waves, spines and timeout must be numbers.'}, 400
-    if not 100 <= hosts <= 16000 or hosts % 4:
-        return {'error': 'Hosts must be a multiple of 4 between 100 and 16,000.'}, 400
+        return {'error': 'Hosts, waves, spines, leaves, planes and timeout must be numbers.'}, 400
+    if not 100 <= hosts <= 16000 or hosts % leaves:
+        return {'error': f'Hosts must be between 100 and 16,000 and a multiple of the {leaves} robot leaves.'}, 400
     if not 0 <= waves <= 4:
         return {'error': 'Waves must be 0 to 4; a fifth move of the same host within 180 s would trigger duplicate-address detection.'}, 400
     if not 1 <= spines <= 8 or not 30 <= timeout <= 1800:
         return {'error': 'Spines must be 1 to 8 and the wave timeout 30 to 1,800 s.'}, 400
+    if leaves not in (4, 8) or planes not in (1, 2, 4):
+        return {'error': 'Leaves must be 4 or 8 and planes 1, 2 or 4.'}, 400
+    if spines + leaves + planes > INJECT_MAX_ROUTERS:
+        return {'error': f'That is {spines + leaves + planes} routers; keep it to {INJECT_MAX_ROUTERS} or fewer here (campaign/planes.sh runs larger fabrics).'}, 400
     if any(x not in INJECT_SCENARIOS for x in scenarios):
         return {'error': 'Unknown scenario. Choose from: ' + ', '.join(INJECT_SCENARIOS)}, 400
     if 'flap' in scenarios and hosts < 200:
         return {'error': 'The flap scenario needs at least 200 hosts.'}, 400
-    settings = Experiment.parse(dict(robots=4, active=4, leaves=4, spines=spines, cycles=1, interval=10,
-                                     recovery=5, pattern='burst', profile='bmp' if counting else 'reference',
-                                     capture=False, mobility='prewired'))
+    if 'plane-down' in scenarios and waves < 1:
+        return {'error': 'Stopping a plane needs at least one wave first.'}, 400
+    try:
+        check_scenarios_for_planes(scenarios, planes)
+        settings = Experiment.parse(dict(robots=4, active=4, leaves=leaves, spines=spines, planes=planes, cycles=1, interval=10,
+                                         recovery=5, pattern='burst', profile='bmp' if counting else 'reference',
+                                         capture=False, mobility='prewired'))
+    except (RuntimeError, ValueError) as error:  # spines and leaves must split evenly into planes, etc.
+        return {'error': str(error)}, 400
     with experiment_lock:
         if experiment_process and experiment_process.poll() is None or test_is_running():
             return {'error': 'A lab test is running. Wait for it to finish before starting another topology.'}, 409
@@ -277,7 +291,7 @@ def injected_run():
             cwd=os.path.dirname(TEST_DIR), env=env, stdin=subprocess.DEVNULL,
             stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
         experiment_started_utc = time.time()
-        experiment_settings = dict(kind='injected', hosts=hosts, waves=waves, spines=spines,
+        experiment_settings = dict(kind='injected', hosts=hosts, waves=waves, spines=spines, leaves=leaves, planes=planes,
                                    scenarios=scenarios, count_routes=counting)
         experiment_stopping = False
         (INJECT_CACHE / 'last_stop.txt').unlink(missing_ok=True)
@@ -615,6 +629,53 @@ def bgp_projection():
     sustained-rate runs and published capacity figures; see scaling_projection.py."""
     from scaling_projection import projection
     return projection()
+
+
+def planes_summary(campaign):
+    """Partitioned-planes results saved in campaign/ (planes_measured.json, planes_ctl_measured.json,
+    plane_down_measured.json), shaped for the Planes tab. Missing files give empty sections."""
+    def load(name):
+        try:
+            return json.loads((campaign / name).read_text())
+        except (OSError, ValueError):
+            return None
+
+    mean = lambda xs: sum(xs) / len(xs) if xs else None
+    burst = {}
+    for r in load('planes_measured.json') or []:
+        if r.get('error'):
+            continue
+        key = re.sub(r'-[a-z]$', '', r['label'])  # the -a / -b repeats of one design
+        burst.setdefault(key, []).append(r)
+    designs = []
+    for key, rs in burst.items():
+        f = rs[0]
+        designs.append(dict(
+            label=key, planes=f['planes'], spines_per_plane=f['spines_per_plane'], leaves_per_plane=f['leaves_per_plane'],
+            hosts=f['hosts'], model=f['model'], runs=len(rs), all_correct=all(r.get('all_correct') for r in rs),
+            **{k: mean([r[k] for r in rs if r.get(k) is not None]) for k in (
+                'routes_per_leaf', 'updates_per_leaf', 'leaf_bgpd_cpu', 'leaf_zebra_cpu', 'spine_bgpd_cpu',
+                'converge_s', 'leaf_bgpd_rss_mb')}))
+    designs.sort(key=lambda d: (d['planes'], -d['spines_per_plane']))
+
+    sustained = []
+    for r in load('planes_ctl_measured.json') or []:
+        if r.get('error') or not r.get('achieved_moves_s'):
+            continue
+        # Route changes each leaf handled per second: 4 per move, one copy per spine, a 1/P share of the moves.
+        changes = 4 * r['spines_per_plane'] * r['achieved_moves_s'] / r['planes']
+        sustained.append(dict(r, route_changes_per_leaf_s=changes,
+                              route_changes_per_cpu_s=changes / r['leaf_bgpd_busy_max'] if r.get('leaf_bgpd_busy_max') else None))
+    rates = sorted(r['route_changes_per_cpu_s'] for r in sustained if r['route_changes_per_cpu_s'])
+    return dict(designs=designs, sustained=sustained, plane_down=load('plane_down_measured.json'),
+                frr_changes_per_cpu_s=rates[len(rates) // 2] if rates else None,
+                frr_changes_per_cpu_s_range=[rates[0], rates[-1]] if rates else None)
+
+
+@app.route('/bgp-faults/planes')
+def bgp_planes():
+    """Partitioned planes: route counts, sustained-move load and the plane-down test (see campaign/planes-*.list)."""
+    return planes_summary(Path(TEST_DIR) / 'campaign')
 
 
 @app.route('/bgp-faults/batch-size')

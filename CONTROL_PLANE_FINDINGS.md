@@ -1307,7 +1307,7 @@ p1-s4 `9a95d53eac9b`, `b05b5102039f`; p1-s2 `63615798b91c`, `d40eca90a615`; 2 pl
 ### Sustained moves: the controls for the 10-plane runs
 
 **In one sentence: at 1,500 moves/s for 60 s, the busiest leaf's bgpd was 67% busy on the original
-fabric, 19% with one plane and one spine, and 1.5% with 10 planes, the same as one of those planes
+fabric, 19% with one plane and one spine, and 1.6% with 10 planes, about the same as one of those planes
 run on its own.**
 
 `campaign/planes.sh campaign/planes-ctl.list`, summarised by `campaign/planes_stuck_summary.py`
@@ -1322,7 +1322,7 @@ separate the two. Diagram: `fabric_diagrams/6-ten-planes-tested.png`.
 | 1 plane, 4 spines (original) | 4 x 8 | 13 | 50% | 67% |
 | 1 plane, 1 spine (control) | 1 x 20 | 22 | 15% | 19% |
 | 2 planes | 2 x 4 | 14 | 9% | 15% |
-| 10 planes (p10) | 1 x 2 | 40 | 1.1% | 1.5% |
+| 10 planes (p10) | 1 x 2 | 40 | 1.1% | 1.6% |
 | one p10 plane alone (100 and 150 moves/s) | 1 x 2 | 4 | 1.1% | 1.5% |
 
 Busy = the busiest robot leaf's bgpd CPU seconds over the 60 s of moves.
@@ -1331,8 +1331,8 @@ Busy = the busiest robot leaf's bgpd CPU seconds over the 60 s of moves.
 - Partitioning alone (10 planes against 1 plane, both with 1 spine per leaf): about 12x less.
 - Spine copies alone (4 spines against 1, one plane): about 3.5x, close to the 4x in route changes.
 - Busy follows route changes per leaf: 2 planes of 2 spines and 1 plane of 1 spine both give 4 route
-  changes per leaf per move, and came out 15% and 19%. Across all rows a leaf handled about 30,000 to
-  39,000 route changes per bgpd CPU-second.
+  changes per leaf per move, and came out 15% and 19%. Across all rows a leaf handled 26,000 to
+  46,000 route changes per bgpd CPU-second (median about 36,000).
 - Every run achieved 96 to 99% of the offered rate, caught up within 1 s of the last wave, ended with
   every entry correct and dropped no session. No robot was left stuck in any run, including the
   original fabric at 1,500 moves/s, where an earlier run of `planes.list` recorded 504. This container
@@ -1364,7 +1364,7 @@ sampled throughout. The test fails if any plane is not fully correct at the end.
 Two earlier runs with 2,000 hosts (fault after the move had finished) gave the same picture:
 healthy plane correct throughout, victim plane back 2.4 and 3.0 s after its spines returned.
 
-### Candidate: a leaf's bgpd spins while its spines' bgpd is down
+### A leaf's bgpd spins while a spine's bgpd is down
 
 **In one sentence: while the spines' bgpd was stopped, each leaf's bgpd in that plane used about 87%
 of a CPU core for the whole outage, retrying the connection about 4,400 times a second, and stopped
@@ -1384,8 +1384,15 @@ restart, and recovery itself costs almost nothing (0.04 s). FRR's own accounting
 
 93,247 connect checks in 21 s for 2 spines: each peer is retried about every 0.45 ms instead of
 after the connect-retry timer. The spine's interface stays up with nothing listening, so each attempt
-is refused at once. Not specific to planes: any leaf whose spines' bgpd dies should do the same. Not
-yet checked: the same with one plane (`bgp:spine-kill`), and whether `timers connect` changes it.
+is refused at once.
+
+**Not specific to planes.** One plane, 2 spines, 4 leaves, 4,000 hosts moving, `bgp:spine-kill`
+(spine1's bgpd stopped for 22 s while spine2 stayed up, `85a4938b64ab`): leaf1's bgpd used 8.8 s of
+CPU in 10 s while spine1 was down, with 49,464 `bgp_connect_check` calls for that one peer (about
+4,900 a second); every leaf used about 20 s of bgpd CPU over the scenario, against 0.45 s on spine2.
+The audit found no wrong routes. So rebooting one spine in today's fabric puts every leaf's bgpd
+near a full core until the spine is back. Not yet checked: whether `timers connect` changes it, and
+whether a numbered (non-interface) peer does the same.
 
 ## Control-plane checks with no defect found
 
