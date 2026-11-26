@@ -1243,6 +1243,67 @@ to 340 ms; the new MAC+IP route arrives at 600 to 670 ms.
 - Finding 3: leaf1's bgpd was killed at shutdown again at 16,000 hosts
   (`bf86d80e5b51`, `ff5e4550ee7e`, `93bf075e8f7d`).
 
+## Partitioned planes (multi-plane EVPN): route changes per leaf fall with the number of planes
+
+**In one sentence: splitting the same robots and leaves into P independent EVPN planes, each robot
+in one plane, divides every leaf's route changes per move by P exactly, and leaf CPU and UPDATE
+messages fall faster than that.**
+
+Setup (`Experiment.planes`, see `benchmark_topology.leaves_for`): each plane has its own spines,
+robot leaves and controller leaf; spines peer only with their own plane's leaves; each plane has its
+own route targets; the controller has one leg per plane. 2026-11-25, `frr-dev` container (16 CPUs).
+
+### The fabric is isolated and correct
+
+Small runs first (2 planes, 4 spines, 8 leaves):
+
+- Topotest with 8 prewired robots: all tests pass, including the check that no leaf learns another
+  plane's MACs.
+- Live check mid-run (2,000 injected hosts): spine1 peers only with leaf1-4 and leaf9, spine3 only
+  with leaf5-8 and leaf10; leaf1's EVPN table holds route distinguishers of leaf1-4 and leaf9 only,
+  leaf6's of leaf5-8 and leaf10 only.
+- `CAPSTONE_VERIFY_FINAL=1` after one move of every host: 14,000 per-robot checks, 0 wrong,
+  0 entries for another plane's hosts. Each leaf held exactly the 12,000 remote entries of its own
+  plane (one plane of 2,000 hosts would need 28,000).
+- Controller probe (`probe=true`, 20 ms pings): every robot reached again after every move in both
+  planes through the controller's per-plane legs, median outage 110 ms, max 151 ms (break before
+  make). Robots never left their plane's leaves.
+
+### Route counts, CPU and memory
+
+`campaign/planes-bmp.sh campaign/planes-bmp.list`: 8,000 injected hosts and 8 robot leaves in every
+row, every host moves one leaf once, BMP mirroring counts the routes each leaf received. Two runs per
+row; the table shows their mean (rows in `campaign/planes_measured.json`). CPU is per router for the
+move.
+
+| Design | Spines x leaves per plane | Route changes per leaf | Model | UPDATEs per leaf | Leaf bgpd CPU | Leaf zebra CPU | Spine bgpd CPU | Convergence | Leaf bgpd RSS |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 plane, 4 spines | 4 x 8 | 128,000 | 128,000 | 1,167 | 3.84 s | 3.46 s | 1.07 s | 8.3 s | 123 MB |
+| 1 plane, 2 spines (control) | 2 x 8 | 64,000 | 64,000 | 330 | 1.91 s | 2.13 s | 0.95 s | 5.4 s | 83 MB |
+| 2 planes | 2 x 4 | 32,000 | 32,000 | 87 | 0.81 s | 0.87 s | 0.31 s | 2.9 s | 52 MB |
+| 4 planes | 2 x 2 | 16,000 | 16,000 | 29 | 0.34 s | 0.36 s | 0.11 s | 1.1 s | 34 MB |
+
+- Route changes per leaf equal 4 x hosts per plane x spines per plane on every leaf of every run
+  (minimum = maximum).
+- Against the control, which has the same 2 spines per leaf: 2 planes cut leaf bgpd CPU by 58% and
+  UPDATEs by 74%; 4 planes by 82% and 91%. Against 1 plane with 4 spines, 2 planes cut leaf bgpd
+  CPU by 79% and UPDATEs by 93%.
+- CPU falls faster than the route count because routes pack better: about 190 routes per UPDATE at
+  1 plane with 2 spines, about 550 at 4 planes (see "UPDATE messages grow much faster than the
+  number of spines").
+- zebra CPU falls with bgpd's (fewer remote MACs to install), and each spine carries only its
+  plane's hosts.
+- The two runs of a row differ by at most about 20% in CPU and UPDATEs; route counts are identical.
+- Every run: all tests passed, all entries correct, no session dropped.
+
+Limits: one burst of moves, not a sustained rate (the stuck-robot runs in `campaign/planes.list`
+cover that); rows have 11 to 20 routers, but the container has 16 CPUs and no move took more than
+9 s; at 4 planes each plane has only 2 robot leaves.
+
+Runs (`~/capstone-runs/planes-bmp/runs` when run with the script; these were under `/tmp/phase1/runs`):
+p1-s4 `9a95d53eac9b`, `b05b5102039f`; p1-s2 `63615798b91c`, `d40eca90a615`; 2 planes
+`2f1612166aea`, `15f26ca01526`; 4 planes `675baafec691`, `a4de8428302b`.
+
 ## Control-plane checks with no defect found
 
 All on the lab VM, stock FRR built from FrrCapstone (normal build).
