@@ -1304,6 +1304,89 @@ Runs (`~/capstone-runs/planes-bmp/runs` when run with the script; these were und
 p1-s4 `9a95d53eac9b`, `b05b5102039f`; p1-s2 `63615798b91c`, `d40eca90a615`; 2 planes
 `2f1612166aea`, `15f26ca01526`; 4 planes `675baafec691`, `a4de8428302b`.
 
+### Sustained moves: the controls for the 10-plane runs
+
+**In one sentence: at 1,500 moves/s for 60 s, the busiest leaf's bgpd was 67% busy on the original
+fabric, 19% with one plane and one spine, and 1.5% with 10 planes, the same as one of those planes
+run on its own.**
+
+`campaign/planes.sh campaign/planes-ctl.list`, summarised by `campaign/planes_stuck_summary.py`
+(rows in `campaign/planes_ctl_measured.json`). Same workload as `campaign/planes.list`: 2,000 robots
+(200 for the single small plane), 60 one-second waves at the offered rate, seed 1, duplicate-address
+detection on, then a per-robot check. `planes.list` compares 10 planes of 1 spine with 1 plane of 4
+spines, which changes the robots per plane and the spine copies per leaf together; the controls
+separate the two. Diagram: `fabric_diagrams/6-ten-planes-tested.png`.
+
+| Design | Spines x leaves per plane | Routers | Leaf bgpd busy at 1,000 moves/s | at 1,500 moves/s |
+|---|---|---|---|---|
+| 1 plane, 4 spines (original) | 4 x 8 | 13 | 50% | 67% |
+| 1 plane, 1 spine (control) | 1 x 20 | 22 | 15% | 19% |
+| 2 planes | 2 x 4 | 14 | 9% | 15% |
+| 10 planes (p10) | 1 x 2 | 40 | 1.1% | 1.5% |
+| one p10 plane alone (100 and 150 moves/s) | 1 x 2 | 4 | 1.1% | 1.5% |
+
+Busy = the busiest robot leaf's bgpd CPU seconds over the 60 s of moves.
+
+- Planes are independent: 10 planes together cost each leaf what one of them costs alone.
+- Partitioning alone (10 planes against 1 plane, both with 1 spine per leaf): about 12x less.
+- Spine copies alone (4 spines against 1, one plane): about 3.5x, close to the 4x in route changes.
+- Busy follows route changes per leaf: 2 planes of 2 spines and 1 plane of 1 spine both give 4 route
+  changes per leaf per move, and came out 15% and 19%. Across all rows a leaf handled about 30,000 to
+  39,000 route changes per bgpd CPU-second.
+- Every run achieved 96 to 99% of the offered rate, caught up within 1 s of the last wave, ended with
+  every entry correct and dropped no session. No robot was left stuck in any run, including the
+  original fabric at 1,500 moves/s, where an earlier run of `planes.list` recorded 504. This container
+  has 16 CPUs; at these rates nothing saturated, so stuck robots do not tell the designs apart here.
+
+Runs (`~/capstone-runs/planes-ctl/runs` in `frr-dev`), at 1,000 then 1,500 moves/s: original
+`469f7cc0d58a`, `977f08384119`; 1 plane 1 spine `20c4fde763f0`, `a8012f32c7a0`; 2 planes
+`1ba83d7eac85`, `c3363df739ed`; 10 planes `dae3d3e2e531`, `e9210695dd1c`; one plane alone (100 and
+150 moves/s) `cc2a224c3736`, `db3b8e98b0a4`.
+
+### One plane failing: the others do not notice
+
+`CAPSTONE_INJECT_SCENARIOS=plane-down` (`injected_churn.plane_down_test`): every host moves one leaf
+in its plane, bgpd is stopped on every spine of the last plane `CAPSTONE_PLANE_DOWN_AFTER` seconds in
+and started again `CAPSTONE_PLANE_DOWN_SECONDS` later, and each plane's correctness and bgpd CPU are
+sampled throughout. The test fails if any plane is not fully correct at the end.
+
+2 planes (4 spines, 8 leaves), 8,000 hosts, spine3 and spine4 stopped 0.6 s into the move for 21 s
+(`bbda714e864f`, saved as `campaign/plane_down_measured.json`):
+
+| | Plane 0 (healthy) | Plane 1 (spines stopped) |
+|---|---|---|
+| Move finished | 1.4 s | only after its spines returned |
+| Correct entries while down | 100% throughout | 21% at lowest |
+| Fully correct again | | 3.4 s after its spines returned, interrupted moves included |
+| Leaf bgpd CPU | 0.68 s (a normal move: 0.71 s) | about 18 s (below) |
+| Session drops | none | its 4 robot leaves and its controller leaf, 2 each |
+
+Two earlier runs with 2,000 hosts (fault after the move had finished) gave the same picture:
+healthy plane correct throughout, victim plane back 2.4 and 3.0 s after its spines returned.
+
+### Candidate: a leaf's bgpd spins while its spines' bgpd is down
+
+**In one sentence: while the spines' bgpd was stopped, each leaf's bgpd in that plane used about 87%
+of a CPU core for the whole outage, retrying the connection about 4,400 times a second, and stopped
+the moment the spines returned.**
+
+Seen in all three plane-down runs (16.8, 17.3 and 18 s of bgpd CPU per victim leaf in about 21 s).
+The CPU timeline is flat at about 0.87 s per second from about 1.5 s after the stop until the
+restart, and recovery itself costs almost nothing (0.04 s). FRR's own accounting on leaf5 over the
+21 s outage (`show event cpu` before the stop and just before the restart):
+
+| Callback | CPU | Calls |
+|---|---|---|
+| BGP keepalives thread (total) | 11.3 s | 374,645 |
+| `bgp_event` | 10.3 s | 186,494 |
+| `bgp_nht_ifp_initial` | 0.35 s | 93,246 |
+| `bgp_connect_check` | 0.33 s | 93,247 |
+
+93,247 connect checks in 21 s for 2 spines: each peer is retried about every 0.45 ms instead of
+after the connect-retry timer. The spine's interface stays up with nothing listening, so each attempt
+is refused at once. Not specific to planes: any leaf whose spines' bgpd dies should do the same. Not
+yet checked: the same with one plane (`bgp:spine-kill`), and whether `timers connect` changes it.
+
 ## Control-plane checks with no defect found
 
 All on the lab VM, stock FRR built from FrrCapstone (normal build).

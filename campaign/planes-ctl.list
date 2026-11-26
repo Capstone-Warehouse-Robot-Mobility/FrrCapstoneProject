@@ -1,0 +1,22 @@
+# label            planes spines leaves hosts rate period waves seed
+# Controls for campaign/planes.list (run with campaign/planes.sh, summarise with planes_stuck_summary.py).
+# planes.list compares 10 planes of 1 spine each with one plane of 4 spines, which changes two things at
+# once: fewer robots per plane and 1 spine copy per leaf instead of 4. These rows separate the two.
+# Same workload as planes.list: 2,000 robots, 60 one-second waves, seed 1, duplicate-address detection on.
+#
+# One p10 plane on its own (1 spine, 2 leaves, 200 robots, a tenth of the rate): if the planes are
+# independent, p10 should match it.
+ctl-oneplane-r100  1      1      2      200   100   1      60    1
+ctl-oneplane-r150  1      1      2      200   150   1      60    1
+# Baseline: the original fabric (lost references from planes.list).
+ref-p1-s4-r1000    1      4      8      2000  1000  1      60    1
+ref-p1-s4-r1500    1      4      8      2000  1500  1      60    1
+# Same 1 spine copy per leaf as p10, but one plane: isolates the effect of partitioning.
+ctl-p1-s1-r1000    1      1      20     2000  1000  1      60    1
+ctl-p1-s1-r1500    1      1      20     2000  1500  1      60    1
+# The original 4 spines and 8 leaves split in two (2 spines per plane).
+p2-s4-r1000        2      4      8      2000  1000  1      60    1
+p2-s4-r1500        2      4      8      2000  1500  1      60    1
+# planes.list's p10 rows (40 routers), last because they need the most memory.
+p10-r1000          10     10     20     2000  1000  1      60    1
+p10-r1500          10     10     20     2000  1500  1      60    1

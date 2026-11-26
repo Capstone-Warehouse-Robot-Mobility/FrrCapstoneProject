@@ -761,6 +761,77 @@ def fault_test(tgen, leaves, vteps, placement, fault, after=1.5, settle=180, wor
                 detail=detail)
 
 
+def next_in_plane(placement, planes):
+    """Move every host to the next leaf of its own plane (planes: plane -> robot leaves in ring order)."""
+    for i, at in placement.items():
+        ring = planes[_PLANE.get(at, 0)]
+        placement[i] = ring[(ring.index(at) + 1) % len(ring)]
+
+
+def plane_down_test(tgen, planes, vteps, placement, victim, victim_spines, after=0.5, down=20.0, settle=300, workdir=None):
+    """Multi-plane only: move every host one leaf within its plane, stop bgpd on every spine of plane
+    `victim` mid-move, start it again `down` seconds later, and follow each plane's correctness.
+
+    The other planes should converge as if nothing happened; the victim plane's leaves lose every
+    remote host until its spines return, then recover. planes: plane -> robot leaves in ring order."""
+    leaves = [leaf for ring in planes.values() for leaf in ring]
+    next_in_plane(placement, planes)
+    routers = sorted(tgen.routers())
+    cpu0 = {name: _cpu_seconds(tgen.gears[name], 'bgpd') for name in routers}
+    drops0 = {name: _bgp_counters(tgen.gears[name])[1] for name in routers}
+    t0 = time.monotonic()
+    for leaf in leaves:
+        _learn(tgen.gears[leaf], [host(i) for i, at in placement.items() if at == leaf], workdir, 'planedown-' + leaf)
+    timeline, fault_at, undone_at = [], None, None
+    watched = planes[victim][0]  # where bgpd spends the outage on one victim leaf (`show event cpu`)
+    ev_down = ev_up = None
+    while True:
+        now = time.monotonic() - t0
+        if fault_at is None and now >= after:
+            ev_down = _event_cpu(tgen.gears[watched], 'bgpd')
+            for spine in victim_spines:
+                tgen.gears[spine].killDaemons(['bgpd'])
+            fault_at = time.monotonic() - t0
+        elif fault_at is not None and undone_at is None and now >= fault_at + down:
+            ev_up = _event_cpu(tgen.gears[watched], 'bgpd')
+            for spine in victim_spines:
+                tgen.gears[spine].startDaemons(['bgpd'])
+            undone_at = time.monotonic() - t0
+        sample = {p: _correct(tgen, ring, vteps, placement, len(placement)) for p, ring in planes.items()}
+        # bgpd CPU so far on each plane's first leaf: when the work happens, not just how much.
+        cpu = {ring[0]: round((_cpu_seconds(tgen.gears[ring[0]], 'bgpd') or 0) - (cpu0[ring[0]] or 0), 2) for ring in planes.values()}
+        timeline.append(dict(t=round(time.monotonic() - t0, 2), cpu=cpu, **{str(p): list(gt) for p, gt in sample.items()}))
+        if undone_at is not None and all(good >= total for good, total in sample.values()):
+            break
+        if now > settle:
+            break
+        time.sleep(.5)
+
+    def first_correct(p, since=0.0):
+        return next((row['t'] for row in timeline if row['t'] >= since and row[str(p)][0] >= row[str(p)][1]), None)
+
+    per_plane = {}
+    for p, ring in planes.items():
+        rows = [row[str(p)] for row in timeline if fault_at <= row['t'] <= (undone_at or 1e9)]
+        per_plane[str(p)] = dict(
+            leaves=ring, victim=p == victim,
+            correct_s=first_correct(p),  # for a healthy plane: its move's convergence time
+            recovered_s=first_correct(p, undone_at) if p == victim and undone_at is not None else None,
+            lowest_correct_while_down=min((g / t for g, t in rows if t), default=None),
+            correct_at_end=timeline[-1][str(p)][0] >= timeline[-1][str(p)][1],
+            leaf_bgpd_cpu_s={leaf: round((_cpu_seconds(tgen.gears[leaf], 'bgpd') or 0) - (cpu0[leaf] or 0), 2) for leaf in ring})
+    return dict(victim_plane=victim, victim_spines=list(victim_spines), moves=len(placement),
+                fault_at_s=round(fault_at, 2) if fault_at is not None else None,
+                undone_at_s=round(undone_at, 2) if undone_at is not None else None,
+                planes=per_plane, all_correct=all(v['correct_at_end'] for v in per_plane.values()),
+                victim_leaf_bgpd_while_down=dict(leaf=watched, top=_event_cpu_delta(ev_down, ev_up))
+                if ev_down is not None and ev_up is not None else None,
+                # Routers whose sessions dropped (the victim spines restarted, so their counters start again at 0).
+                session_drops={name: d for name, d in ((name, _bgp_counters(tgen.gears[name])[1] - drops0[name])
+                                                       for name in routers if name not in victim_spines) if d},
+                timeline=timeline)
+
+
 def collections_counter(items):
     import collections
     return dict(collections.Counter(items))

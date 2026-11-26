@@ -642,6 +642,30 @@ class ExperimentTests(unittest.TestCase):
         finally:
             ic._PLANE.clear()
 
+    def test_plane_scenarios(self):
+        from benchmark_topology import check_scenarios_for_planes
+        check_scenarios_for_planes([], 1)
+        check_scenarios_for_planes(['flap', 'reset'], 1)
+        check_scenarios_for_planes(['plane-down'], 2)
+        with self.assertRaises(RuntimeError):
+            check_scenarios_for_planes(['plane-down'], 1)
+        with self.assertRaises(RuntimeError):
+            check_scenarios_for_planes(['plane-down', 'reset'], 2)
+        with self.assertRaises(RuntimeError):
+            check_scenarios_for_planes(['flap'], 4)
+
+    def test_next_in_plane(self):
+        import injected_churn as ic
+        planes = {0: ['leaf1', 'leaf2', 'leaf3'], 1: ['leaf4', 'leaf5']}
+        ic._PLANE.clear()
+        ic._PLANE.update({leaf: p for p, ring in planes.items() for leaf in ring})
+        try:
+            placement = {0: 'leaf1', 1: 'leaf3', 2: 'leaf4', 3: 'leaf5'}
+            ic.next_in_plane(placement, planes)
+            self.assertEqual(placement, {0: 'leaf2', 1: 'leaf1', 2: 'leaf5', 3: 'leaf4'})
+        finally:
+            ic._PLANE.clear()
+
 
 if __name__ == '__main__':
     unittest.main()

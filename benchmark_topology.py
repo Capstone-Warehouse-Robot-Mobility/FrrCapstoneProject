@@ -45,6 +45,18 @@ def spine_plane(name, spine_count, planes):
     return (int(name.removeprefix('spine')) - 1) // max(1, spine_count // planes)
 
 
+PLANE_SCENARIOS = ('plane-down',)
+
+
+def check_scenarios_for_planes(scenarios, planes):
+    """The injected-churn scenarios assume one plane, except plane-down, which needs several."""
+    if planes > 1 and set(scenarios) - set(PLANE_SCENARIOS):
+        raise RuntimeError('With planes, the only injected scenario is plane-down; got: '
+                           + ', '.join(sorted(set(scenarios) - set(PLANE_SCENARIOS))))
+    if planes == 1 and 'plane-down' in scenarios:
+        raise RuntimeError('plane-down needs planes > 1')
+
+
 def plane_peers(name, leaves, spines):
     """The routers `name` is cabled to and peers with: only routers of its own plane."""
     planes = plane_count(leaves)

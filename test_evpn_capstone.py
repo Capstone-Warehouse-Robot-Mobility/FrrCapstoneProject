@@ -68,9 +68,9 @@ from evpn_monitor import EvpnMonitor
 from experiment import BMP_PROFILES, Experiment, bmp_mirror_enabled, run_schedule
 from mobility_io import MobilityIO
 from announce import announce
-from benchmark_topology import (isolation_errors, leaves_for, mobile_homes, neighbor_stale_seconds,
-                                park_port_disable_commands, park_port_up_commands, plane_count, plane_peers,
-                                ports_not_enabled, router_config)
+from benchmark_topology import (check_scenarios_for_planes, isolation_errors, leaves_for, mobile_homes,
+                                neighbor_stale_seconds, park_port_disable_commands, park_port_up_commands, plane_count,
+                                plane_peers, ports_not_enabled, router_config, spine_plane)
 from bgp_capture import Capture, analyze_captures
 
 EXPERIMENT = Experiment.parse(json.loads(os.environ['CAPSTONE_EXPERIMENT'])) if os.environ.get('CAPSTONE_EXPERIMENT') else None
@@ -1169,8 +1169,23 @@ def test_injected_churn():
                         seed=int(os.environ.get("CAPSTONE_INJECT_SEED", "1")),
                         plane_of={leaf: LEAVES[leaf].get("plane", 0) for leaf in leaves} if PLANES > 1 else None)
     scenarios = [s for s in os.environ.get("CAPSTONE_INJECT_SCENARIOS", "").split(",") if s]
-    if scenarios and PLANES > 1:
-        raise RuntimeError("CAPSTONE_INJECT_SCENARIOS assume one plane; run them without planes")
+    check_scenarios_for_planes(scenarios, PLANES)
+    if "plane-down" in scenarios:
+        # Stop every spine of the last plane mid-move; the other planes should not notice.
+        import json as _json
+        from injected_churn import plane_down_test
+        victim = PLANES - 1
+        planes = {p: [leaf for leaf in leaves if LEAVES[leaf].get("plane", 0) == p] for p in range(PLANES)}
+        result = plane_down_test(tgen, planes, {leaf: LEAVES[leaf]["lo"] for leaf in leaves}, summary["placement"], victim,
+                                 [s for s in SPINES if spine_plane(s, len(SPINES), PLANES) == victim],
+                                 after=float(os.environ.get("CAPSTONE_PLANE_DOWN_AFTER", "0.5")),
+                                 down=float(os.environ.get("CAPSTONE_PLANE_DOWN_SECONDS", "20")),
+                                 workdir=Path(tgen.logdir) / "injected")
+        (Path(_monitor.path if _monitor else tgen.logdir) / "scenarios.json").write_text(
+            _json.dumps({"plane-down": result}, indent=1, default=str))
+        assert result["all_correct"], "plane-down: not every plane recovered: {}".format(
+            {p: v["correct_at_end"] for p, v in result["planes"].items()})
+        scenarios = []
     if scenarios:
         import json as _json
         from injected_churn import flap_test, peer_delete_test

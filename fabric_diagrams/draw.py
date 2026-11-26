@@ -192,6 +192,48 @@ def multiplane_evpn():
     s.save('5-multi-plane-evpn')
 
 
+def ten_planes():
+    """The p10 design as built by benchmark_topology.leaves_for(planes=10, spines=10, leaves=20)."""
+    s = Svg(900)
+    s.header('6 · Tested: 10-plane EVPN (p10)',
+             '10 planes × (1 spine + 2 robot leaves + 1 controller leaf) = 40 routers · planes 1-3 and 10 drawn')
+    ctl = s.box(560, 540, 280, 46, 'fleet controller  20.0.0.51', hi=True, size=15)
+    targets = [600, 650, 700, 750, 800]  # where each plane's leg meets the controller, left to right
+    shown = ((0, 40), (1, 340), (2, 640), (9, 1080))
+    for k, (p, x0) in enumerate(shown):
+        s.area(x0, 120, 280, 330, f'Plane {p + 1} · RT 1000:{p + 1}', hi=True)
+        sx, _, sb = s.box(x0 + 80, 160, 120, 44, f'spine{p + 1}', size=15)
+        robot_leaves = [s.box(x0 + 15 + 85 * i, 280, 70, 40, f'leaf{2 * p + i + 1}', size=13) for i in range(2)]
+        cx, ct, cb = s.box(x0 + 185, 280, 80, 40, f'leaf{21 + p}', hi=True, size=13)
+        for lx, lt, _ in robot_leaves + [(cx, ct, cb)]:
+            s.line(sx, sb, lx, lt)
+        rx, rt, _ = s.box(x0 + 15, 375, 155, 40, f'200 robots · group {p + 1}', hi=True, size=12)
+        for lx, _, lb in robot_leaves:
+            s.line(lx, lb, lx, rt, hi=True)
+        s.text(x0 + 92, 352, 'moves', size=11, anchor='middle', color=HI_TEXT)
+        # The controller leg drops straight out of the plane, then turns toward the controller.
+        leg = targets[k if k < 3 else 4]
+        s.line(cx, cb, cx, 480, hi=True, width=2.5)
+        s.line(cx, 480, leg, ctl[1], hi=True, width=2.5)
+        s.text(cx + 8, 345, f'eth{p}', size=12, color=HI_TEXT, weight='bold')
+    s.text(1000, 270, 'planes 4-9', size=16, anchor='middle', weight='bold')
+    s.text(1000, 294, 'same layout:', size=13, anchor='middle', color=GREY_LINE)
+    s.text(1000, 314, 'spine4-9, leaf7-18,', size=13, anchor='middle', color=GREY_LINE)
+    s.text(1000, 334, 'leaf24-29', size=13, anchor='middle', color=GREY_LINE)
+    s.text(1000, 362, 'eth3 … eth8', size=12, anchor='middle', color=HI_TEXT, weight='bold')
+    s.line(1000, 374, 1000, 480, hi=True, width=2.5, dash='6 5')
+    s.line(1000, 480, targets[3], ctl[1], hi=True, width=2.5, dash='6 5')
+    s.text(W / 2, 612, 'one leg per plane, same address on every leg; a /32 route per robot points at its plane\'s leg',
+           size=13, anchor='middle', color=HI_TEXT)
+    s.notes(640, [('10 independent EVPN fabrics. Each spine peers only with its own plane\'s 3 leaves; no link or BGP session joins two planes.', True),
+                  ('Each robot belongs to one plane for good and only moves between that plane\'s 2 leaves: a leaf tracks 200 robots, not 2,000.', True),
+                  ('Each plane has its own route targets (1000:p, 500:p), so a route that leaked into another plane would not be imported.', True),
+                  ('Tested: 2,000 robots, 1,500 moves/s for 60 s: busiest leaf bgpd 1.5% busy, 0 stuck, the same as one plane run alone.', False),
+                  ('Same work with 1 plane and 1 spine: 19% busy. Original fabric (1 plane, 4 spines, 8 leaves): 67% busy.', False),
+                  ('Cost: 10 spines and 10 controller leaves; with one spine per plane, a failed spine cuts off that plane\'s 200 robots.', False)])
+    s.save('6-ten-planes-tested')
+
+
 if __name__ == '__main__':
-    ours(); five_stage(); multisite(); mrc(); multiplane_evpn()
+    ours(); five_stage(); multisite(); mrc(); multiplane_evpn(); ten_planes()
     print('\n'.join(sorted(p.name for p in OUT.glob('*.png'))))
