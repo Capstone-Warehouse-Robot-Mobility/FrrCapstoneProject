@@ -5,20 +5,54 @@ import math
 
 
 def leaves_for(settings):
+    """Robot leaves leaf1..leafN, then one controller leaf per plane.
+
+    With planes > 1 the robot leaves are split into equal consecutive groups (leaf1..leafN/P
+    is plane 0, and so on) and every leaf carries a 'plane' index. Robot k belongs to plane
+    (k-1) % planes and starts on a leaf of that plane. The controller host is attached to the
+    first controller leaf; the other planes' controller leaves list it in 'legs' (one extra
+    interface on the controller per plane). With one plane the result is unchanged apart
+    from the 'plane' key."""
+    planes = getattr(settings, 'planes', 1)
+    per_plane = settings.leaves // planes
     leaves = {}
-    for number in range(1, settings.leaves + 2):
-        controller = number == settings.leaves + 1
-        leaves[f'leaf{number}'] = dict(lo=f'10.0.0.{number}', l2vni=2000 if controller else 1000,
-            l2br='br2000' if controller else 'br1000',
-            svi='20.0.0.1/24' if controller else '45.0.0.1/16',
-            gw='20.0.0.1' if controller else '45.0.0.1', hosts={})
+    for number in range(1, settings.leaves + 1):
+        leaves[f'leaf{number}'] = dict(lo=f'10.0.0.{number}', l2vni=1000, l2br='br1000', svi='45.0.0.1/16',
+                                       gw='45.0.0.1', hosts={}, plane=(number - 1) // per_plane)
+    for plane in range(planes):
+        number = settings.leaves + 1 + plane
+        leaves[f'leaf{number}'] = dict(lo=f'10.0.0.{number}', l2vni=2000, l2br='br2000', svi='20.0.0.1/24',
+                                       gw='20.0.0.1', hosts={}, plane=plane)
+        if plane:
+            leaves[f'leaf{number}']['legs'] = ['controller']
     for index in range(settings.robots):
         number = index + 1
         ip = str(IPv4Address(int(IPv4Address('45.0.1.0')) + number))
         mac = '02:00:00:' + ':'.join(f'{v:02x}' for v in number.to_bytes(3, 'big'))
-        leaves[f'leaf{index % settings.leaves + 1}']['hosts'][f'robot{number}'] = (ip + '/16', mac)
+        plane, slot = index % planes, index // planes
+        leaves[f'leaf{plane * per_plane + slot % per_plane + 1}']['hosts'][f'robot{number}'] = (ip + '/16', mac)
     leaves[f'leaf{settings.leaves+1}']['hosts']['controller'] = ('20.0.0.51/24', '00:00:00:00:00:51')
     return leaves
+
+
+def plane_count(leaves):
+    """Number of planes in a leaves dict (1 when no leaf names a plane)."""
+    return 1 + max((spec.get('plane', 0) for spec in leaves.values()), default=0)
+
+
+def spine_plane(name, spine_count, planes):
+    """spine1..spineS are split into equal consecutive groups, one per plane."""
+    return (int(name.removeprefix('spine')) - 1) // max(1, spine_count // planes)
+
+
+def plane_peers(name, leaves, spines):
+    """The routers `name` is cabled to and peers with: only routers of its own plane."""
+    planes = plane_count(leaves)
+    if name in leaves:
+        plane = leaves[name].get('plane', 0)
+        return [s for s in spines if spine_plane(s, len(spines), planes) == plane]
+    plane = spine_plane(name, len(spines), planes)
+    return [l for l, spec in leaves.items() if spec.get('plane', 0) == plane]
 
 
 def neighbor_stale_seconds(settings):
@@ -104,7 +138,12 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
     lines += [f'router bgp {asn}', f' bgp router-id {lo}', ' no bgp default ipv4-unicast',
               ' neighbor fabric peer-group', ' neighbor fabric remote-as external',
               ' neighbor fabric capability extended-nexthop']
-    lines += [f' neighbor eth-{peer} interface peer-group fabric' for peer in (spines if leaf else leaves)]
+    lines += [f' neighbor eth-{peer} interface peer-group fabric' for peer in plane_peers(name, leaves, spines)]
+    # One plane: the original route targets. Several planes: each plane gets its own, so a
+    # route that ever leaked into another plane would still not be imported there.
+    planes = plane_count(leaves)
+    tag = (lambda vni: f'{vni}:{vni}') if planes == 1 else (
+        lambda vni: f'{vni}:{(leaves[name] if leaf else {}).get("plane", 0) + 1}')
     if bmp:
         lines += [' bmp targets capstone', '  bmp listener 127.0.0.1 port 11019',
                   '  bmp monitor l2vpn evpn loc-rib'] + (['  bmp mirror'] if mirror else []) + [' exit']
@@ -117,7 +156,7 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
     if leaf:
         vni = leaves[name]['l2vni']
         lines += ['  advertise-all-vni', f'  vni {vni}', f'   rd {lo}:{vni}',
-                  f'   route-target import {vni}:{vni}', f'   route-target export {vni}:{vni}', '  exit-vni']
+                  f'   route-target import {tag(vni)}', f'   route-target export {tag(vni)}', '  exit-vni']
         freeze = os.environ.get('CAPSTONE_DAD_FREEZE')
         if os.environ.get('CAPSTONE_DAD_OFF') == '1':
             # Duplicate-address detection off entirely (FRR enables it by default: 5 moves in 180 s).
@@ -133,8 +172,8 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
     if leaf:
         lines += [f'router bgp {asn} vrf VRF500', f' bgp router-id {lo}',
                   ' address-family ipv4 unicast', '  redistribute connected', ' exit-address-family',
-                  ' address-family l2vpn evpn', f'  rd {lo}:500', '  route-target import 500:500',
-                  '  route-target export 500:500', '  advertise ipv4 unicast', ' exit-address-family', '!']
+                  ' address-family l2vpn evpn', f'  rd {lo}:500', f'  route-target import {tag(500)}',
+                  f'  route-target export {tag(500)}', '  advertise ipv4 unicast', ' exit-address-family', '!']
     return '\n'.join(lines) + '\n'
 
 

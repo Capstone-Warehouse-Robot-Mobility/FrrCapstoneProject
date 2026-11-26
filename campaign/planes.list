@@ -1,0 +1,13 @@
+# label            planes spines leaves hosts rate period waves seed
+# Same workload as the stuck-robot runs (4 spines, 8 leaves, 2,000 robots, 60 one-second waves,
+# seed 1, duplicate-address detection on): 504 robots stuck at 1,500 moves/s, 1 at 1,000.
+# Each plane: 1 spine, 2 robot leaves and 1 controller leaf (the smallest a plane can be).
+p10-r1000          10     10     20     2000  1000 1      60    1
+p10-r1500          10     10     20     2000  1500 1      60    1
+# 80 routers: likely more memory than this WSL VM has; the run stops itself below 900 MB free.
+p20-r1000          20     20     40     2000  1000 1      60    1
+p20-r1500          20     20     40     2000  1500 1      60    1
+# References on the old fabric size (the earlier results were lost when WSL restarted):
+# one plane = the existing fabric; 2 planes = the same 4 spines and 8 leaves split in two.
+#p1-r1500          1      4      8      2000  1500 1      60    1
+#p2-r1500          2      4      8      2000  1500 1      60    1

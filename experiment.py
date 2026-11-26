@@ -49,6 +49,10 @@ class Experiment:
     mbb_hold: float = 1.0
     # The controller pings every moving robot every 20 ms (reachability.json).
     probe: bool = False
+    # Multi-plane EVPN: the spines and robot leaves are split into this many independent
+    # EVPN fabrics (benchmark_topology.plane_of). Each robot belongs to one plane and only
+    # moves between that plane's leaves; the controller has one leg per plane.
+    planes: int = 1
 
     @classmethod
     def parse(cls, value):
@@ -59,7 +63,7 @@ class Experiment:
             raise ValueError("Unknown settings: " + ', '.join(sorted(unknown)))
         result = cls(**value)
         for name, low, high in (("robots", 1, 4096), ("active", 1, result.robots),
-                                ("leaves", 2, 16), ("spines", 1, 12), ("cycles", 1, 1000), ("seed", 0, 2**31-1)):
+                                ("leaves", 2, 40), ("spines", 1, 20), ("cycles", 1, 1000), ("seed", 0, 2**31-1)):
             v = getattr(result, name)
             if type(v) is not int or not low <= v <= high:
                 raise ValueError(f"{name} must be an integer between {low} and {high}")
@@ -86,6 +90,15 @@ class Experiment:
             raise ValueError("mbb_hold must be between 0 and 60 seconds")
         if type(result.probe) is not bool:
             raise ValueError("probe must be a boolean")
+        if type(result.planes) is not int or not 1 <= result.planes <= 20:
+            raise ValueError("planes must be an integer between 1 and 20")
+        if result.planes > 1:
+            if result.leaves % result.planes or result.spines % result.planes:
+                raise ValueError("leaves and spines must divide evenly into planes")
+            if result.leaves // result.planes < 2:
+                raise ValueError("each plane needs at least 2 leaves for robots to move")
+            if result.mobility != "prewired":
+                raise ValueError("planes need prewired mobility")
         return result
 
     def as_dict(self):

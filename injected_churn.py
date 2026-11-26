@@ -120,15 +120,27 @@ def _view(node, vteps):
     return counts, neighbors
 
 
+# Multi-plane EVPN: leaf -> plane, set by run_waves. Empty means one plane (every leaf
+# learns every host). A host belongs to the plane of the leaf it is on and never leaves it.
+_PLANE = {}
+
+
+def _same_plane(a, b):
+    return _PLANE.get(a, 0) == _PLANE.get(b, 0)
+
+
 def _correct(tgen, leaves, vteps, placement, n):
     expected = {leaf: sum(1 for v in placement.values() if v == leaf) for leaf in leaves}
+    # Hosts each leaf should know: those of its plane (all n with one plane).
+    in_plane = {leaf: sum(expected[o] for o in leaves if _same_plane(o, leaf)) for leaf in leaves}
     good = 0
     for leaf in leaves:
         counts, neighbors = _view(tgen.gears[leaf], vteps)
-        good += sum(min(counts.get(other, 0), expected[other]) for other in leaves if other != leaf)
-        good += min(neighbors, n - expected[leaf])
+        good += sum(min(counts.get(other, 0), expected[other]) for other in leaves
+                    if other != leaf and _same_plane(other, leaf))
+        good += min(neighbors, in_plane[leaf] - expected[leaf])
     # Remote MACs and remote MAC+IP neighbors expected at each leaf.
-    return good, 2 * sum(n - expected[leaf] for leaf in leaves)
+    return good, 2 * sum(in_plane[leaf] - expected[leaf] for leaf in leaves)
 
 
 def _learn(node, hosts, workdir, tag):
@@ -156,7 +168,7 @@ def _stuck_dump(tgen, leaves, vteps, placement, path, limit=12):
             if parts and 'lladdr' in parts:
                 neigh[parts[0]] = (parts[parts.index('lladdr') + 1], 'extern_learn' in line, parts[-1])
         for i, at in placement.items():
-            if at == leaf:
+            if at == leaf or not _same_plane(at, leaf):
                 continue
             mac, ip = host(i)
             n_ = neigh.get(ip)
@@ -208,8 +220,12 @@ def _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0, split=None):
 
 
 def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=None, out_dir=None,
-              fraction=1.0, period=0.0, seed=1):
+              fraction=1.0, period=0.0, seed=1, plane_of=None):
+    """plane_of (leaf -> plane) enables multi-plane EVPN: host i starts on leaves[i % len(leaves)]
+    as before, belongs to that leaf's plane, and only moves between leaves of that plane."""
     leaves = list(leaves)
+    _PLANE.clear()
+    _PLANE.update(plane_of or {})
     workdir = Path(tgen.logdir) / 'injected'
     workdir.mkdir(parents=True, exist_ok=True)
     routers = {name: tgen.gears[name] for name in tgen.routers()}
@@ -246,6 +262,8 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         node.cmd_raises('ip link set br1000 type bridge ageing_time 8640000')
     placement = {i: leaves[i % len(leaves)] for i in range(n)}
     summary = dict(hosts=n, leaves=leaves, waves=[])
+    if _PLANE:
+        summary['planes'] = {leaf: _PLANE.get(leaf, 0) for leaf in leaves}
 
     def snapshot():
         cpu = {name: {d: _cpu_seconds(r, d) for d in ('bgpd', 'zebra')} for name, r in routers.items()}
@@ -375,10 +393,11 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         # fraction < 1 moves a random subset each wave, each to a random other leaf.
         moved = set(range(n)) if fraction >= 1 else set(rng.sample(range(n), max(1, int(n * fraction))))
         for i in moved:
+            ring = [leaf for leaf in leaves if _same_plane(leaf, placement[i])]  # all leaves with one plane
             if fraction >= 1:
-                placement[i] = leaves[(leaves.index(placement[i]) + 1) % len(leaves)]
+                placement[i] = ring[(ring.index(placement[i]) + 1) % len(ring)]
             else:
-                placement[i] = rng.choice([leaf for leaf in leaves if leaf != placement[i]])
+                placement[i] = rng.choice([leaf for leaf in ring if leaf != placement[i]])
         phase(wave, moved, wait=not period)
     if light:
         (cpu0, bgp0, _), (cpu1, bgp1, rss) = churn0, snapshot()
@@ -406,18 +425,22 @@ def _verify_final(tgen, leaves, vteps, placement, out_dir):
     each leaf's duplicate-address-detection state."""
     remote_wrong = _stuck_dump(tgen, leaves, vteps, placement, out_dir / 'final-verify-remote.txt', limit=5)
     macs = {host(i)[0]: i for i in placement}
-    home_wrong = []
+    home_wrong, foreign = [], 0
     for leaf in leaves:
         master, _ = _fdb(tgen.gears[leaf], macs)
         home_wrong += [(leaf, i) for i, at in placement.items() if at == leaf and master.get(host(i)[0]) != 'local']
+        # Multi-plane: a leaf must hold nothing for another plane's hosts.
+        foreign += sum(1 for i, at in placement.items() if not _same_plane(at, leaf) and host(i)[0] in master)
     dad = {}
     for leaf in leaves:
         z = tgen.gears[leaf].vtysh_cmd('show evpn json', isjson=True) or {}
         dad[leaf] = z.get('isDuplicateAddrDetection')
-    checks = len(placement) * len(leaves) * 2 - len(placement)  # remote MAC + MAC+IP on other leaves, local MAC on own leaf
-    result = dict(robots=len(placement), leaves=len(leaves), checks=checks, remote_wrong=remote_wrong,
-                  home_wrong=len(home_wrong), home_wrong_sample=home_wrong[:10], dad_enabled=dad,
-                  all_correct=remote_wrong == 0 and not home_wrong)
+    # Remote MAC + MAC+IP on the other leaves of the host's plane, local MAC on its own leaf.
+    checks = sum(2 * sum(1 for leaf in leaves if leaf != at and _same_plane(leaf, at)) + 1 for at in placement.values())
+    result = dict(robots=len(placement), leaves=len(leaves), planes=1 + max(_PLANE.values(), default=0), checks=checks,
+                  remote_wrong=remote_wrong, home_wrong=len(home_wrong), home_wrong_sample=home_wrong[:10],
+                  foreign_entries=foreign, dad_enabled=dad,
+                  all_correct=remote_wrong == 0 and not home_wrong and not foreign)
     (out_dir / 'final-verify.json').write_text(json.dumps(result, indent=1))
     return result
 

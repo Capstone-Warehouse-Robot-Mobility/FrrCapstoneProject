@@ -69,8 +69,8 @@ from experiment import BMP_PROFILES, Experiment, bmp_mirror_enabled, run_schedul
 from mobility_io import MobilityIO
 from announce import announce
 from benchmark_topology import (isolation_errors, leaves_for, mobile_homes, neighbor_stale_seconds,
-                                park_port_disable_commands, park_port_up_commands, ports_not_enabled,
-                                router_config)
+                                park_port_disable_commands, park_port_up_commands, plane_count, plane_peers,
+                                ports_not_enabled, router_config)
 from bgp_capture import Capture, analyze_captures
 
 EXPERIMENT = Experiment.parse(json.loads(os.environ['CAPSTONE_EXPERIMENT'])) if os.environ.get('CAPSTONE_EXPERIMENT') else None
@@ -152,6 +152,8 @@ if EXPERIMENT:
     LEAVES = leaves_for(EXPERIMENT)
 L3BR = "br500"
 TENANT_VRF = "VRF500"
+# Multi-plane EVPN (Experiment.planes): independent EVPN fabrics; 1 everywhere else.
+PLANES = plane_count(LEAVES)
 
 VISUALIZER_URL = os.environ.get("VISUALIZER_URL", "http://127.0.0.1:5000")
 
@@ -224,7 +226,7 @@ def _viz_publish_topology():
             _viz_post({"action": "ADD_NODE", "id": host, "type": "host"})
 
     for spine in SPINES:
-        for leaf in LEAVES:
+        for leaf in plane_peers(spine, LEAVES, SPINES):
             _viz_post({"action": "ADD_LINK", "source": spine, "target": leaf})
     for leaf, spec in LEAVES.items():
         for host in spec["hosts"]:
@@ -307,11 +309,11 @@ def build_topo(tgen):
     for leaf in LEAVES:
         tgen.add_router(leaf)
 
-    # Full spine-leaf mesh: every leaf to every spine.
+    # Spine-leaf mesh: every leaf to every spine of its plane (all spines with one plane).
     # Use direct point-to-point links so the auto-generated switch interface
     # names do not exceed the 15-character Linux interface name limit.
     for spine in SPINES:
-        for leaf in LEAVES:
+        for leaf in plane_peers(spine, LEAVES, SPINES):
             tgen.add_link(
                 tgen.gears[spine],
                 tgen.gears[leaf],
@@ -335,6 +337,10 @@ def build_topo(tgen):
                                       access + '-l' + target.removeprefix('leaf'), 'eth-' + host)
             else:
                 tgen.add_link(tgen.gears[host], tgen.gears[leaf], 'eth0', 'eth-' + host)
+    # Multi-plane: the controller gets one more interface per plane (eth1, eth2, ...).
+    for leaf, spec in LEAVES.items():
+        for host in spec.get('legs', []):
+            tgen.add_link(tgen.gears[host], tgen.gears[leaf], 'eth{}'.format(spec['plane']), 'eth-' + host)
 
 
 def _setup_leaf_dataplane(tgen, leaf, spec):
@@ -385,7 +391,7 @@ ip link set vni{l2vni} up
 
     homes = mobile_homes(LEAVES)
     prewired = EXPERIMENT and EXPERIMENT.mobility == 'prewired' and spec['l2vni'] == 1000
-    access_hosts = homes if prewired else spec['hosts']
+    access_hosts = homes if prewired else list(spec['hosts']) + spec.get('legs', [])
     commands = []
     # Moves toggle forwarding, keeping the link up (see MobilityIO.move).
     parked = [f'eth-{host}' for host in access_hosts if prewired and homes[host] != leaf]
@@ -406,6 +412,29 @@ ip link set vni{l2vni} up
                 raise RuntimeError(f'{len(waiting)} access ports on {leaf} did not come up; first: {waiting[:3]}')
             time.sleep(.05)
         node.cmd_raises('\n'.join(['set -e'] + [c for port in parked for c in park_port_disable_commands(port)]))
+
+
+def _setup_controller_legs(tgen):
+    """Multi-plane: give the controller the same address on its leg into each other plane, and
+    reach that plane's robots through it (a /32 per robot: every plane uses 45.0.0.0/16).
+    Plane 0's robots keep using eth0 and the default route, as with one plane."""
+    for leaf, spec in LEAVES.items():
+        for host in spec.get('legs', []):
+            plane = spec['plane']
+            ip, mac = next(s['hosts'][host] for s in LEAVES.values() if host in s['hosts'])
+            dev = 'eth{}'.format(plane)
+            commands = ['ip address add {} dev {}'.format(ip, dev), 'ip link set dev {} address {}'.format(dev, mac),
+                        'ip link set dev {} up'.format(dev)]
+            commands += ['ip route replace {}/32 via {} dev {}'.format(addr.split('/')[0], spec['gw'], dev)
+                         for other in LEAVES.values() if other['l2vni'] == MOBILE_L2VNI and other.get('plane', 0) == plane
+                         for addr, _ in other['hosts'].values()]
+            tgen.net[host].cmd_raises('\n'.join(['set -e'] + commands))
+
+
+def _plane_ring(leaf):
+    "The robot leaves of `leaf`'s plane, in ring order: where a robot on `leaf` may move."
+    plane = LEAVES[leaf].get('plane', 0)
+    return [l for l in _mobile_leaves() if LEAVES[l].get('plane', 0) == plane]
 
 
 def _verify_access_isolation(tgen, homes):
@@ -445,6 +474,7 @@ def setup_module(mod):
             tgen.net[host].cmd_raises(
                 "ip link set dev eth0 address {}".format(mac)
             )
+    _setup_controller_legs(tgen)
 
     for rname, router in tgen.routers().items():
         logger.info("Loading router %s", rname)
@@ -528,10 +558,8 @@ def _peers_established(router, afi, expected_peers):
 def _expected_peers():
     "Return dict of router -> list of expected unnumbered peer interface names."
     expected = {}
-    for spine in SPINES:
-        expected[spine] = ["eth-{}".format(leaf) for leaf in LEAVES]
-    for leaf in LEAVES:
-        expected[leaf] = ["eth-{}".format(spine) for spine in SPINES]
+    for name in list(SPINES) + list(LEAVES):
+        expected[name] = ["eth-{}".format(peer) for peer in plane_peers(name, LEAVES, SPINES)]
     return expected
 
 
@@ -606,22 +634,22 @@ def _prime_host_adjacencies(tgen):
                 tgen.net[host].cmd("ping -c 2 -W 1 {}".format(gw))
 
 
-def _l2vni_host_macs(l2vni):
-    "Return the set of host MACs attached to leaves that use the given L2VNI."
+def _l2vni_host_macs(l2vni, plane=None):
+    "Return the set of host MACs attached to leaves that use the given L2VNI (and plane)."
     macs = set()
     for spec in LEAVES.values():
-        if spec["l2vni"] != l2vni:
+        if spec["l2vni"] != l2vni or plane not in (None, spec.get("plane", 0)):
             continue
         for host in spec["hosts"]:
             macs.add(spec["hosts"][host][1])
     return macs
 
 
-def _l2vni_host_ips(l2vni):
-    "Return the set of host IPs (no prefix) attached to leaves for an L2VNI."
+def _l2vni_host_ips(l2vni, plane=None):
+    "Return the set of host IPs (no prefix) attached to leaves for an L2VNI (and plane)."
     ips = set()
     for spec in LEAVES.values():
-        if spec["l2vni"] != l2vni:
+        if spec["l2vni"] != l2vni or plane not in (None, spec.get("plane", 0)):
             continue
         for host in spec["hosts"]:
             ips.add(spec["hosts"][host][0].split("/")[0])
@@ -642,15 +670,17 @@ def test_evpn_type2_host_adjacencies():
     _prime_host_adjacencies(tgen)
 
     l2vni = 1000
-    wanted_macs = _l2vni_host_macs(l2vni)
-    wanted_ips = _l2vni_host_ips(l2vni)
     leaves = [name for name, spec in LEAVES.items() if spec["l2vni"] == l2vni]
 
-    # Every leaf in the L2VNI must know all host MACs (local + remote via RT-2).
+    # Every leaf in the L2VNI must know all host MACs of its plane (local + remote via
+    # RT-2), and, with several planes, none of another plane's.
     for leaf in leaves:
         router = tgen.gears[leaf]
+        plane = LEAVES[leaf].get("plane", 0)
+        wanted_macs = _l2vni_host_macs(l2vni, plane)
+        foreign_macs = _l2vni_host_macs(l2vni) - wanted_macs
 
-        def _check_macs(router=router, wanted_macs=wanted_macs, l2vni=l2vni):
+        def _check_macs(router=router, wanted_macs=wanted_macs, foreign_macs=foreign_macs, l2vni=l2vni):
             output = router.vtysh_cmd(
                 "show evpn mac vni {} json".format(l2vni), isjson=True
             )
@@ -660,6 +690,9 @@ def test_evpn_type2_host_adjacencies():
                 return "{} missing host MACs {}".format(
                     router.name, sorted(missing)
                 )
+            leaked = learned & foreign_macs
+            if leaked:
+                return "{} learned another plane's MACs {}".format(router.name, sorted(leaked))
             return None
 
         _, result = topotest.run_and_expect(_check_macs, None, count=90, wait=1)
@@ -668,6 +701,7 @@ def test_evpn_type2_host_adjacencies():
     # The RT-2 (MAC/IP) routes themselves must be present in the EVPN table.
     for leaf in leaves:
         router = tgen.gears[leaf]
+        wanted_ips = _l2vni_host_ips(l2vni, LEAVES[leaf].get("plane", 0))
 
         def _check_type2(router=router, wanted_ips=wanted_ips):
             output = router.vtysh_cmd(
@@ -764,16 +798,20 @@ def test_evpn_type2_routes_imported():
 
     _prime_host_adjacencies(tgen)
 
-    leaf5 = tgen.gears[next(n for n, s in LEAVES.items() if s['l2vni'] == 2000)]
-    for ip in _l2vni_host_ips(1000):
-        prefix = "{}/32".format(ip)
-        _, result = topotest.run_and_expect(
-            lambda p=prefix: _vrf_has_bgp_route(leaf5, p),
-            None,
-            count=90,
-            wait=1,
-        )
-        assert result is None, result
+    # One controller leaf per plane; each imports its own plane's robots.
+    for name, spec in LEAVES.items():
+        if spec['l2vni'] != 2000:
+            continue
+        leaf5 = tgen.gears[name]
+        for ip in _l2vni_host_ips(1000, spec.get('plane', 0)):
+            prefix = "{}/32".format(ip)
+            _, result = topotest.run_and_expect(
+                lambda p=prefix, r=leaf5: _vrf_has_bgp_route(r, p),
+                None,
+                count=90,
+                wait=1,
+            )
+            assert result is None, result
 
 
 HOST_MACS = {
@@ -992,11 +1030,12 @@ def _run_experiment(tgen, placement):
 
     def move(host, move_id, scheduled):
         old = placement[host]
+        plane_ring = _plane_ring(old)  # all robot leaves with one plane
         if os.environ.get('CAPSTONE_RANDOM_MOVES') == '1':
             # Any other leaf, so moves arrive in orders the ring never makes.
-            new = rng.choice([leaf for leaf in ring if leaf != old])
+            new = rng.choice([leaf for leaf in plane_ring if leaf != old])
         else:
-            new = ring[(ring.index(old) + 1) % len(ring)]
+            new = plane_ring[(plane_ring.index(old) + 1) % len(plane_ring)]
         last_move[host] = time.monotonic()
         record_move = _monitor.move_callback({host: (old, new)}, move_id, scheduled)
         def observe(host, phase, error=None, monotonic=None):
@@ -1127,8 +1166,11 @@ def test_injected_churn():
                         settle=float(os.environ.get("CAPSTONE_INJECT_SETTLE", "15")),
                         fraction=float(os.environ.get("CAPSTONE_INJECT_FRACTION", "1")),
                         period=float(os.environ.get("CAPSTONE_INJECT_PERIOD", "0")),
-                        seed=int(os.environ.get("CAPSTONE_INJECT_SEED", "1")))
+                        seed=int(os.environ.get("CAPSTONE_INJECT_SEED", "1")),
+                        plane_of={leaf: LEAVES[leaf].get("plane", 0) for leaf in leaves} if PLANES > 1 else None)
     scenarios = [s for s in os.environ.get("CAPSTONE_INJECT_SCENARIOS", "").split(",") if s]
+    if scenarios and PLANES > 1:
+        raise RuntimeError("CAPSTONE_INJECT_SCENARIOS assume one plane; run them without planes")
     if scenarios:
         import json as _json
         from injected_churn import flap_test, peer_delete_test

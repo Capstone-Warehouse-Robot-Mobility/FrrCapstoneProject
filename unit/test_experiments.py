@@ -589,6 +589,59 @@ class ExperimentTests(unittest.TestCase):
         self.assertIn('bmp monitor l2vpn evpn loc-rib', config)
         self.assertNotIn('debug', config)
 
+    def test_planes_validation(self):
+        self.assertEqual(Experiment.parse(dict(leaves=8, spines=4)).planes, 1)
+        for bad in (dict(leaves=8, spines=4, planes=3), dict(leaves=8, spines=3, planes=2),
+                    dict(leaves=4, spines=4, planes=4), dict(leaves=8, spines=4, planes=21),
+                    dict(leaves=8, spines=4, planes=2, mobility='namespace')):
+            with self.assertRaises(ValueError, msg=bad):
+                Experiment.parse(dict(robots=8, active=8, **bad))
+        Experiment.parse(dict(robots=4, active=4, leaves=40, spines=20, planes=20))
+
+    def test_planes_layout(self):
+        from benchmark_topology import plane_peers, spine_plane
+        settings = Experiment.parse(dict(robots=8, active=8, leaves=8, spines=4, planes=2))
+        leaves = leaves_for(settings)
+        spines = {f'spine{i}': f'10.0.0.{100 + i}' for i in range(1, 5)}
+        # leaf1-4 plane 0, leaf5-8 plane 1, then one controller leaf per plane
+        self.assertEqual([leaves[f'leaf{n}']['plane'] for n in range(1, 11)], [0, 0, 0, 0, 1, 1, 1, 1, 0, 1])
+        self.assertEqual([leaves[l]['l2vni'] for l in ('leaf9', 'leaf10')], [2000, 2000])
+        self.assertIn('controller', leaves['leaf9']['hosts'])
+        self.assertEqual(leaves['leaf10'].get('legs'), ['controller'])
+        # robots alternate planes and start on a leaf of their own plane
+        for leaf, spec in leaves.items():
+            for host in spec['hosts']:
+                if host.startswith('robot'):
+                    self.assertEqual(spec['plane'], (int(host[5:]) - 1) % 2)
+        self.assertEqual(plane_peers('leaf1', leaves, spines), ['spine1', 'spine2'])
+        self.assertEqual(plane_peers('leaf10', leaves, spines), ['spine3', 'spine4'])
+        self.assertEqual(plane_peers('spine3', leaves, spines), ['leaf5', 'leaf6', 'leaf7', 'leaf8', 'leaf10'])
+        self.assertEqual([spine_plane(s, 4, 2) for s in spines], [0, 0, 1, 1])
+        config = router_config('leaf6', leaves, spines)
+        self.assertIn('neighbor eth-spine3 interface', config)
+        self.assertNotIn('eth-spine1', config)
+        self.assertIn('route-target import 1000:2', config)
+        self.assertIn('route-target export 500:2', config)
+        self.assertNotIn('1000:1000', config)
+
+    def test_injected_moves_stay_in_plane(self):
+        import random
+        import injected_churn as ic
+        leaves = [f'leaf{n}' for n in range(1, 9)]
+        ic._PLANE.clear()
+        ic._PLANE.update({leaf: n // 4 for n, leaf in enumerate(leaves)})
+        try:
+            placement = {i: leaves[i % 8] for i in range(200)}
+            start = {i: ic._PLANE[leaf] for i, leaf in placement.items()}
+            rng = random.Random(1)
+            for _ in range(20):
+                for i in rng.sample(range(200), 150):
+                    ring = [leaf for leaf in leaves if ic._same_plane(leaf, placement[i])]
+                    placement[i] = rng.choice([leaf for leaf in ring if leaf != placement[i]])
+            self.assertTrue(all(ic._PLANE[leaf] == start[i] for i, leaf in placement.items()))
+        finally:
+            ic._PLANE.clear()
+
 
 if __name__ == '__main__':
     unittest.main()
