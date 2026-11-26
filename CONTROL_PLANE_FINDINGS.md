@@ -1362,7 +1362,41 @@ sampled throughout. The test fails if any plane is not fully correct at the end.
 | Session drops | none | its 4 robot leaves and its controller leaf, 2 each |
 
 Two earlier runs with 2,000 hosts (fault after the move had finished) gave the same picture:
-healthy plane correct throughout, victim plane back 2.4 and 3.0 s after its spines returned.
+healthy plane correct throughout, victim plane back 2.4 and 3.0 s after its spines returned. A run
+started from the injected-churn page on 2026-11-26 (2 planes, 4 spines, 8 leaves, 2,000 hosts,
+spines stopped 1.1 s in for 20.7 s, `922d7761344f`) did too: plane 1 100% correct throughout with
+0.21 s of leaf bgpd CPU, plane 2 down to 17% and correct again 3.1 s after its spines returned,
+sessions dropped only on plane 2's leaves.
+
+**Route counts for a run with plane-down are counted into its last wave.** The scenario moves every
+host again without starting a wave of its own, so the BMP counter (`inject_count.py`) adds that move
+to the last wave. In `922d7761344f` the one wave showed 16,000 route changes on plane 1's leaves (two
+moves of 8,000) and 20,000 on plane 2's (two moves plus about 4,000 routes sent again when its
+spines returned), not the 8,000 of one move. Read route counts from runs without plane-down.
+
+### The same switches, split into planes or not
+
+**In one sentence: the same 2 spines and 4 robot leaves, run as one plane or as 2 planes of 1 spine
+and 2 leaves, gave each leaf 32,000 or 8,000 route changes per move of 4,000 hosts, and 3.6x less
+bgpd CPU.**
+
+Two runs started from the injected-churn page on 2026-11-26: 4,000 hosts, 3 waves (every host moves
+one leaf per wave), BMP route counting on. Means over the 3 waves, per robot leaf:
+
+| | One plane (`ffb528297fe8`) | 2 planes of 1 spine and 2 leaves (`290f52e4b95e`) |
+|---|---|---|
+| Route changes per leaf per wave | 32,000 | 8,000 |
+| Model (4 x hosts per plane x spines per plane) | 4 x 4,000 x 2 = 32,000 | 4 x 2,000 x 1 = 8,000 |
+| UPDATEs per leaf per wave | 65 | 9 |
+| Leaf bgpd CPU per wave | 0.83 s | 0.23 s |
+| Leaf zebra CPU per wave | 0.70 s | 0.22 s |
+| Convergence per wave | 1.37 s | 0.93 s |
+
+- The route counts equal the model on every leaf in every wave, and the waves agree with each other.
+- The 4x is two halvings: each leaf tracks half the hosts and hears each change from one spine
+  instead of two. The route-count matrix above separates the two (same spines per leaf, 2 planes:
+  half the route changes).
+- No session drop and no duplicate-address flag in either run.
 
 ### A leaf's bgpd spins while a spine's bgpd is down
 
