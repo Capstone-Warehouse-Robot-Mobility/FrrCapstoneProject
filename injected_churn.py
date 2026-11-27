@@ -315,6 +315,8 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
 
     def phase(index, moves, wait=True):
         if light and not wait:
+            if record:  # one journal line per wave, so inject_count.py can count routes per wave (per second)
+                record('inject', phase='wave_start', wave=index, hosts=n)
             t0 = time.monotonic()
             for leaf in leaves:
                 arriving = [host(i) for i, at in placement.items() if at == leaf and i in moves]

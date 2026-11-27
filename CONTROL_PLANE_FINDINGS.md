@@ -1398,6 +1398,69 @@ one leaf per wave), BMP route counting on. Means over the 3 waves, per robot lea
   half the route changes).
 - No session drop and no duplicate-address flag in either run.
 
+### Rate sweep against the hardware limit: each doubling of planes doubles the clean move rate
+
+**In one sentence: with continuous moves, every design kept every robot correct up to the same
+per-leaf load and failed above it, and the move rate at which it got there doubled with each
+doubling of planes (750, 1,504, 2,980 and 5,841 moves/s).**
+
+The target switches process at most 25,000 RT-2 routes per second (advertisements and withdrawals),
+so each design was run at about 50%, 100% and 150% of the move rate that would ask each leaf for
+that: 25,000 x planes / (4 x spines per plane). `campaign/planes-rates.list`, run with
+`PROFILE=bmp DAD_OFF=1 TIMEOUT=180 sh campaign/planes.sh` and summarised by
+`campaign/planes_rate_summary.py` (rows in `campaign/planes_rates_measured.json`): 8,000 injected
+robots, 8 robot leaves, 40 half-second waves (20 s of moves, a random subset each wave, each to a
+random other leaf of its plane), duplicate-address detection off, BMP counting the routes each leaf
+received per wave, then every robot checked on every leaf, giving up 3 minutes after the last wave.
+
+| Design | Moves/s achieved | Demand per leaf vs 25,000/s | Routes per leaf per s (median) | Model | Wrong entries at the end |
+|---|---|---|---|---|---|
+| 1 plane, 4 spines | 750 | 50% | 12,408 | 12,408 | 0 |
+| | 1,383 | 99% | 18,308 | 24,687 | 11,263 |
+| | 2,046 | 147% | 16,780 | 36,839 | 22,309 |
+| 1 plane, 2 spines | 1,504 | 50% | 12,379 | 12,379 | 0 |
+| | 2,739 | 98% | 16,460 | 24,437 | 15,981 |
+| | 3,935 | 145% | 16,208 | 36,157 | 30,386 |
+| 2 planes, 2 spines each | 2,980 | 49% | 12,346 | 12,340 | 0 |
+| | 5,308 | 95% | 16,512 | 23,829 | 5,223 |
+| | 6,720 | 114% | 16,144 | 28,494 | 6,649 |
+| 4 planes, 2 spines each | 5,841 | 49% | 12,274 | 12,274 | 0 |
+| | 7,476 | 63% | 15,416 | 15,739 | 413 |
+
+Demand = the model at the achieved rate (4 x spines per plane x moves/s / planes). Wrong entries =
+(leaf, robot) pairs where the leaf's FDB or neighbor entry did not point at the robot's leaf.
+
+- **The model holds whenever a leaf keeps up.** At every 50% point the measured per-second route rate
+  equals the model to within 0.1% and every robot ends correct.
+- **The clean move rate doubles with each doubling of planes:** 750 (1 plane, 4 spines), 1,504
+  (1 plane, 2 spines), 2,980 (2 planes) and 5,841 moves/s (4 planes).
+- **At the same move rate, more planes win:** at about 3,000 moves/s one plane with 2 spines left
+  15,981 wrong entries and 2 planes none; at about 5,500 moves/s 2 planes left 5,223 and 4 planes none.
+- **Every design fails at the same per-leaf load, about 16,000 to 18,000 routes per second.** That is
+  this lab leaf's ceiling with BMP mirroring on (mirroring costs about a quarter of bgpd's CPU, see
+  "BMP route mirroring adds a quarter to bgpd's CPU"), below the hardware's 25,000. On the target
+  switches the same designs would fail at proportionally higher rates: 1,560, 3,125, 6,250 and
+  12,500 moves/s.
+- **A leaf that falls behind loses routes, not just time.** Above the ceiling a leaf received far
+  fewer routes than the model, sometimes with no backlog after the moves (2 planes at 5,308 moves/s:
+  16,512 against 23,829 a second, backlog 0): bgpd sends only the latest state of a robot that moved
+  again before its update went out. The wrong entries did not clear within 3 minutes, as in "Fast
+  moves leave robots on the wrong leaf for good" on the faults page.
+- Leaf bgpd was 54 to 66% busy in the failing runs, not 100%: bgpd does its route work on one main
+  thread (86 to 92% of its CPU in the proportional sweep, `campaign/ratio_measured.jsonl`), so it falls behind before the process
+  total looks full.
+- No session dropped and no BMP message was undecodable in any run.
+
+Limits: one seed per point. The injector topped out at about 7,500 moves/s with 8,000 robots, so the
+4-plane 100% point reached only 63% of its demand (it still left 413 wrong entries, close to the lab
+ceiling). With a fixed robot count, faster rates also mean each robot moves more often (every 1 to
+6 s here, real robots about every 10 s); the same-rate comparisons hold that roughly constant. With
+BMP on, 16,000 robots ran out of memory on the lab VM.
+
+Runs (`~/capstone-runs/planes-rates/runs` in `frr-dev`), in table order: `aa1747d4e2df`,
+`d68b8f73598b`, `3d7b47ec6dd4`; `383bed8e18cf`, `b8709c02b92e`, `f64eb12924db`; `37ec8c88c3f6`,
+`dcad241a9e52`, `6aee821edf05`; `05883b4f4bbf`, `c89f5938b0cf`.
+
 ### A leaf's bgpd spins while a spine's bgpd is down
 
 **In one sentence: while the spines' bgpd was stopped, each leaf's bgpd in that plane used about 87%
