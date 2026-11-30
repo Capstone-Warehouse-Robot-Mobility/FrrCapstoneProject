@@ -1,0 +1,37 @@
+/* Route churn page: one column of panels on the shared lab layout (experiments.css). */
+main > .panel { margin-bottom: 20px; max-width: 1100px; }
+header p { max-width: 80ch; color: #4a5a72; }
+.panel-heading p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.formula { font-family: ui-monospace, Menlo, monospace; color: #354e6b !important; font-size: 13px !important; }
+.controls { display: flex; flex-wrap: wrap; gap: 14px 22px; padding: 4px 23px 8px; }
+.controls label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; font-weight: 650; color: #536c86; }
+.controls input, .controls select { padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: #fff; min-width: 150px; }
+.fabric-line { padding: 4px 23px 0; margin: 0; font-size: 12px; color: #4a5a72; }
+.note, .takeaway { padding: 0 23px 16px; margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.takeaway { color: #354e6b; font-weight: 600; font-size: 13px; }
+.table-wrap { overflow-x: auto; padding: 4px 23px 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 9px 10px; border-bottom: 1px solid #e9eef4; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { color: #536c86; background: #f6f9fc; font-weight: 600; }
+td.ok { color: var(--green); font-weight: 650; }
+td.bad { color: #c2412d; font-weight: 650; }
+tr.today td:first-child { font-weight: 700; }
+.chart { padding: 0 16px; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart text { font-size: 11px; fill: #728098; }
+.chart .grid { stroke: #eef2f7; }
+.chart .limit { stroke: #c2412d; stroke-dasharray: 6 4; stroke-width: 1.5; }
+.chart .lab { stroke: #d18a24; stroke-dasharray: 3 4; stroke-width: 1.5; }
+.chart .limit-text { fill: #c2412d; font-weight: 650; }
+.chart .lab-text { fill: #a8701c; }
+.chart .mark { stroke: #fff; stroke-width: 2; }
+.legend { padding: 4px 23px 18px; font-size: 12px; color: #4a5a72; }
+.legend i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+@media (max-width: 720px) { .controls input, .controls select { min-width: 120px; } }
+.controls .buttons span:last-child { display: flex; gap: 8px; }
+.controls button { padding: 8px 18px; border-radius: 7px; border: 1px solid var(--line); background: #fff; font-weight: 650; cursor: pointer; }
+.controls button[type=submit] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.controls button:disabled { opacity: .45; cursor: default; }
+.panel-heading .picker { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #536c86; }
+.panel-heading .picker select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; max-width: 320px; }

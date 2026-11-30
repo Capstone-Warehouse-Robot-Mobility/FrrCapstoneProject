@@ -66,7 +66,7 @@ for key in sorted(hops):
           % (key[0], key[1], len(h['sessions']), h['msgs'], h['routes'], h['routes'] / h['msgs'], statistics.median(h['per']),
              100 * full / h['msgs'], h['msgs'] / len(h['sessions']), len(h['attrs']) / len(h['sessions']), span))
 print('  TOTAL msgs=%d routes=%d routes/msg=%.1f msgs/move=%.2f routes/move=%.1f' % (tot_m, tot_r, tot_r / tot_m, tot_m / moves, tot_r / moves))
-# Save for the UI (/bgp-faults/packing). Run directories belong to root, so write to the UI cache.
+# Save next to the other derived results. Run directories belong to root, so write to the UI cache.
 alltimes = sorted(t for h in hops.values() for t in h['times'])
 allsizes = [x for h in hops.values() for x in h['sizes']]
 cache = Path('/tmp/capstone-ui-cache') / run.name; cache.mkdir(parents=True, exist_ok=True)

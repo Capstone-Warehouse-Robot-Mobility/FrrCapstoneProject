@@ -216,7 +216,7 @@ for text_, url in [('RFC 9721: Extended mobility procedures for EVPN-IRB (MAC-on
                    ('Cisco: wireless traffic flow (CAPWAP central switching)', 'https://community.cisco.com/t5/wireless-mobility-knowledge-base/wireless-traffic-flow-demystified/ta-p/4950975'),
                    ('Cisco NCS5500 FIB programming speed (router rates)', 'https://xrdocs.io/ncs5500/tutorials/ncs5500-fib-programming-speed')]:
     bullet('', raw=link(text_, url))
-p('Lab numbers: tests/topotests/bgp_evpn_capstone (CONTROL_PLANE_FINDINGS.md, campaign/nlri.sh, the Scale limits page).', color=MUTED, size=18)
+p('Lab numbers: tests/topotests/bgp_evpn_capstone (CONTROL_PLANE_FINDINGS.md, campaigns/lists/research/churn-reduction.list, the Route churn page).', color=MUTED, size=18)
 
 # ======================= package =======================
 NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '

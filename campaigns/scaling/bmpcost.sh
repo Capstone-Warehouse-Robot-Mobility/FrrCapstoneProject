@@ -2,7 +2,7 @@
 # What BMP costs: the same two waves with BMP route mirroring off (reference) and on (bmp).
 #
 # usage: sh campaigns/scaling/bmpcost.sh [HOSTS ...]      default: 4000 8000
-# Appends "BMPCOST <profile> <hosts> <run>" to $OUT/bmpcost.txt (the UI's /bgp-faults/bmp-cost reads it).
+# Appends "BMPCOST <profile> <hosts> <run>" to $OUT/bmpcost.txt (the runs it made).
 . "$(dirname "$0")/../common.sh"
 for hosts in ${*:-4000 8000}; do for profile in reference bmp; do
   wait_idle

@@ -7,8 +7,8 @@
 #   With profile bmp the RT-2 routes each router received are counted after the run.
 # Lists: lists/scaling/ratio.list, ratio-bmp.list, hold.list and lists/planes/planes-bmp.list.
 #
-# Appends one line per run to $OUT/<list name>-results.txt (read by analysis/scaling_projection.py
-# and the summaries in campaigns/summarize/).
+# Appends one line per run to $OUT/<list name>-results.txt (read by the summaries in campaigns/summarize/
+# and analysis/ratio_analysis.py).
 . "$(dirname "$0")/common.sh"
 [ -f "$1" ] || { sed -n '2,11p' "$0"; exit 2; }
 RESULTS=$OUT/$(basename "$1" .list)-results.txt

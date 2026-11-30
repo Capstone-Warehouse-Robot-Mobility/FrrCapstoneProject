@@ -3,7 +3,7 @@
 # and MRAI value; then counts routes and how they were packed into UPDATE messages.
 #
 # usage: sh campaigns/scaling/mrai.sh "SPINES ..." "SECONDS ..."    example: ... "2 4" "0 1 2 5"
-# Appends "MRAI <spines> <seconds> <run>" to $OUT/mrai.txt (the UI's /bgp-faults/mrai reads it).
+# Appends "MRAI <spines> <seconds> <run>" to $OUT/mrai.txt (the runs it made).
 . "$(dirname "$0")/../common.sh"
 [ $# -eq 2 ] || { sed -n '2,7p' "$0"; exit 2; }
 for spines in $1; do for seconds in $2; do

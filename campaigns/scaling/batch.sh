@@ -2,7 +2,7 @@
 # Batch size: 4,000 robots, BMP on, 2 spines, 2 rounds; only FRACTION of the robots move each round.
 #
 # usage: sh campaigns/scaling/batch.sh FRACTION ...      example: ... 0.025 0.125 0.25 0.5 1.0
-# Appends "BATCH <fraction> <run>" to $OUT/batch.txt (the UI's /bgp-faults/batch-size reads it).
+# Appends "BATCH <fraction> <run>" to $OUT/batch.txt (the runs it made).
 . "$(dirname "$0")/../common.sh"
 [ $# -ge 1 ] || { sed -n '2,6p' "$0"; exit 2; }
 for fraction in "$@"; do

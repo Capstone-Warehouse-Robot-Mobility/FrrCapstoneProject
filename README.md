@@ -26,8 +26,9 @@ on keeping it under the limit. Built for a Carleton University capstone in colla
 - **Messages grow faster than routes.** bgpd packs the routes into ever smaller UPDATEs as spines
   are added: 10 times the spines gave about 160 times the messages per move.
 
-The lab UI opens on its **Scale limits** page, which shows these numbers for any warehouse size
-(`python3 ui/visualizer_server.py`, then http://localhost:5000).
+The lab UI's **Route churn** page shows these numbers for any warehouse size, next to the lab
+measurements behind them; its **Churn runs** page starts a run and compares each wave's BMP counts
+with the formula (`python3 ui/visualizer_server.py`, then http://localhost:5000).
 
 ### Designs that bring it back under the limit
 
@@ -106,7 +107,7 @@ lab/                    topology generator, experiment settings, robot moves, re
 collectors/             BMP, kernel FDB and /proc collectors, RT-2 decoder, route counter
 scenarios/              injected churn, fault scenarios, robot traffic generator
 analysis/               convergence analysis, BGP table audit, time series, scaling projection
-ui/                     lab web UI (Flask): start runs, live graphs, results pages
+ui/                     lab web UI (Flask): route churn against the router limit, and churn runs
 campaigns/              run scripts and their lists, one folder per architecture
   lists/injected/       bgpd/zebra faults, churn, stale-route replay, spine counts
   lists/scaling/        proportional sweep, route-table size, sustained-rate sweep
@@ -119,7 +120,7 @@ docs/                   findings, test plan, measurement method, harness notes, 
   reports/              stand-alone result pages (open in a browser)
   research/             designs for cutting route churn: anchors, zones, clock-stamped mobility
 patches/                zebra fixes: tested for finding 1, untested for finding 6
-tools/                  kernel FDB ceiling, netlink overflow reproducer, saved-run replay, UI checks
+tools/                  kernel FDB ceiling, netlink overflow reproducer, saved-run replay, UI page check
 unit/                   unit tests (no routers needed)
 ```
 
@@ -152,7 +153,7 @@ ROUNDS=3 sh campaigns/run_list.sh campaigns/lists/injected/bgpd-faults.list
 sh campaigns/sweep.sh campaigns/lists/planes/planes-bmp.list
 python3 campaigns/summarize/planes_summary.py
 
-# The lab UI on port 5000 (opens on the Scale limits page)
+# The lab UI on port 5000: Route churn and Churn runs pages
 python3 ui/visualizer_server.py
 
 # Unit tests

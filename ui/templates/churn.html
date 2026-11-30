@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobility Lab · Route churn</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='experiments.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='churn.css') }}"></head>
+<body>
+<aside class="sidebar"><a class="brand" href="/churn"><span class="brand-icon">▦</span> MOBILITY LAB</a><div class="nav-label">WORKSPACE</div><a class="nav-item active" href="/churn">⚠ <span>Route churn</span></a><a class="nav-item" href="/injected">⇶ <span>Injected churn</span></a><div class="sidebar-bottom"><span class="small-dot"></span> FRR / EVPN<br><small>route churn from moving robots</small></div></aside>
+<main>
+<header><div><div class="eyebrow">ROUTE CHURN</div><h1>Route changes per leaf<span class="title-dot">.</span></h1>
+<p>Every robot move costs each leaf 4 route changes from every spine: the new leaf advertises the robot's MAC and MAC/IP routes, the old leaf withdraws both, and each spine copies all four to every leaf. A production router processes about 25,000 route changes per second.</p></div></header>
+
+<section class="panel" id="calc">
+  <div class="panel-heading"><div><h2>Your warehouse</h2><p class="formula">route changes per leaf per second = 4 × spines per plane × robot moves per second ÷ planes</p></div></div>
+  <div class="controls">
+    <label>Robots <input id="robots" type="number" min="10" max="1000000" step="10" value="50000"></label>
+    <label>Moves per robot <select id="mpm"><option value="1">1 / min</option><option value="3" selected>3 / min</option><option value="6">6 / min</option></select></label>
+    <label>Robots per leaf <select id="rpl"><option value="250" selected>250 (25 access points)</option><option value="10">10 (1 access point)</option></select></label>
+    <label>Leaves per spine <select id="ratio"><option value="4" selected>4</option><option value="8">8</option></select></label>
+  </div>
+  <p class="fabric-line" id="fabric"></p>
+  <div class="table-wrap"><table id="designs"><thead><tr><th>Design</th><th>Spines per leaf</th><th>Route changes per leaf</th><th>Against 25,000/s</th></tr></thead><tbody></tbody></table></div>
+  <p class="note">Multi-plane and EVPN to 2 spines follow the formula exactly in the lab (below). Anchors, tracking zones and clock-stamped MAC mobility are research designs: see docs/research.</p>
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><div><h2>As the warehouse grows</h2><p id="chart-sub"></p></div></div>
+  <div class="chart" id="chart" role="img" aria-label="Route changes per leaf per second against robots in the warehouse"></div>
+  <div class="legend" id="legend"></div>
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><div><h2>Measured: BMP route counts match the formula</h2><p>8,000 robots, 8 robot leaves, every robot moves one leaf once; BMP counts the routes each leaf received.</p></div></div>
+  <div class="table-wrap"><table id="counts"><thead><tr><th>Design</th><th>Runs</th><th>Formula</th><th>Measured per leaf</th><th>Leaf bgpd CPU</th><th>Converged</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><div><h2>Measured: where a leaf falls behind</h2><p>8,000 robots moving continuously for 20 s at about 50%, 100% and 150% of the rate that asks each leaf for 25,000 route changes per second.</p></div></div>
+  <p class="takeaway" id="rates-note"></p>
+  <div class="table-wrap"><table id="rates"><thead><tr><th>Design</th><th>Moves/s</th><th>Formula per leaf</th><th>Measured per leaf</th><th>Robots wrong at the end</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><div><h2>Measured: cutting churn by configuration</h2><p>4 spines, 8 leaves, 2,000 robots, every robot moves one leaf once.</p></div></div>
+  <div class="table-wrap"><table id="cuts"><thead><tr><th>Design</th><th>Route changes per leaf</th><th>UPDATE messages</th><th>Converged</th></tr></thead><tbody></tbody></table></div>
+</section>
+</main>
+<script src="{{ url_for('static', filename='churn.js') }}"></script>
+</body></html>

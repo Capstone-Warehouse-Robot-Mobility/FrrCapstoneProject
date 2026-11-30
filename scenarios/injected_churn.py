@@ -289,6 +289,9 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         node.cmd_raises('ip link set br1000 type bridge ageing_time 8640000')
     placement = {i: leaves[i % len(leaves)] for i in range(n)}
     summary = dict(hosts=n, leaves=leaves, waves=[])
+    # Research options that change how many route changes a leaf receives (lab/benchmark_topology.py).
+    summary['options'] = dict(overlay_spines=int(os.environ.get('CAPSTONE_OVERLAY_SPINES') or 0),
+                              shared_rd=os.environ.get('CAPSTONE_SHARED_RD') == '1')
     if _PLANE:
         summary['planes'] = {leaf: _PLANE.get(leaf, 0) for leaf in leaves}
 
