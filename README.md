@@ -11,6 +11,7 @@ through the real EVPN path in FRR:
 The suite measures how long that takes and what it costs as the fabric grows, injects faults while
 it is happening, and checks afterwards that every router agrees on where every host is. It has
 found nine FRR control-plane defects so far ([docs/FINDINGS.md](docs/FINDINGS.md)).
+Readable summaries are in [docs/reports/](docs/reports/).
 
 Built for a Carleton University capstone in collaboration with Cisco.
 
@@ -99,6 +100,7 @@ campaigns/              run scripts and their lists, one folder per architecture
   robots/               sweep of robot experiments
 results/                saved measurements behind the findings and the UI (scaling/, planes/)
 docs/                   findings, test plan, measurement method, harness notes, diagrams
+  reports/              stand-alone result pages (open in a browser)
 patches/                zebra fixes: tested for finding 1, proposed for finding 6
 tools/                  kernel FDB ceiling, netlink overflow reproducer, saved-run replay
 unit/                   unit tests (no routers needed)

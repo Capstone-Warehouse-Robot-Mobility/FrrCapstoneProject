@@ -1,0 +1,264 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>The Missing Robot IP</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Fraunces:opsz,wght@9..144,600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one readable column; each proof is a section with a plain explanation, then the evidence in its own coloured block. */
+:root {
+  --bg: #f5f7f4; --paper: #ffffff; --ink: #1b2420; --soft: #4d5a53; --line: #dbe2dc;
+  --accent: #1d6b57; --lost: #b4412f; --won: #2a7a3f; --lost-bg: #fbece8; --won-bg: #e9f4ec;
+  --code-bg: #14211c; --code-fg: #d8e6de; --c-time: #8fb3a3; --c-num: #6f8f82; --c-key: #ffd479; --c-bad: #ff9b85; --c-good: #8fe3a2; --c-com: #9cb3a9;
+  --display: "Fraunces", Georgia, serif; --body: "Atkinson Hyperlegible", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111815; --paper: #18211d; --ink: #e6eee9; --soft: #a9b8b0; --line: #2a3631; --accent: #6cc7a9;
+  --lost: #f08a74; --won: #79d08e; --lost-bg: #2e1c18; --won-bg: #172a1d; --code-bg: #0b120f; color-scheme: dark; } }
+:root[data-theme="dark"] { --bg: #111815; --paper: #18211d; --ink: #e6eee9; --soft: #a9b8b0; --line: #2a3631; --accent: #6cc7a9;
+  --lost: #f08a74; --won: #79d08e; --lost-bg: #2e1c18; --won-bg: #172a1d; --code-bg: #0b120f; color-scheme: dark; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 17px; line-height: 1.6; }
+.page { max-width: 860px; margin: 0 auto; padding-block: 40px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 44px; }
+h1, h2 { font-family: var(--display); font-weight: 600; line-height: 1.15; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(30px, 6vw, 44px); }
+h2 { font-size: clamp(23px, 4vw, 29px); }
+h3 { font-size: 18px; margin: 0; }
+p { margin: 0; max-width: 66ch; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+header, section { display: grid; gap: 16px; min-width: 0; }
+.lede { font-size: 19px; }
+.note { font-size: 14px; color: var(--soft); }
+.box { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 10px; min-width: 0; }
+ul { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 66ch; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 10px 18px; margin: 0; }
+dt { font-weight: 700; }
+dd { margin: 0; color: var(--soft); }
+@media (max-width: 560px) { dl { grid-template-columns: 1fr; gap: 2px; } dd { margin-bottom: 10px; } }
+.tablewrap { overflow-x: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; font-variant-numeric: tabular-nums; }
+th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 13px; color: var(--soft); font-weight: 700; background: var(--bg); }
+tbody tr:last-child td { border-bottom: 0; }
+td.n { text-align: right; white-space: nowrap; }
+.lost { color: var(--lost); font-weight: 700; }
+.won { color: var(--won); font-weight: 700; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 760px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+.pill { display: inline-block; font-family: var(--mono); font-size: 12px; padding: 2px 10px; border-radius: 99px; font-weight: 600; }
+.pill.lost { background: var(--lost-bg); }
+.pill.won { background: var(--won-bg); }
+pre { margin: 0; background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.65; }
+pre .t { color: var(--c-time); } pre .ln { color: var(--c-num); } pre .k { color: var(--c-key); }
+pre .bad { color: var(--c-bad); font-weight: 600; } pre .good { color: var(--c-good); font-weight: 600; } pre .com { color: var(--c-com); font-style: italic; }
+code { font-family: var(--mono); font-size: .85em; background: var(--paper); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+.bar { display: flex; align-items: center; gap: 10px; min-width: 150px; }
+.bar span { display: block; height: 10px; border-radius: 3px; background: var(--lost); }
+a { color: var(--accent); }
+:root { --hl-bad: rgba(220, 80, 60, .16); --hl-good: rgba(60, 170, 90, .16); --hl-key: rgba(240, 190, 60, .18); --diff: #fff6db; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --hl-bad: rgba(255, 120, 100, .22); --hl-good: rgba(110, 220, 140, .2); --hl-key: rgba(255, 210, 100, .2); --diff: #2b2716; } }
+:root[data-theme="dark"] { --hl-bad: rgba(255, 120, 100, .22); --hl-good: rgba(110, 220, 140, .2); --hl-key: rgba(255, 210, 100, .2); --diff: #2b2716; }
+pre .row { display: inline-block; min-width: 100%; border-radius: 4px; padding: 0 4px; margin: 0 -4px; }
+pre .row.bad { background: var(--hl-bad); box-shadow: inset 3px 0 0 var(--c-bad); }
+pre .row.good { background: var(--hl-good); box-shadow: inset 3px 0 0 var(--c-good); }
+pre .row.key { background: var(--hl-key); box-shadow: inset 3px 0 0 var(--c-key); }
+tr.diff td { background: var(--diff); }
+tr.diff td:first-child { box-shadow: inset 4px 0 0 var(--c-key); font-weight: 700; }
+.callout { border-left: 5px solid var(--c-key); background: var(--paper); border-radius: 8px; padding: 14px 18px; display: grid; gap: 6px; }
+.callout b { font-size: 18px; }
+.legend-row { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; color: var(--soft); }
+.legend-row i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; }
+</style>
+
+<div class="page">
+<header>
+  <div class="eyebrow">FRR issue #14156 · evidence from our robot lab</div>
+  <h1>When a robot moves, its IP address can go missing</h1>
+  <p class="lede">Our network software (FRR) sometimes forgets to tell everyone where a robot's IP address is after the robot moves. We found out exactly when this happens, proved it with FRR's own logs, and measured how often it happens.</p>
+  <p class="note">All timings come from one small lab computer (4 CPUs, 5.9 GB RAM) running every switch, the test and the recorder at once. The exact numbers would be different on real hardware; the patterns are the result.</p>
+</header>
+
+<section aria-labelledby="short">
+  <h2 id="short">The short version</h2>
+  <div class="box">
+    <ul>
+      <li><b>The bug is already known.</b> It is open FRR issue <a href="https://github.com/FRRouting/frr/issues/14156">#14156</a>, reported in 2023 and still not fixed.</li>
+      <li><b>New from us: it is a race.</b> Whether a robot keeps its IP depends on which arrives first: a message between switches, or the robot's last "I'm here" message.</li>
+      <li><b>New from us: FRR never fixes it by itself.</b> Once the robot stops talking, nothing asks it again.</li>
+      <li><b>New from us: how often.</b> From 3.5% of moves up to 57%, depending on load, the number of spine switches, and how many "I'm here" messages the robot sends.</li>
+    </ul>
+  </div>
+</section>
+
+<section aria-labelledby="words">
+  <h2 id="words">Words you need</h2>
+  <div class="box">
+    <dl>
+      <dt>Leaf</dt><dd>A switch a robot plugs into. Our lab has four.</dd>
+      <dt>Spine</dt><dd>A switch in the middle that passes messages between leaves.</dd>
+      <dt>Route</dt><dd>A message one leaf sends to all the others: "this robot's address is with me".</dd>
+      <dt>Withdrawal</dt><dd>The opposite message: "this robot is not with me any more".</dd>
+      <dt>ARP</dt><dd>A short "I'm here, this is my IP" message the robot sends after it moves. Ours sends 3, a fifth of a second apart. A normal device sends 1.</dd>
+      <dt>zebra</dt><dd>The part of FRR inside each leaf that keeps the leaf's lists of nearby devices up to date.</dd>
+      <dt>NOARP entry</dt><dd>A "do not change" note zebra writes for a robot that is on another leaf. While it exists, the leaf ignores that robot's ARPs.</dd>
+    </dl>
+  </div>
+</section>
+
+<section aria-labelledby="what">
+  <h2 id="what">What goes wrong, step by step</h2>
+  <div class="box">
+    <p>Say a robot moves from leaf 1 to leaf 2.</p>
+    <ul>
+      <li>Leaf 2 still has a "do not change" note saying the robot's IP is on leaf 1.</li>
+      <li>The robot sends its "I'm here" ARPs. Leaf 2 ignores them because of the note.</li>
+      <li>Leaf 1 notices the robot left and sends a withdrawal. When it reaches leaf 2, zebra deletes the old note.</li>
+      <li>If the robot sends another ARP after that, leaf 2 learns its IP and tells everyone. <span class="won">The robot is fine.</span></li>
+      <li>If the robot already finished its ARPs, nothing happens. No leaf tells anyone where its IP is. <span class="lost">The robot's IP is unreachable</span> until it talks again.</li>
+    </ul>
+  </div>
+</section>
+
+<section aria-labelledby="race">
+  <div class="eyebrow">Proof 1</div>
+  <h2 id="race">It is a race</h2>
+  <p>We checked every move in two test runs (16 and 64 robots, robots moving one at a time, 3 ARPs each). For each move we looked at when the withdrawal reached the new leaf, and whether the robot's IP got advertised within 2 seconds.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>The withdrawal reached the new leaf…</th><th>IP learned</th><th>IP lost</th></tr></thead>
+    <tbody>
+      <tr><td>before the robot's last ARP</td><td class="n won">306</td><td class="n">0</td></tr>
+      <tr><td>after the robot's last ARP</td><td class="n">4</td><td class="n lost">10</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">Every time the withdrawal came first, the robot kept its IP. When it came last, the robot usually lost it. In busier "everyone moves at once" tests a few moves failed even when the withdrawal was just slightly first; zebra deletes the note a little after the message arrives, and under load that delay is the likely reason. We have not measured that delay yet.</p>
+
+  <h3>Side by side: one robot loses its IP, one keeps it</h3>
+  <p>Both robots moved from leaf 1 to leaf 2 in the same test, a minute apart. Times are counted from the robot's first ARP.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>What happened</th><th><span class="pill lost">robot5 loses its IP</span></th><th><span class="pill won">robot8 keeps it</span></th></tr></thead>
+    <tbody>
+      <tr><td>Leaf 2 already has a "do not change" note for the robot</td><td>yes</td><td>yes</td></tr>
+      <tr><td>Leaf 2 sees the robot and announces its MAC (not its IP)</td><td class="n">+16 ms</td><td class="n">just before the first ARP</td></tr>
+      <tr><td>The robot's ARPs are done</td><td class="n">+561 ms</td><td class="n">+503 ms</td></tr>
+      <tr class="diff"><td>The withdrawal from leaf 1 arrives</td><td class="n lost">+859 ms (too late)</td><td class="n won">+240 ms (in time)</td></tr>
+      <tr class="diff"><td>zebra deletes the old note</td><td class="n">+837 ms</td><td class="n">+237 ms</td></tr>
+      <tr class="diff"><td>Leaf 2 learns the robot's IP</td><td class="n lost">never</td><td class="n won">+456 ms</td></tr>
+      <tr class="diff"><td>Leaf 2 announces the robot's IP</td><td class="n lost">+31,360 ms</td><td class="n won">+523 ms</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">Shaded rows are where the two robots differ.</p>
+  <div class="callout"><b>The one difference that decides everything</b>
+    <p>robot5: the withdrawal arrived at <span class="lost">+859 ms</span>, after its ARPs ended at +561 ms. Nothing was left to learn from.</p>
+    <p>robot8: the withdrawal arrived at <span class="won">+240 ms</span>, before its ARPs ended at +503 ms. Its next ARP got through.</p></div>
+
+  <h3>FRR's own log from leaf 2</h3>
+  <p class="note">This is zebra's debug log, copied as written except for the date and a log ID. The left number is the line in the log file. <code>state 0x40</code> is the "do not change" (NOARP) note.</p>
+  <div class="legend-row"><span><i style="background:var(--hl-key);box-shadow:inset 3px 0 0 var(--c-key)"></i>Same in both: the old note, and the IP being ignored</span><span><i style="background:var(--hl-bad);box-shadow:inset 3px 0 0 var(--c-bad)"></i>Where robot5 loses</span><span><i style="background:var(--hl-good);box-shadow:inset 3px 0 0 var(--c-good)"></i>Where robot8 wins</span></div>
+  <div class="pair">
+    <div class="box"><span class="pill lost">robot5 (45.0.1.5): lost</span>
+<pre><span class="com"># the "do not change" note, written before the move</span>
+<span class="row key"><span class="ln">4539</span> <span class="t">15:25:26.952</span> Tx RTM_NEWNEIGH Neigh 45.0.1.5
+     MAC 02:00:00:00:00:05 <span class="k">state 0x40</span></span>
+<span class="com"># robot arrives; only its MAC is announced</span>
+<span class="ln">5990</span> <span class="t">15:26:41.066</span> Rx RTM_NEWNEIGH AF_BRIDGE
+     MAC 02:00:00:00:00:05
+<span class="row key"><span class="ln">5996</span> <span class="t">15:26:41.069</span> Send MACIP Add
+     MAC 02:00:00:00:00:05 <span class="k">IP (null)</span></span>
+<span class="ln">5997</span> <span class="t">15:26:41.069</span> Processing neighbors
+     on local MAC ... ADD
+<span class="com"># withdrawal arrives AFTER the ARPs ended (+859 ms)</span>
+<span class="row bad"><span class="ln">6356</span> <span class="t">15:26:41.865</span> Recv MACIP DEL
+     IP 45.0.1.5 Remote VTEP 10.0.0.1</span>
+<span class="row bad"><span class="ln">6409</span> <span class="t">15:26:41.887</span> <span class="bad">Del neighbor 45.0.1.5</span></span>
+<span class="row bad"><span class="com">#      ...nothing for 31 seconds: no ARP, no question...</span></span>
+<span class="ln">8363</span> <span class="t">15:27:12.278</span> Send MACIP Add
+     IP 45.0.1.5   <span class="com"># only when it moves on</span></pre></div>
+    <div class="box"><span class="pill won">robot8 (45.0.1.8): kept</span>
+<pre><span class="com"># the "do not change" note, written before the move</span>
+<span class="row key"><span class="ln">7317</span> <span class="t">15:26:44.221</span> Tx RTM_NEWNEIGH Neigh 45.0.1.8
+     MAC 02:00:00:00:00:08 <span class="k">state 0x40</span></span>
+<span class="com"># robot arrives; only its MAC is announced</span>
+<span class="ln">7585</span> <span class="t">15:27:10.010</span> Rx RTM_NEWNEIGH AF_BRIDGE
+     MAC 02:00:00:00:00:08
+<span class="row key"><span class="ln">7589</span> <span class="t">15:27:10.012</span> Send MACIP Add
+     MAC 02:00:00:00:00:08 <span class="k">IP (null)</span></span>
+<span class="ln">7590</span> <span class="t">15:27:10.013</span> Processing neighbors
+     on local MAC ... ADD
+<span class="com"># withdrawal arrives BEFORE the last ARP (+240 ms)</span>
+<span class="row good"><span class="ln">7659</span> <span class="t">15:27:10.338</span> Recv MACIP DEL
+     IP 45.0.1.8 Remote VTEP 10.0.0.1</span>
+<span class="row good"><span class="ln">7671</span> <span class="t">15:27:10.355</span> Del neighbor 45.0.1.8</span>
+<span class="com"># the next ARP gets through</span>
+<span class="row good"><span class="ln">7761</span> <span class="t">15:27:10.574</span> <span class="good">Rx RTM_NEWNEIGH IP 45.0.1.8</span></span>
+<span class="row good"><span class="ln">7765</span> <span class="t">15:27:10.574</span> <span class="good">Send MACIP Add IP 45.0.1.8</span></span></pre></div>
+  </div>
+</section>
+
+<section aria-labelledby="never">
+  <div class="eyebrow">Proof 2</div>
+  <h2 id="never">FRR never asks the robot again</h2>
+  <p>After zebra deletes the old note, it could send the robot a quick "are you there?" question. The EVPN standard (RFC 9721) even says a switch may do that. FRR does not. You can see it in robot5's log above: after line 6409, nothing happens for 31 seconds.</p>
+  <p>FRR's own source code shows why. These are from the lab's copy of FRR, with no changes of ours in these files.</p>
+  <div class="box">
+    <h3>1. The "do not change" note is written on purpose</h3>
+<pre><span class="com">// zebra/zebra_dplane.c, line 5973: remote neighbors are installed as NOARP</span>
+result = neigh_update_internal(
+    DPLANE_OP_NEIGH_INSTALL, ifp, (const void *)mac, AF_ETHERNET,
+<span class="row key">    ip, 0, flags, <span class="k">DPLANE_NUD_NOARP</span>, update_flags, 0);</span></pre>
+    <h3>2. When the robot arrives, zebra knowingly does nothing about the old note</h3>
+<pre><span class="com">// zebra/zebra_evpn_neigh.c, line 901</span>
+<span class="com">/* ... mark any inactive local neighbors as active ...</span>
+<span class="row key"><span class="bad"> * The action for remote neighbors is TBD.</span></span>
+<span class="com"> * NOTE: We can't simply uninstall remote neighbors as the kernel may</span>
+<span class="com"> * accidentally end up deleting a just-learnt local neighbor.</span>
+<span class="com"> */</span></pre>
+    <p class="note">"TBD" means "to be decided": the FRR developers left this case unhandled.</p>
+    <h3>3. When the withdrawal arrives, the note is deleted and nothing else happens</h3>
+<pre><span class="com">// zebra/zebra_evpn_neigh.c, zebra_evpn_neigh_remote_uninstall(), line 2207</span>
+} else if (CHECK_FLAG(n->flags, ZEBRA_NEIGH_REMOTE)) {
+    <span class="k">zebra_evpn_neigh_uninstall</span>(zevpn, n);   <span class="com">// line 2237: delete the note</span>
+    <span class="k">zebra_evpn_neigh_del</span>(zevpn, n);
+    zebra_evpn_deref_ip2mac(zevpn, mac);
+<span class="row bad">}   <span class="bad">// no question is sent to the robot</span></span></pre>
+  </div>
+</section>
+
+<section aria-labelledby="often">
+  <div class="eyebrow">Proof 3</div>
+  <h2 id="often">How often it happens</h2>
+  <p>Each row is one test. "IP lost" means leaf 2 did not announce the robot's IP within 2 seconds of the robot's first ARP. These percentages are for our lab computer.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Test</th><th>Robots</th><th>Spines</th><th>ARPs per move</th><th>Moves</th><th>IP lost</th></tr></thead>
+    <tbody>
+      <tr><td>One at a time</td><td class="n">16</td><td class="n">2</td><td class="n">3</td><td class="n">64</td><td><div class="bar"><span style="width:4.7px"></span>4.7%</div></td></tr>
+      <tr><td>One at a time</td><td class="n">64</td><td class="n">2</td><td class="n">3</td><td class="n">256</td><td><div class="bar"><span style="width:2.3px"></span>2.3%</div></td></tr>
+      <tr><td>All at once</td><td class="n">64</td><td class="n">2</td><td class="n">3</td><td class="n">256</td><td><div class="bar"><span style="width:3.5px"></span>3.5%</div></td></tr>
+      <tr><td>All at once</td><td class="n">128</td><td class="n">2</td><td class="n">3</td><td class="n">512</td><td><div class="bar"><span style="width:12.9px"></span>12.9%</div></td></tr>
+      <tr><td>All at once</td><td class="n">64</td><td class="n">4</td><td class="n">3</td><td class="n">256</td><td><div class="bar"><span style="width:29px"></span>29%</div></td></tr>
+      <tr><td>All at once</td><td class="n">64</td><td class="n">6</td><td class="n">3</td><td class="n">256</td><td><div class="bar"><span style="width:50px"></span>50%</div></td></tr>
+      <tr><td>All at once, like a normal device</td><td class="n">64</td><td class="n">2</td><td class="n"><b>1</b></td><td class="n">248</td><td><div class="bar"><span style="width:57px"></span>57%</div></td></tr>
+      <tr><td>All at once, FRR slowed by extra logging</td><td class="n">64</td><td class="n">2</td><td class="n">3</td><td class="n">256</td><td><div class="bar"><span style="width:21px"></span>21%</div></td></tr>
+    </tbody>
+  </table></div>
+  <div class="box">
+    <h3>What the table tells us</h3>
+    <ul>
+      <li><b>More spines, more lost IPs:</b> 3.5% with 2 spines, 29% with 4, 50% with 6. More spines means more messages per move, so withdrawals arrive later. On our lab computer, extra spines also share the same 4 CPUs, so we can't yet say how much is each cause.</li>
+      <li><b>Real devices would be hit hardest:</b> a normal device sends 1 ARP after moving. Then 57% of moves lost the IP.</li>
+      <li><b>A slower FRR makes it worse:</b> the same test went from 3.5% to 21% when FRR was slowed down by extra logging.</li>
+      <li><b>When it happens, it lasts:</b> the IP stayed missing until the robot next sent an ARP, which in our tests was its next move, 8 to 64 seconds later.</li>
+    </ul>
+  </div>
+</section>
+
+<section aria-labelledby="files">
+  <h2 id="files">Where the raw files are</h2>
+  <div class="box">
+    <ul>
+      <li>Full zebra logs and test data for the side-by-side run: <code>~/capstone-evidence/854adb83969f/</code> on the lab computer.</li>
+      <li>Test IDs used above: <code>9260b0eb9bab</code>, <code>cc6439e81659</code>, <code>00d20b009818</code>, <code>6b87c6fad6fd</code>, <code>76988c4ecd3c</code>, <code>513b923f3fac</code>, <code>84e093cca599</code>, <code>854adb83969f</code>.</li>
+      <li>The known issue: <a href="https://github.com/FRRouting/frr/issues/14156">github.com/FRRouting/frr/issues/14156</a></li>
+    </ul>
+  </div>
+</section>
+</div>
+
+</body></html>

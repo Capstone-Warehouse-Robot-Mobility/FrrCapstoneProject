@@ -1,0 +1,295 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>EVPN Mass Churn Run</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<style>
+/* Layout: a single lab-notebook column; summary figures, then one chart per question, then method and raw table. */
+:root {
+  --bg: #f7f8f6;
+  --panel: #ffffff;
+  --line: #d9ddd6;
+  --fg: #141a17;
+  --muted: #56605a;
+  --faint: #8a938d;
+  --accent: #1f6f5c;
+  --ok: #217a3c;
+  --s1: #2a78d6;
+  --s2: #eb6834;
+  --context: #b4bbb5;
+  --grid: #e6e9e4;
+  --tip-bg: #ffffff;
+  --tip-shadow: 0 4px 16px rgba(20, 30, 25, .14);
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121614; --panel: #1a1f1c; --line: #2d3530; --fg: #e9ede9; --muted: #a9b2ac; --faint: #7d8781;
+    --accent: #5cc0a2; --ok: #5dbb76; --s1: #3987e5; --s2: #d95926; --context: #4a534d; --grid: #252c28;
+    --tip-bg: #222824; --tip-shadow: 0 4px 16px rgba(0, 0, 0, .5); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121614; --panel: #1a1f1c; --line: #2d3530; --fg: #e9ede9; --muted: #a9b2ac; --faint: #7d8781;
+  --accent: #5cc0a2; --ok: #5dbb76; --s1: #3987e5; --s2: #d95926; --context: #4a534d; --grid: #252c28;
+  --tip-bg: #222824; --tip-shadow: 0 4px 16px rgba(0, 0, 0, .5); color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+.page { max-width: 980px; margin: 0 auto; padding-block: 32px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 40px; }
+header { display: grid; gap: 10px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+h1 { font-family: var(--display); font-weight: 600; font-size: clamp(28px, 5vw, 40px); line-height: 1.1; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--display); font-weight: 600; font-size: 22px; line-height: 1.2; margin: 0; text-wrap: balance; }
+.lede { max-width: 68ch; margin: 0; color: var(--fg); font-size: 17px; }
+.meta { font-family: var(--mono); font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 18px; }
+section { display: grid; gap: 14px; min-width: 0; }
+section > p { max-width: 68ch; margin: 0; color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 720px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
+.tile .v { font-family: var(--display); font-size: 30px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile .k { font-size: 13px; color: var(--muted); }
+.pill { justify-self: start; font-family: var(--mono); font-size: 11px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--ok); color: var(--ok); }
+.chart { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 14px 8px; min-height: 240px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+.chart .lbl { fill: var(--fg); font-size: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); margin: 0 0 6px; padding: 0; list-style: none; }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 720px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+.pair h3 { font-family: var(--body); font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+.tip { position: absolute; pointer-events: none; background: var(--tip-bg); color: var(--fg); border: 1px solid var(--line); box-shadow: var(--tip-shadow);
+  border-radius: 6px; padding: 8px 10px; font-size: 12px; line-height: 1.45; min-width: 150px; z-index: 5; }
+.tip b { font-family: var(--mono); font-weight: 500; }
+.tablewrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-weight: 600; color: var(--muted); font-size: 12px; }
+tbody tr:last-child td { border-bottom: 0; }
+td.mono { font-family: var(--mono); }
+details { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; }
+summary { cursor: pointer; font-weight: 600; }
+summary:focus-visible, .chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 8px; max-width: 72ch; }
+code { font-family: var(--mono); font-size: 12.5px; }
+.note { font-size: 13px; color: var(--muted); margin: 0; max-width: 72ch; }
+</style>
+
+<div class="page">
+  <header>
+    <div class="eyebrow">FRR 10.8.0-dev · EVPN L2VNI 1000 · run c5688d3e1878 · 2026-11-09</div>
+    <h1>EVPN Mass Churn Run</h1>
+    <p class="lede">Four times, all 4,000 hosts moved to the next leaf at the same instant. Every wave converged in 23 to 28 seconds with no BGP session drops, and each move cost exactly 36 RT-2 advertisements and 36 withdrawals, the same as a single robot move.</p>
+    <div class="meta"><span>4 leaves · 2 spines · 1 routing-only leaf</span><span>one 4-CPU VM</span><span>BMP route mirroring on</span></div>
+  </header>
+
+  <section aria-labelledby="h-sum">
+    <h2 id="h-sum" hidden>Summary</h2>
+    <div class="tiles">
+      <div class="tile"><span class="v">16,000</span><span class="k">host moves in 4 waves of 4,000</span></div>
+      <div class="tile"><span class="v">36 / 36</span><span class="k">RT-2 adverts / withdrawals per move, every wave</span></div>
+      <div class="tile"><span class="v">143–177</span><span class="k">moves per second the fabric absorbed</span></div>
+      <div class="tile"><span class="v">0</span><span class="k">session drops, DAD hits or missing routes</span><span class="pill">all waves converged</span></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-waves">
+    <h2 id="h-waves">Each wave took 23 to 28 seconds to converge</h2>
+    <p>Time from issuing all 4,000 moves until every leaf's kernel tables showed every host behind the right VTEP. The initial learn only advertises, so it is about twice as fast. Wave 2 was slowest and needed 30% more UPDATE messages for the same routes.</p>
+    <div class="chart" id="chart-waves" tabindex="0"></div>
+  </section>
+
+  <section aria-labelledby="h-cpu">
+    <h2 id="h-cpu">The leaves do most of the work</h2>
+    <p>CPU time per move on each router, averaged over the four move waves. bgpd runs on every router; zebra only has real work where hosts and routes are installed into the kernel. leaf5 hosts no moving hosts but still installs each host's /32 route into the tenant VRF.</p>
+    <div class="chart" id="chart-cpu" tabindex="0">
+      <ul class="legend"><li><span class="sw" style="background:var(--s1)"></span>bgpd</li><li><span class="sw" style="background:var(--s2)"></span>zebra</li></ul>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-cmp">
+    <h2 id="h-cmp">Same routes per move as robots, far fewer messages</h2>
+    <p>Robot runs and this run produce the same 36 advertisements and 36 withdrawals per move. The difference is packing: with thousands of moves at once, bgpd fits about 24 routes into each UPDATE message, and its CPU cost follows the number of messages more than the number of routes. Figures here cover the 6 monitored routers (leaves 1–4 and both spines).</p>
+    <div class="pair">
+      <div class="chart" id="chart-msgs" tabindex="0"><h3>UPDATE messages per move</h3></div>
+      <div class="chart" id="chart-ms" tabindex="0"><h3>bgpd CPU per move (ms)</h3></div>
+    </div>
+    <p class="note">Robot CPU comes from 1-second CPU samples integrated over the workload; this run reads each daemon's exact CPU counters before and after each wave. Both cover the same 6 routers.</p>
+  </section>
+
+  <section aria-labelledby="h-table">
+    <h2 id="h-table">Per-wave results</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Phase</th><th>Hosts moved</th><th>Converged (s)</th><th>Moves / s</th><th>RT-2 adverts</th><th>RT-2 withdrawals</th><th>UPDATE msgs (mirrored)</th><th>bgpd CPU (s, 7 routers)</th><th>zebra CPU (s, 7 routers)</th><th>Session drops</th><th>DAD</th></tr></thead>
+        <tbody id="wave-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details>
+    <summary>How the test works, and what it does not show</summary>
+    <ul>
+      <li>Each leaf got one dummy bridge port. Hosts were "learned" on it with batched <code>bridge fdb replace … dynamic</code> and <code>ip neigh replace … protocol boot</code>, so zebra sees real local MAC and MAC+IP learns and drives the full EVPN path: sequence-number bump, BGP advertisement through the spines, remote install on every leaf, and the old leaf's withdrawal.</li>
+      <li>Hosts start spread evenly over leaves 1–4; each wave moves every host one leaf around the ring. Each host moves four times in under 180 s, below FRR's duplicate-address threshold of five.</li>
+      <li>Route counts come from BMP route mirroring on all 6 monitored routers: 1,296,000 injected-host route records, 0 lost by the collector.</li>
+      <li>Convergence is judged from each leaf's kernel tables: remote MACs per VTEP and remote MAC+IP neighbors must match the expected placement on every leaf. It checks totals per VTEP rather than each host individually; the exact route counts above confirm every host's routes were exchanged.</li>
+      <li>An administrative <code>ip neigh replace</code> overrides the stale remote NOARP entry, so this test does not exercise the IP-learning race (FRR issue #14156) that the robot runs found. It measures scale only.</li>
+      <li>Everything ran on one 4-CPU VM. FRR used about 16 ms of CPU per move across the fabric, so convergence speed here is bounded by CPU; a larger machine would converge faster.</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+(() => {
+  const waves = [
+    {phase: 'Initial learn', short: 'Learn', moves: 4000, conv: 11.93, adv: 144000, wd: 0, msgs: 1468, bgpd: 20.06, zebra: 11.66},
+    {phase: 'Wave 1', short: 'W1', moves: 4000, conv: 22.65, adv: 144000, wd: 144000, msgs: 5870, bgpd: 39.56, zebra: 23.42},
+    {phase: 'Wave 2', short: 'W2', moves: 4000, conv: 27.91, adv: 144000, wd: 144000, msgs: 7652, bgpd: 44.03, zebra: 24.62},
+    {phase: 'Wave 3', short: 'W3', moves: 4000, conv: 23.74, adv: 144000, wd: 144000, msgs: 6176, bgpd: 41.69, zebra: 23.61},
+    {phase: 'Wave 4', short: 'W4', moves: 4000, conv: 24.95, adv: 144000, wd: 144000, msgs: 6336, bgpd: 42.57, zebra: 24.10},
+  ];
+  // CPU seconds per router summed over the four move waves (16,000 moves).
+  const cpu = [
+    {router: 'leaf1', bgpd: 29.19, zebra: 19.90}, {router: 'leaf2', bgpd: 30.04, zebra: 20.84},
+    {router: 'leaf3', bgpd: 29.75, zebra: 20.42}, {router: 'leaf4', bgpd: 28.10, zebra: 19.67},
+    {router: 'leaf5', bgpd: 16.30, zebra: 14.09}, {router: 'spine1', bgpd: 16.96, zebra: 0.44},
+    {router: 'spine2', bgpd: 17.51, zebra: 0.39},
+  ];
+  const moveWaveMoves = 16000;
+  const compare = [
+    {run: '64 robots, burst', msgs: 30.0, ms: 47.7, injected: false},
+    {run: '128 robots, burst', msgs: 32.6, ms: 60.9, injected: false},
+    {run: '4,000 injected hosts', msgs: 1.6, ms: 9.5, injected: true},
+  ];
+
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (name, attrs = {}, parent) => {
+    const n = document.createElementNS(NS, name);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const fmt = (v, d = 0) => v.toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+
+  function tipFor(box) {
+    let tip = box.querySelector('.tip');
+    if (!tip) { tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; box.appendChild(tip); }
+    return {
+      show(lines, x, y) {
+        tip.replaceChildren(...lines.map(([k, v]) => { const d = document.createElement('div'); d.append(k + ' '); const b = document.createElement('b'); b.textContent = v; d.append(b); return d; }));
+        tip.hidden = false;
+        const bw = box.clientWidth, tw = tip.offsetWidth;
+        tip.style.left = Math.min(Math.max(4, x + 12), bw - tw - 4) + 'px';
+        tip.style.top = Math.max(4, y - tip.offsetHeight - 8) + 'px';
+      },
+      hide() { tip.hidden = true; },
+    };
+  }
+  function textWidth(svg, s, cls) { const t = el('text', {class: cls || ''}, svg); t.textContent = s; const w = t.getComputedTextLength(); t.remove(); return w; }
+
+  // Vertical bars: one value per category.
+  function barsV(box, rows, {value, label, color, fmtV, tipLines, aria}) {
+    box.querySelectorAll('svg').forEach((s) => s.remove());
+    const W = Math.max(280, box.clientWidth - 28), H = 220;
+    const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': aria}, box);
+    const max = Math.max(...rows.map(value));
+    const nice = Math.ceil(max / 10) * 10 || 1;
+    const ticks = [0, nice / 2, nice];
+    const left = Math.max(...ticks.map((t) => textWidth(svg, fmtV(t)))) + 10, top = 22, bottom = 26, right = 6;
+    const ih = H - top - bottom, iw = W - left - right;
+    const y = (v) => top + ih - (v / nice) * ih;
+    for (const t of ticks) {
+      el('line', {x1: left, x2: W - right, y1: y(t), y2: y(t), stroke: 'var(--grid)', 'stroke-width': 1}, svg);
+      const tx = el('text', {x: left - 6, y: y(t) + 4, 'text-anchor': 'end'}, svg); tx.textContent = fmtV(t);
+    }
+    const band = iw / rows.length, bw = Math.min(56, band * 0.56);
+    const tip = tipFor(box);
+    rows.forEach((r, i) => {
+      const cx = left + band * i + band / 2, v = value(r), h = Math.max(1, (v / nice) * ih);
+      const x0 = cx - bw / 2, y0 = top + ih - h, rr = Math.min(4, bw / 2, h);
+      el('path', {d: `M${x0},${top + ih}V${y0 + rr}Q${x0},${y0} ${x0 + rr},${y0}H${x0 + bw - rr}Q${x0 + bw},${y0} ${x0 + bw},${y0 + rr}V${top + ih}Z`, fill: color(r)}, svg);
+      const vl = el('text', {x: cx, y: y0 - 6, 'text-anchor': 'middle', class: 'lbl'}, svg); vl.textContent = fmtV(v);
+      const xl = el('text', {x: cx, y: H - 8, 'text-anchor': 'middle'}, svg); xl.textContent = label(r);
+      const hit = el('rect', {x: left + band * i, y: top, width: band, height: ih, fill: 'transparent'}, svg);
+      hit.addEventListener('pointermove', (e) => { const b = box.getBoundingClientRect(); tip.show(tipLines(r), e.clientX - b.left, e.clientY - b.top); });
+      hit.addEventListener('pointerleave', () => tip.hide());
+    });
+  }
+
+  // Horizontal stacked bars: bgpd + zebra per router.
+  function cpuChart() {
+    const box = document.getElementById('chart-cpu');
+    box.querySelectorAll('svg').forEach((s) => s.remove());
+    const rows = cpu.map((c) => ({router: c.router, bgpd: c.bgpd / moveWaveMoves * 1000, zebra: c.zebra / moveWaveMoves * 1000}));
+    const W = Math.max(280, box.clientWidth - 28), rowH = 30, top = 6, bottom = 24;
+    const H = top + rows.length * rowH + bottom;
+    const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'CPU milliseconds per move on each router, split into bgpd and zebra. Leaves 1 to 4 use about 1.8 ms of bgpd and 1.3 ms of zebra each; spines about 1.1 ms of bgpd and almost no zebra.'}, box);
+    const left = Math.max(...rows.map((r) => textWidth(svg, r.router, 'lbl'))) + 12;
+    const valueW = textWidth(svg, '3.15 ms') + 10;
+    const iw = W - left - valueW, nice = 3.5;
+    const x = (v) => left + (v / nice) * iw;
+    for (const t of [0, 1, 2, 3]) {
+      el('line', {x1: x(t), x2: x(t), y1: top, y2: H - bottom, stroke: 'var(--grid)', 'stroke-width': 1}, svg);
+      const tx = el('text', {x: x(t), y: H - 6, 'text-anchor': 'middle'}, svg); tx.textContent = t + ' ms';
+    }
+    const tip = tipFor(box);
+    rows.forEach((r, i) => {
+      const yy = top + i * rowH + 6, bh = rowH - 12;
+      const name = el('text', {x: left - 8, y: yy + bh / 2 + 4, 'text-anchor': 'end', class: 'lbl'}, svg); name.textContent = r.router;
+      const wb = x(r.bgpd) - x(0), wz = x(r.bgpd + r.zebra) - x(r.bgpd);
+      el('rect', {x: x(0), y: yy, width: Math.max(1, wb - (wz > 2 ? 1 : 0)), height: bh, fill: 'var(--s1)'}, svg);
+      if (wz > 0.5) el('path', {d: `M${x(r.bgpd) + 1},${yy}H${x(r.bgpd) + wz - 4}Q${x(r.bgpd) + wz},${yy} ${x(r.bgpd) + wz},${yy + 4}V${yy + bh - 4}Q${x(r.bgpd) + wz},${yy + bh} ${x(r.bgpd) + wz - 4},${yy + bh}H${x(r.bgpd) + 1}Z`, fill: 'var(--s2)'}, svg);
+      const tv = el('text', {x: x(r.bgpd + r.zebra) + 6, y: yy + bh / 2 + 4, class: 'lbl'}, svg); tv.textContent = fmt(r.bgpd + r.zebra, 2) + ' ms';
+      const hit = el('rect', {x: 0, y: top + i * rowH, width: W, height: rowH, fill: 'transparent'}, svg);
+      hit.addEventListener('pointermove', (e) => { const b = box.getBoundingClientRect(); tip.show([[r.router, ''], ['bgpd', fmt(r.bgpd, 2) + ' ms'], ['zebra', fmt(r.zebra, 2) + ' ms']], e.clientX - b.left, e.clientY - b.top); });
+      hit.addEventListener('pointerleave', () => tip.hide());
+    });
+  }
+
+  function draw() {
+    barsV(document.getElementById('chart-waves'), waves, {
+      value: (r) => r.conv, label: (r) => r.short, color: (r) => r.wd ? 'var(--s1)' : 'var(--context)',
+      fmtV: (v) => fmt(v, v % 1 ? 1 : 0) + ' s',
+      tipLines: (r) => [[r.phase, ''], ['Converged', fmt(r.conv, 2) + ' s'], ['Moves/s', fmt(r.moves / r.conv)], ['UPDATE msgs', fmt(r.msgs)]],
+      aria: 'Convergence time per wave: initial learn 11.9 s, wave 1 22.7 s, wave 2 27.9 s, wave 3 23.7 s, wave 4 25.0 s.',
+    });
+    cpuChart();
+    barsV(document.getElementById('chart-msgs'), compare, {
+      value: (r) => r.msgs, label: (r) => r.injected ? '4,000 injected' : r.run.replace(', burst', ''), color: (r) => r.injected ? 'var(--s1)' : 'var(--context)',
+      fmtV: (v) => fmt(v, v % 1 ? 1 : 0),
+      tipLines: (r) => [[r.run, ''], ['UPDATE msgs per move', fmt(r.msgs, 1)]],
+      aria: 'UPDATE messages per move: 64 robots 30.0, 128 robots 32.6, 4,000 injected hosts 1.6.',
+    });
+    barsV(document.getElementById('chart-ms'), compare, {
+      value: (r) => r.ms, label: (r) => r.injected ? '4,000 injected' : r.run.replace(', burst', ''), color: (r) => r.injected ? 'var(--s1)' : 'var(--context)',
+      fmtV: (v) => fmt(v, v % 1 ? 1 : 0),
+      tipLines: (r) => [[r.run, ''], ['bgpd CPU per move', fmt(r.ms, 1) + ' ms']],
+      aria: 'bgpd CPU per move: 64 robots 47.7 ms, 128 robots 60.9 ms, 4,000 injected hosts 9.5 ms.',
+    });
+  }
+
+  const tbody = document.getElementById('wave-rows');
+  for (const w of waves) {
+    const tr = document.createElement('tr');
+    const cells = [w.phase, fmt(w.moves), fmt(w.conv, 2), fmt(w.moves / w.conv), fmt(w.adv), fmt(w.wd), fmt(w.msgs), fmt(w.bgpd, 2), fmt(w.zebra, 2), '0', '0'];
+    cells.forEach((c, i) => { const td = document.createElement('td'); td.textContent = c; if (i) td.className = 'mono'; tr.appendChild(td); });
+    tbody.appendChild(tr);
+  }
+
+  let pending = 0;
+  const redraw = () => { cancelAnimationFrame(pending); pending = requestAnimationFrame(draw); };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(redraw); else redraw();
+  draw();
+  new ResizeObserver(redraw).observe(document.querySelector('.page'));
+})();
+</script>
+
+</body></html>

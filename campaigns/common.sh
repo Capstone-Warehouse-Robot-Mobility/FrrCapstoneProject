@@ -16,9 +16,13 @@ OUT=${OUT:-/tmp/overnight}
 RUNS=${RUNS:-/tmp/capstone-inject}
 mkdir -p "$OUT/logs" "$RUNS"
 
+# A running topotest: a python process whose command line runs pytest. Matching only the start of
+# the command line keeps shells and sudo wrappers that merely mention pytest out of it.
+PYTEST_PATTERN='^[^ ]*python3?[^ ]* (-m pytest|[^ ]*/pytest) -s'
+
 # Wait until no other topotest is running.
 wait_idle() {
-  while pgrep -f "pytest -[s]" >/dev/null; do sleep 5; done
+  while pgrep -f "$PYTEST_PATTERN" >/dev/null; do sleep 5; done
 }
 
 # The newest run directory.
@@ -32,12 +36,12 @@ list_lines() {
 }
 
 stop_pytest() {
-  sudo pkill -INT -f "pytest -[s]"; sleep 60; sudo pkill -9 -f "pytest -[s]"
+  sudo pkill -INT -f "$PYTEST_PATTERN"; sleep 60; sudo pkill -9 -f "$PYTEST_PATTERN"
 }
 
 # Routers left behind by a stopped run would distort the next one.
 clean_leftovers() {
-  if pgrep -f "munet/mutini[.]py" >/dev/null && ! pgrep -f "pytest -[s]" >/dev/null; then
+  if pgrep -f "munet/mutini[.]py" >/dev/null && ! pgrep -f "$PYTEST_PATTERN" >/dev/null; then
     sudo pkill -TERM -f "^/usr/lib/frr/(zebra|bgpd|staticd|mgmtd|watchfrr)"; sleep 3
     sudo pkill -TERM -f "munet/mutini[.]py"; sleep 5; sudo pkill -9 -f "munet/mutini[.]py"
   fi

@@ -1,0 +1,527 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>BGP Fault Viewer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{
+  --bg:#fcfcfb; --card:#ffffff; --ink:#0b0b0b; --ink2:#52514e; --line:#dddcd6; --soft:#f1f0ec;
+  --c1:#2a78d6; --c2:#eb6834; --c1soft:#dbe8f8; --c2soft:#fbe3d8;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#1a1a19; --card:#232322; --ink:#f0efec; --ink2:#c3c2b7; --line:#3b3a37; --soft:#2b2b29;
+    --c1:#3987e5; --c2:#d95926; --c1soft:#1f3350; --c2soft:#4a2616;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#1a1a19; --card:#232322; --ink:#f0efec; --ink2:#c3c2b7; --line:#3b3a37; --soft:#2b2b29;
+  --c1:#3987e5; --c2:#d95926; --c1soft:#1f3350; --c2soft:#4a2616;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:860px;margin:0 auto;padding:40px 0 80px}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.1;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-size:26px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em}
+h3{font-size:15px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink2);margin:28px 0 8px;font-weight:650}
+p{margin:0 0 14px}
+.lede{font-size:19px;color:var(--ink2);max-width:60ch}
+.kicker{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);font-weight:650;margin-bottom:10px}
+section.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 24px;margin:26px 0}
+.num{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;
+  background:var(--ink);color:var(--bg);font-weight:700;font-size:15px;margin-right:10px;flex:none}
+.head{display:flex;align-items:flex-start;margin-bottom:12px}
+.tag{display:inline-block;font-size:12px;font-weight:650;letter-spacing:.04em;padding:2px 9px;border-radius:99px;
+  border:1px solid var(--line);color:var(--ink2);margin:0 6px 6px 0}
+.tag.bad{background:var(--c2soft);border-color:transparent;color:var(--ink)}
+.tag.slow{background:var(--c1soft);border-color:transparent;color:var(--ink)}
+.one{font-weight:700;font-size:18px;line-height:1.45;margin:10px 0 14px}
+.kid{background:var(--soft);border-radius:10px;padding:14px 16px;margin:0 0 16px}
+.kid b:first-child{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);margin-bottom:4px}
+figure{margin:18px 0 6px}
+figcaption{font-size:14px;color:var(--ink2);margin-top:8px}
+figcaption b{color:var(--ink)}
+.scroll{overflow-x:auto}
+svg{max-width:100%;height:auto;display:block}
+figure>.scroll>svg{min-width:620px}
+svg text{font-family:inherit;fill:currentColor}
+.read{border-left:3px solid var(--line);padding:2px 0 2px 14px;font-size:15px;color:var(--ink2);margin:10px 0 14px}
+.read b{color:var(--ink)}
+.small{font-size:13.5px;color:var(--ink2)}
+code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:4px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:26px 0}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.tile .big{font-size:34px;font-weight:750;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.tile .lab{font-size:14px;color:var(--ink2);margin-top:6px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13.5px;color:var(--ink2);margin:4px 0 2px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2);font-weight:650}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+ul.ok{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px 18px}
+ul.ok li{padding-left:24px;position:relative;font-size:15px}
+ul.ok li::before{content:"✓";position:absolute;left:0;color:var(--c1);font-weight:700}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:6px;
+  opacity:0;transition:opacity .08s;z-index:9;max-width:240px;line-height:1.35}
+.bar{cursor:default}
+.bar:hover{opacity:.8}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+nav a{font-size:14px;color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:4px 12px;background:var(--card)}
+nav a:hover{border-color:var(--ink2)}
+
+pre{background:var(--soft);border-radius:8px;padding:12px 14px;overflow-x:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin:8px 0 14px}
+ol.steps{padding-left:20px;margin:0}
+ol.steps>li{margin-bottom:6px}
+.cmd{font-size:14px;margin:0 0 12px}
+.cmd b{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2);font-weight:650;margin-right:6px}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.pick button{font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:6px 14px;cursor:pointer}
+.pick button:hover{border-color:var(--ink2)}
+.pick button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.panel{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:15px;margin-top:10px}
+.panel dt{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2);font-weight:650;padding-top:3px}
+.panel dd{margin:0}
+@media (max-width:560px){.panel{grid-template-columns:1fr}.panel dt{margin-top:8px}}
+.rt rect{fill:var(--card);stroke:currentColor;stroke-width:1.5}
+.rt.bad rect{fill:var(--c2soft);stroke:var(--c2);stroke-width:2.5}
+.rt.trig rect{stroke-dasharray:6 4;stroke-width:2.5}
+.rt .cnt{font-weight:700}
+</style>
+<main>
+<div class="kicker">FRR EVPN capstone · bgpd control plane · FRR 10.8.0-dev</div>
+<h1>bgpd faults found under host mobility</h1>
+<p class="lede">Two bgpd defects, one design gap and five slowdowns, each with the trigger command, a diagram and the measured numbers.</p>
+<nav aria-label="Sections"><a href="#how">How it was run</a><a href="#viewer">Fault viewer</a><a href="#p1">1 Lost withdrawals</a><a href="#p3">2 zebra restart</a><a href="#p4">3 Split route</a><a href="#slow">Slowdowns</a><a href="#ok">Passed</a></nav>
+<p class="small" style="margin-top:14px">Items are numbered 1 to 8 on this page. "Finding N" is the section number in <code>CONTROL_PLANE_FINDINGS.md</code>, where the run IDs and logs are.</p>
+
+<section class="card" id="how">
+<h2>How the tests were run</h2>
+<p>5 leaves and 2 spines (eBGP, EVPN, L2 VNI 1000 and L3 VNI 500) run as a topotest inside the <code>frr-dev</code> container. Hosts are injected as bridge and neighbor entries, so thousands fit on one VM.</p>
+<ol class="steps">
+<li><b>Start the fabric, inject hosts, run one fault scenario.</b> Arguments: label, hosts, waves, spines, profile.
+<pre>sh /tmp/inj.sh softin-a 4000 0 2 reference \
+   CAPSTONE_ZEBRA_OPTS="-s 90000000" \
+   CAPSTONE_INJECT_SCENARIOS=bgp:softin-spines</pre>
+This wraps <code>python3 -m pytest -s bgp_evpn_capstone/test_evpn_capstone.py</code> with the settings passed as environment variables.</li>
+<li><b>The scenario moves every host one leaf over</b> (leaf1 to leaf2, and so on) by rewriting the entries on the leaves:
+<pre>bridge -batch fdb.batch      # fdb replace &lt;mac&gt; dev inj0 master dynamic
+ip -batch neigh.batch        # neigh replace &lt;ip&gt; lladdr &lt;mac&gt; dev br1000</pre></li>
+<li><b>1.5 s into the move it applies the fault</b> with vtysh on the chosen routers, for example:
+<pre>vtysh -c 'clear bgp l2vpn evpn * soft in'</pre></li>
+<li><b>After convergence it dumps every router's tables and audits them</b> against where each host really is, then again 45 s later.
+<pre>vtysh -c 'show bgp l2vpn evpn route type macip json'     # every router
+vtysh -c 'show bgp vrf VRF500 ipv4 unicast json'         # leaves
+python3 bgp_audit.py /tmp/capstone-inject/&lt;run&gt;/bgpdump-01-softin-spines-a
+python3 campaign/orphan_routes.py /tmp/capstone-inject/&lt;run&gt;/bgpdump-*</pre></li>
+<li><b>Many runs in a row</b> come from a list file, one line per run (<code>label hosts spines scenarios</code>):
+<pre>sh campaign/bgp-day.sh campaign/day1.list</pre></li>
+</ol>
+<p class="small">Other scenario names used: <code>bgp:softin-leaf</code>, <code>bgp:softin-one</code>, <code>bgp:softreconf-on</code>, <code>bgp:zebra-kill</code>, <code>churn:softin-spines</code> (continuous moves), <code>vrfsplit</code>, <code>showstall</code>, <code>timers:1/3</code>, <code>gr</code>, <code>bgpleak</code>.</p>
+</section>
+
+<section class="card" id="viewer">
+<h2>Fault viewer</h2>
+<p>Pick a fault. Highlighted routers still held wrong state after the network had settled.</p>
+<div class="pick" id="pick" role="group" aria-label="Choose a fault"></div>
+<figure><div class="scroll"><svg id="fab" viewBox="0 0 760 290" width="760" role="img" aria-label="Fabric diagram: two spines above five leaves. Routers holding wrong state for the selected fault are highlighted.">
+<g stroke="currentColor" stroke-width="1.2" opacity=".35"><line x1="270" y1="80" x2="80" y2="170"/><line x1="270" y1="80" x2="230" y2="170"/><line x1="270" y1="80" x2="380" y2="170"/><line x1="270" y1="80" x2="530" y2="170"/><line x1="270" y1="80" x2="680" y2="170"/><line x1="490" y1="80" x2="80" y2="170"/><line x1="490" y1="80" x2="230" y2="170"/><line x1="490" y1="80" x2="380" y2="170"/><line x1="490" y1="80" x2="530" y2="170"/><line x1="490" y1="80" x2="680" y2="170"/></g>
+<g class="rt" id="rt-spine1"><rect x="195" y="30" width="150" height="50" rx="8"/><text x="270" y="50" font-size="13" text-anchor="middle" font-weight="600">spine1</text><text class="cnt" x="270" y="69" font-size="12.5" text-anchor="middle"></text><text class="sub" x="270" y="98" font-size="11.5" text-anchor="middle"></text></g><g class="rt" id="rt-spine2"><rect x="415" y="30" width="150" height="50" rx="8"/><text x="490" y="50" font-size="13" text-anchor="middle" font-weight="600">spine2</text><text class="cnt" x="490" y="69" font-size="12.5" text-anchor="middle"></text><text class="sub" x="490" y="98" font-size="11.5" text-anchor="middle"></text></g><g class="rt" id="rt-leaf1"><rect x="15" y="170" width="130" height="50" rx="8"/><text x="80" y="190" font-size="13" text-anchor="middle" font-weight="600">leaf1</text><text class="cnt" x="80" y="209" font-size="12.5" text-anchor="middle"></text><text class="sub" x="80" y="238" font-size="11.5" text-anchor="middle"></text></g><g class="rt" id="rt-leaf2"><rect x="165" y="170" width="130" height="50" rx="8"/><text x="230" y="190" font-size="13" text-anchor="middle" font-weight="600">leaf2</text><text class="cnt" x="230" y="209" font-size="12.5" text-anchor="middle"></text><text class="sub" x="230" y="238" font-size="11.5" text-anchor="middle"></text></g><g class="rt" id="rt-leaf3"><rect x="315" y="170" width="130" height="50" rx="8"/><text x="380" y="190" font-size="13" text-anchor="middle" font-weight="600">leaf3</text><text class="cnt" x="380" y="209" font-size="12.5" text-anchor="middle"></text><text class="sub" x="380" y="238" font-size="11.5" text-anchor="middle"></text></g><g class="rt" id="rt-leaf4"><rect x="465" y="170" width="130" height="50" rx="8"/><text x="530" y="190" font-size="13" text-anchor="middle" font-weight="600">leaf4</text><text class="cnt" x="530" y="209" font-size="12.5" text-anchor="middle"></text><text class="sub" x="530" y="238" font-size="11.5" text-anchor="middle"></text></g><g class="rt" id="rt-leaf5"><rect x="615" y="170" width="130" height="50" rx="8"/><text x="680" y="190" font-size="13" text-anchor="middle" font-weight="600">leaf5</text><text class="cnt" x="680" y="209" font-size="12.5" text-anchor="middle"></text><text class="sub" x="680" y="238" font-size="11.5" text-anchor="middle"></text></g>
+<g font-size="12"><rect x="20" y="262" width="16" height="12" rx="3" fill="var(--c2soft)" stroke="var(--c2)" stroke-width="2"/><text x="42" y="273">holds wrong state</text>
+<rect x="180" y="262" width="16" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/><text x="202" y="273">where the trigger was applied</text></g>
+</svg></div></figure>
+<dl class="panel" id="panel"></dl>
+</section>
+
+<section class="card" id="p1">
+<div class="head"><span class="num">1</span><h2>Withdrawals lost after a soft inbound clear</h2></div>
+<span class="tag bad">Defect</span><span class="tag">Note: finding 9</span>
+<p class="one">A route refresh during host moves makes bgpd split a neighbor out of its update subgroup and drop the withdrawals still queued for it, so that neighbor keeps routes to the old leaf until its session is reset.</p>
+<p class="cmd"><b>Trigger</b><code>clear bgp l2vpn evpn * soft in</code> on spines or a leaf, or configuring <code>neighbor fabric soft-reconfiguration inbound</code>, while hosts are moving.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 760 380" width="760" role="img" aria-label="A spine holds queued withdrawals. Two leaves stay in the original subgroup and receive them. Three leaves are split into a new group, which is given the already-told list but not the queued withdrawals, so they keep the stale route.">
+  <defs>
+    <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+  </defs>
+  <rect x="290" y="14" width="180" height="42" rx="8" fill="var(--card)" stroke="currentColor" stroke-width="1.5"/>
+  <text x="380" y="40" font-size="13" text-anchor="middle" font-weight="600">leaf3 (host's old leaf)</text>
+  <line x1="380" y1="56" x2="380" y2="98" stroke="currentColor" stroke-width="1.5" marker-end="url(#a1)"/>
+  <text x="392" y="82" font-size="12">withdraw: host H</text>
+
+  <rect x="210" y="100" width="340" height="110" rx="10" fill="var(--card)" stroke="currentColor" stroke-width="1.5"/>
+  <text x="380" y="122" font-size="13" text-anchor="middle" font-weight="600">spine1's bgpd</text>
+  <rect x="228" y="134" width="145" height="62" rx="6" fill="var(--c1soft)" stroke="none"/>
+  <text x="300" y="153" font-size="12" text-anchor="middle" font-weight="600">adj-out (advertised)</text>
+  <text x="300" y="171" font-size="11.5" text-anchor="middle">H via leaf3</text>
+  <text x="300" y="187" font-size="11.5" text-anchor="middle">(now stale)</text>
+  <rect x="387" y="134" width="145" height="62" rx="6" fill="var(--c2soft)" stroke="none"/>
+  <text x="460" y="153" font-size="12" text-anchor="middle" font-weight="600">queued withdrawals</text>
+  <text x="460" y="171" font-size="11.5" text-anchor="middle">withdraw H via leaf3</text>
+  <text x="460" y="187" font-size="11.5" text-anchor="middle">(not sent yet)</text>
+
+  <line x1="300" y1="210" x2="190" y2="282" stroke="var(--c1)" stroke-width="2" marker-end="url(#a1)" style="color:var(--c1)"/>
+  <text x="120" y="240" font-size="12" text-anchor="middle">original subgroup:</text>
+  <text x="120" y="256" font-size="12" text-anchor="middle">withdrawal is sent</text>
+
+  <line x1="460" y1="210" x2="570" y2="282" stroke="var(--c2)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a1)" style="color:var(--c2)"/>
+  <text x="648" y="232" font-size="12" text-anchor="middle">split-off subgroup gets a copy</text>
+  <text x="648" y="248" font-size="12" text-anchor="middle">of adj-out,</text>
+  <text x="648" y="264" font-size="12" text-anchor="middle" font-weight="700">but not the queued withdrawals</text>
+
+  <rect x="60" y="286" width="260" height="42" rx="8" fill="var(--card)" stroke="var(--c1)" stroke-width="2"/>
+  <text x="190" y="312" font-size="13" text-anchor="middle" font-weight="600">leaf2, leaf3</text>
+  <text x="190" y="350" font-size="12.5" text-anchor="middle">route removed: correct</text>
+
+  <rect x="440" y="286" width="260" height="42" rx="8" fill="var(--card)" stroke="var(--c2)" stroke-width="2"/>
+  <text x="570" y="312" font-size="13" text-anchor="middle" font-weight="600">leaf1, leaf4, leaf5</text>
+  <text x="570" y="350" font-size="12.5" text-anchor="middle">never withdrawn: keep H via leaf3</text>
+  <text x="570" y="368" font-size="12" text-anchor="middle" opacity=".75">(249 such routes in one run)</text>
+</svg>
+</div>
+<figcaption><b>What the picture shows.</b> Blue path: the withdrawal is sent. Dashed orange path: it is dropped inside bgpd when a peer is split out of its update subgroup.</figcaption>
+</figure>
+<h3>How often, by number of hosts</h3>
+<div class="grid2">
+  <figure><div id="c1a"></div><figcaption><b>One move of every host,</b> clear issued 1.5 s in.</figcaption></figure>
+  <figure><div id="c1b"></div><figcaption><b>Continuous moves,</b> 10% of hosts every 0.5 s.</figcaption></figure>
+</div>
+<div class="read">Bar height is the number of tries that left stale routes; the label gives it out of the tries made. Only 2 tries were made at 8,000 hosts and 1 at 16,000, so those show that it happens there, not how often. Continuous moves keep withdrawals queued, so the fault appears at a smaller size.</div>
+<h3>Stale route copies left, by trigger</h3>
+<figure><div id="c1c"></div><figcaption>Worst count per trigger, all routers added together; 4,000 hosts unless marked.</figcaption></figure>
+<p class="small">Effect: bridged traffic is unaffected (the higher MAC mobility sequence wins); the tenant-VRF host route keeps both the old and the new leaf as next hops. Upstream fixes proposed, not merged: FRR PR #23990 and #24203.</p>
+</section>
+
+<section class="card" id="p3">
+<div class="head"><span class="num">2</span><h2>No re-send to zebra after zebra restarts alone</h2></div>
+<span class="tag bad">Defect</span><span class="tag">Note: finding 7</span><span class="tag">Not tested with watchfrr</span>
+<p class="one">When zebra restarts and bgpd keeps running, bgpd does not re-install its remote EVPN MAC/IP routes or the tenant-VRF host routes, so that leaf's zebra is missing them.</p>
+<p><b>Reachability decides severity.</b> This needs zebra to restart while bgpd keeps running. A standard install runs watchfrr, which restarts the other daemons when zebra dies, so the state may not be reachable there. The lab runs without watchfrr and this has not been tested with it.</p>
+<p class="cmd"><b>Trigger</b>kill zebra on leaf2 2 s into a move, start it again 7 s later (<code>bgp:zebra-kill</code>). bgpd is not restarted.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 760 190" width="760" role="img" aria-label="bgpd best path for 3,000 remote hosts. After zebra restarts, bgpd sends it nothing again, so zebra has none of the 3,000 routed entries and the kernel keeps old entries.">
+  <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g fill="var(--card)" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="50" width="200" height="80" rx="10"/><rect x="290" y="50" width="200" height="80" rx="10" stroke="var(--c2)" stroke-width="2"/><rect x="560" y="50" width="180" height="80" rx="10"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="120" y="80" font-size="14" font-weight="650">bgpd</text><text x="120" y="100" font-size="12">kept running</text><text x="120" y="117" font-size="12">best path for 3,000 remote hosts</text>
+    <text x="390" y="80" font-size="14" font-weight="650">zebra</text><text x="390" y="100" font-size="12">restarted: tables empty</text><text x="390" y="117" font-size="12">has 0 of 3,000 IP routes</text>
+    <text x="650" y="80" font-size="14" font-weight="650">kernel</text><text x="650" y="100" font-size="12">keeps old entries,</text><text x="650" y="117" font-size="12">right or wrong</text>
+  </g>
+  <line x1="220" y1="90" x2="286" y2="90" stroke="var(--c2)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a3)" style="color:var(--c2)"/>
+  <text x="254" y="38" font-size="12" text-anchor="middle" font-weight="700">sends nothing again</text>
+  <text x="254" y="160" font-size="11.5" text-anchor="middle" opacity=".8">VNI already flagged live</text>
+  <line x1="490" y1="90" x2="556" y2="90" stroke="currentColor" stroke-width="1.5" marker-end="url(#a3)"/>
+  <text x="525" y="38" font-size="12" text-anchor="middle">nothing to install</text>
+</svg>
+</div>
+<figcaption><b>Where the chain breaks.</b> The dashed orange arrow is the missing re-send. bgpd still has the network flagged as "already set up", so it skips the step that would re-send.</figcaption>
+</figure>
+<figure><div id="c3"></div><figcaption><b>leaf2, more than a minute after the restart</b> (run <code>b16eaff858c0</code>).</figcaption></figure>
+<p class="small">bgpd still has the VNI flagged live, so <code>bgp_evpn_local_vni_add()</code> returns before the re-install. The 998 MACs zebra does have are probably the hosts whose best path changed after zebra came back (about 1,000 hosts were moving between other leaves at the time): bgpd sends zebra changes, not its existing table. That was not checked route by route.</p>
+</section>
+
+<section class="card" id="p4">
+<div class="head"><span class="num">3</span><h2>Host route points at the old and the new leaf during a move</h2></div>
+<span class="tag slow">Design gap, measured impact</span><span class="tag">Transient, 1 to 2 s</span>
+<p class="one">In the tenant VRF bgpd does not compare MAC mobility sequence numbers, so the old leaf's route and the new leaf's route are equal-cost and both are installed until the old one is withdrawn.</p>
+<p class="cmd"><b>Trigger</b>none: any move under load. Measured with <code>ip -ts monitor route</code> on leaf1 (<code>vrfsplit</code>).</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 760 210" width="760" role="img" aria-label="leaf1 holds two equal routes for host H: one to leaf3, the old leaf, and one to leaf4, the new leaf, so half the traffic goes to the wrong leaf.">
+  <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g fill="var(--card)" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="70" width="210" height="70" rx="10"/>
+    <rect x="540" y="20" width="200" height="60" rx="10" stroke="var(--c2)" stroke-width="2"/>
+    <rect x="540" y="130" width="200" height="60" rx="10" stroke="var(--c1)" stroke-width="2"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="125" y="98" font-size="14" font-weight="650">leaf1</text><text x="125" y="118" font-size="12">traffic for host H</text>
+    <text x="640" y="46" font-size="14" font-weight="650">leaf3 (old leaf)</text><text x="640" y="65" font-size="12">host is gone</text>
+    <text x="640" y="156" font-size="14" font-weight="650">leaf4 (new leaf)</text><text x="640" y="175" font-size="12">host is here</text>
+  </g>
+  <line x1="230" y1="92" x2="536" y2="52" stroke="var(--c2)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a4)" style="color:var(--c2)"/>
+  <line x1="230" y1="118" x2="536" y2="158" stroke="var(--c1)" stroke-width="2" marker-end="url(#a4)" style="color:var(--c1)"/>
+  <text x="380" y="52" font-size="12" text-anchor="middle">next hop 1: old route, seq 4</text>
+  <text x="380" y="166" font-size="12" text-anchor="middle">next hop 2: new route, seq 5</text>
+  <text x="380" y="108" font-size="12" text-anchor="middle" font-weight="700">sequence not compared: equal cost</text>
+</svg>
+</div>
+<figcaption><b>The split.</b> Both arrows are installed at once. The dashed orange one should have lost as soon as the new route arrived.</figcaption>
+</figure>
+<div class="grid2">
+  <figure><div id="c4a"></div><figcaption><b>Routes that were split,</b> of leaf1's 2,000 remote host routes.</figcaption></figure>
+  <figure><div id="c4b"></div><figcaption><b>Duration in seconds:</b> median, 95th percentile, maximum.</figcaption></figure>
+</div>
+<p class="small">It clears by itself, unless the withdrawal is lost (fault 1), in which case the split is permanent.</p>
+<p class="small"><b>Why "design gap" and not "defect".</b> RFC 7432 defines the MAC mobility sequence for EVPN type-2 routes, and bgpd applies it there (<code>bgp_path_info_cmp()</code>, only when <code>safi == SAFI_EVPN</code>). Not applying it to the host routes imported into the VRF may be intended. What is reported here is the measured effect.</p>
+<p class="small"><b>How this fits with item 8,</b> which shows a gap and not an overlap. Item 8 is one real host moving on an idle fabric: the old leaf withdraws within about 0.3 s, before the new leaf has learned the IP. Here 4,000 injected hosts move at once: the new MAC+IP route exists immediately, because the test writes the neighbor entry, and the old leaf's withdrawals wait behind thousands of others, so most routes overlap. Some still show the gap (582 routes were absent for a time in the second move).</p>
+</section>
+
+<section class="card" id="slow">
+<h2>Slowdowns</h2>
+<p>bgpd reaches the right state in all of these; the cost is time or work.</p>
+
+<h3>4 · A route refresh is answered with a full re-send in both directions</h3>
+<p class="cmd"><b>Trigger</b><code>clear bgp l2vpn evpn * soft in</code>. The BoRR and EoRR markers of the reply are treated as a refresh request.</p>
+<div class="grid2">
+  <figure><div id="c2a"></div><figcaption><b>bgpd CPU, all routers,</b> seconds.</figcaption></figure>
+  <figure><div id="c2b"></div><figcaption><b>UPDATE messages received,</b> all routers.</figcaption></figure>
+</div>
+<p class="small">Same move of 4,000 hosts, with and without the clear. Bars are the middle of the measured range; the label gives the range.</p>
+
+<h3>5 · One large show command holds bgpd's main thread</h3>
+<p class="cmd"><b>Trigger</b><code>show bgp l2vpn evpn route detail json</code> (48 MB of output at 16,000 hosts).</p>
+<figure><div id="c5"></div><figcaption>Longest time the main thread was held by one command. No session dropped, including two runs at 16,000 hosts where the stall (4.1 and 4.5 s) was longer than the 3 s hold time. That is expected: keepalives are sent from a separate pthread, and <code>bgp_holdtime_timer()</code> does not expire a peer whose packets are waiting unread. The cost is paused route processing on that router, not session loss.</figcaption></figure>
+
+<h3>6 · Freeing a large work queue is quadratic (note: finding 3)</h3>
+<p class="cmd"><b>Trigger</b>bgpd shutdown, or deleting a peer-group, with 16,000 hosts. bgpd did not exit within 15 s; on a running router the longest freeze was 2.3 s.</p>
+<figure><div id="c6"></div><figcaption>List steps needed to free the queue, calculated from the code: removal from the tail against removal from the head.</figcaption></figure>
+
+<h3>7 · Work grows faster than the number of spines, and with time</h3>
+<div class="grid2">
+  <figure><div id="c7a"></div><figcaption><b>UPDATEs for one move of 16,000 hosts,</b> thousands.</figcaption></figure>
+  <figure><div id="c7b"></div><figcaption><b>Host routes bgpd sent zebra on leaf1</b> when 6,000 were needed, thousands.</figcaption></figure>
+</div>
+<figure><div id="c7c"></div><figcaption><b>UPDATEs per host move</b> at the start and end of a long run of random moves.</figcaption></figure>
+
+<h3>8 · No route for the host's IP for about 0.3 s on every move</h3>
+<p class="cmd"><b>Trigger</b>none: every move. The old leaf withdraws MAC and MAC+IP as soon as it sees the new MAC; the new leaf advertises MAC+IP later.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 760 230" width="760" role="img" aria-label="Timeline of one move. The MAC route is always known: the new one arrives at 210 milliseconds and the old one is withdrawn at about 300. The IP route from the old leaf is withdrawn at about 300 milliseconds and the new one arrives at about 640, leaving a gap of about 340 milliseconds.">
+  <g font-size="12">
+    <text x="20" y="52" font-weight="650">MAC route</text>
+    <text x="20" y="132" font-weight="650">MAC+IP route</text>
+  </g>
+  <!-- scale: 0ms at x=180, 800ms at x=740 → 0.7 px/ms -->
+  <rect x="180" y="62" width="210" height="22" rx="4" fill="var(--c1)"/><text x="186" y="78" font-size="11.5" style="fill:#fff">from old leaf</text>
+  <rect x="327" y="36" width="413" height="22" rx="4" fill="var(--c1)"/><text x="333" y="52" font-size="11.5" style="fill:#fff">from new leaf</text>
+  <rect x="180" y="142" width="210" height="22" rx="4" fill="var(--c1)"/><text x="186" y="158" font-size="11.5" style="fill:#fff">from old leaf</text>
+  <rect x="392" y="142" width="234" height="22" rx="4" fill="var(--c2soft)" stroke="var(--c2)" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="509" y="158" font-size="12" text-anchor="middle" font-weight="700">no route at all</text>
+  <rect x="628" y="142" width="112" height="22" rx="4" fill="var(--c1)"/><text x="634" y="158" font-size="11.5" style="fill:#fff">from new leaf</text>
+  <line x1="180" y1="190" x2="740" y2="190" stroke="currentColor" stroke-width="1"/>
+  <g font-size="11.5" text-anchor="middle">
+    <line x1="180" y1="186" x2="180" y2="194" stroke="currentColor"/><text x="180" y="210">0</text>
+    <line x1="320" y1="186" x2="320" y2="194" stroke="currentColor"/><text x="320" y="210">200</text>
+    <line x1="460" y1="186" x2="460" y2="194" stroke="currentColor"/><text x="460" y="210">400</text>
+    <line x1="600" y1="186" x2="600" y2="194" stroke="currentColor"/><text x="600" y="210">600</text>
+    <line x1="740" y1="186" x2="740" y2="194" stroke="currentColor"/><text x="740" y="210">800</text>
+    <text x="460" y="226" opacity=".75">milliseconds after the host attaches to the new leaf</text>
+  </g>
+</svg>
+</div>
+<figcaption><b>One real move, as seen by the other leaves.</b> Top row: the MAC routes overlap, so the MAC is never unknown. Bottom row: the dashed box is the time with no route for the IP (typical 0.3 s; this move 0.34 s; worst seen about 1 s). Under a mass move the order can reverse and the two routes overlap instead; see item 3.</figcaption>
+</figure>
+</section>
+
+<section class="card" id="ok">
+<h2>Applied mid-move and ended correct</h2>
+<ul class="ok">
+<li>bgpd killed for 20 s, spine and leaf, with and without graceful restart</li>
+<li>Hard clear on a leaf and on both spines</li>
+<li><code>clear ... soft out</code> on the spines (4 tries)</li>
+<li>Session shutdown, <code>bgp shutdown</code>, uplinks down 10 s</li>
+<li>Route-targets, RD, route-maps, <code>advertise ipv4 unicast</code> changed and restored</li>
+<li><code>maximum-paths</code>, <code>maximum-prefix</code>, <code>frr-reload.py</code></li>
+<li>Memory: 144 counters identical after 6 add/remove cycles</li>
+<li>4.5 s main-thread stall with a 3 s hold time: no session dropped</li>
+</ul>
+</section>
+<p class="small">Lab: 4-CPU, 6 GB VM. Run IDs and logs are in <code>CONTROL_PLANE_FINDINGS.md</code>. zebra-side findings are not shown here.</p>
+</main>
+<div id="tip" role="status"></div>
+<script>
+(function(){
+const NS='http://www.w3.org/2000/svg';
+const tip=document.getElementById('tip');
+function el(n,a,t){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;return e}
+function hov(node,text){
+  node.addEventListener('mousemove',ev=>{tip.textContent=text;tip.style.opacity=1;
+    const x=Math.min(ev.clientX+12,window.innerWidth-250);tip.style.left=x+'px';tip.style.top=(ev.clientY+14)+'px'});
+  node.addEventListener('mouseleave',()=>tip.style.opacity=0);
+  node.setAttribute('tabindex','0');
+  node.addEventListener('focus',()=>{const r=node.getBoundingClientRect();tip.textContent=text;tip.style.opacity=1;tip.style.left=Math.min(r.left,window.innerWidth-250)+'px';tip.style.top=(r.bottom+6)+'px'});
+  node.addEventListener('blur',()=>tip.style.opacity=0);
+}
+function legend(host,names){
+  if(!names||names.length<2)return;
+  const d=document.createElement('div');d.className='legend';
+  names.forEach((n,i)=>{const s=document.createElement('span');s.innerHTML='<i style="background:var(--c'+(i+1)+')"></i>';s.append(n);d.append(s)});
+  host.append(d);
+}
+function ticks(max,n){const raw=max/n,p=Math.pow(10,Math.floor(Math.log10(raw)));const f=[1,2,2.5,5,10].find(x=>x*p>=raw)*p;const out=[];for(let v=0;v<=max+1e-9;v+=f)out.push(+v.toFixed(6));return out}
+function topRound(x,y,w,h,r){r=Math.min(r,h,w/2);return `M${x} ${y+h}V${y+r}Q${x} ${y} ${x+r} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+h}Z`}
+function rightRound(x,y,w,h,r){r=Math.min(r,w,h/2);return `M${x} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+h-r}Q${x+w} ${y+h} ${x+w-r} ${y+h}H${x}Z`}
+
+// vertical grouped bars. o: cats, series:[{name,vals,labels,tips}], max, ytitle, colors(optional per-bar index fn)
+function vbars(id,o){
+  const host=document.getElementById(id);legend(host,o.series.map(s=>s.name));
+  const W=o.w||420,H=o.h||260,m={l:46,r:10,t:22,b:o.b||44};
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:W,role:'img','aria-label':o.aria||''});
+  const pw=W-m.l-m.r,ph=H-m.t-m.b,y=v=>m.t+ph-(v/o.max)*ph;
+  ticks(o.max,4).forEach(t=>{svg.append(el('line',{x1:m.l,x2:W-m.r,y1:y(t),y2:y(t),stroke:'var(--line)','stroke-width':1}));
+    svg.append(el('text',{x:m.l-7,y:y(t)+4,'font-size':11,'text-anchor':'end',style:'fill:var(--ink2)'},(o.yfmt?o.yfmt(t):t)))});
+  if(o.ytitle)svg.append(el('text',{x:2,y:12,'font-size':11,style:'fill:var(--ink2)'},o.ytitle));
+  const gw=pw/o.cats.length,ns=o.series.length,bw=Math.min(90,(gw-30)/ns-2);
+  o.cats.forEach((c,i)=>{
+    const gx=m.l+gw*i+gw/2,tot=ns*bw+(ns-1)*2;
+    o.series.forEach((s,j)=>{
+      const v=s.vals[i];if(v==null)return;
+      const x=gx-tot/2+j*(bw+2),hh=Math.max((v/o.max)*ph,v>0?2:0);
+      const col=o.color?o.color(i,j):'var(--c'+(j+1)+')';
+      if(v>0){const p=el('path',{d:topRound(x,y(v),bw,hh,4),fill:col,class:'bar'});hov(p,(s.tips&&s.tips[i])||(c+(ns>1?' · '+s.name:'')+': '+((s.labels&&s.labels[i])||v)));svg.append(p)}
+      else svg.append(el('line',{x1:x,x2:x+bw,y1:y(0),y2:y(0),stroke:col,'stroke-width':3}));
+      svg.append(el('text',{x:x+bw/2,y:y(v)-6,'font-size':11.5,'text-anchor':'middle','font-weight':600},(s.labels&&s.labels[i])||v));
+    });
+    const parts=String(c).split('\n');
+    parts.forEach((p,k)=>svg.append(el('text',{x:gx,y:H-m.b+17+k*14,'font-size':11.5,'text-anchor':'middle',style:'fill:var(--ink2)'},p)));
+  });
+  svg.append(el('line',{x1:m.l,x2:W-m.r,y1:y(0),y2:y(0),stroke:'currentColor','stroke-width':1}));
+  svg.style.minWidth='300px';const wrap=document.createElement('div');wrap.className='scroll';wrap.append(svg);host.append(wrap);
+}
+// horizontal bars, one series
+function hbars(id,o){
+  const host=document.getElementById(id);
+  const W=760,rowH=34,m={l:300,r:70,t:8,b:26},H=m.t+m.b+rowH*o.rows.length;
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:W,role:'img','aria-label':o.aria||''});
+  const pw=W-m.l-m.r,x=v=>m.l+(v/o.max)*pw;
+  ticks(o.max,4).forEach(t=>{svg.append(el('line',{x1:x(t),x2:x(t),y1:m.t,y2:H-m.b,stroke:'var(--line)','stroke-width':1}));
+    svg.append(el('text',{x:x(t),y:H-8,'font-size':11,'text-anchor':'middle',style:'fill:var(--ink2)'},t.toLocaleString()))});
+  o.rows.forEach((r,i)=>{
+    const yy=m.t+i*rowH+6,bh=rowH-12,w=Math.max(x(r.v)-m.l,2);
+    svg.append(el('text',{x:m.l-10,y:yy+bh/2+4,'font-size':12,'text-anchor':'end'},r.name));
+    const p=el('path',{d:rightRound(m.l,yy,w,bh,4),fill:'var(--c2)',class:'bar'});hov(p,r.tip||r.name+': '+r.v.toLocaleString());svg.append(p);
+    svg.append(el('text',{x:m.l+w+7,y:yy+bh/2+4,'font-size':12,'font-weight':600},r.v.toLocaleString()));
+  });
+  svg.append(el('line',{x1:m.l,x2:m.l,y1:m.t,y2:H-m.b,stroke:'currentColor','stroke-width':1}));
+  svg.style.minWidth='560px';const wrap=document.createElement('div');wrap.className='scroll';wrap.append(svg);host.append(wrap);
+}
+// lines. o: xs (labels), series:[{name,vals,color}], refs:[{v,label}], max
+function lines(id,o){
+  const host=document.getElementById(id);legend(host,o.series.length>1?o.series.map(s=>s.name):null);
+  const W=760,H=300,m={l:50,r:150,t:20,b:44};
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:W,role:'img','aria-label':o.aria||''});
+  const pw=W-m.l-m.r,ph=H-m.t-m.b,xmax=o.xvals[o.xvals.length-1];
+  const x=v=>m.l+(v/xmax)*pw,y=v=>m.t+ph-(v/o.max)*ph;
+  ticks(o.max,5).forEach(t=>{svg.append(el('line',{x1:m.l,x2:W-m.r,y1:y(t),y2:y(t),stroke:'var(--line)','stroke-width':1}));
+    svg.append(el('text',{x:m.l-7,y:y(t)+4,'font-size':11,'text-anchor':'end',style:'fill:var(--ink2)'},o.yfmt?o.yfmt(t):t))});
+  svg.append(el('text',{x:2,y:12,'font-size':11,style:'fill:var(--ink2)'},o.ytitle||''));
+  o.xvals.forEach(v=>svg.append(el('text',{x:x(v),y:H-m.b+17,'font-size':11.5,'text-anchor':'middle',style:'fill:var(--ink2)'},v.toLocaleString())));
+  svg.append(el('text',{x:m.l+pw/2,y:H-6,'font-size':11.5,'text-anchor':'middle',style:'fill:var(--ink2)'},o.xtitle||''));
+  (o.refs||[]).forEach(r=>{svg.append(el('line',{x1:m.l,x2:W-m.r,y1:y(r.v),y2:y(r.v),stroke:'currentColor','stroke-width':1.5,'stroke-dasharray':'6 5'}));
+    svg.append(el('text',{x:W-m.r+8,y:y(r.v)+4,'font-size':11.5},r.label))});
+  o.series.forEach((s,j)=>{
+    const col='var(--c'+(s.c||j+1)+')';
+    svg.append(el('polyline',{points:s.vals.map((v,i)=>x(o.xvals[i])+','+y(v)).join(' '),fill:'none',stroke:col,'stroke-width':2,'stroke-linejoin':'round'}));
+    s.vals.forEach((v,i)=>{const c=el('circle',{cx:x(o.xvals[i]),cy:y(v),r:5,fill:col,stroke:'var(--card)','stroke-width':2,class:'bar'});
+      hov(c,o.xvals[i].toLocaleString()+' hosts · '+s.name+': '+(s.tips?s.tips[i]:v));svg.append(c);
+      const t=el('circle',{cx:x(o.xvals[i]),cy:y(v),r:14,fill:'transparent'});hov(t,o.xvals[i].toLocaleString()+' hosts · '+s.name+': '+(s.tips?s.tips[i]:v));svg.append(t);
+      if(s.labels)svg.append(el('text',{x:x(o.xvals[i])+(i==0?10:0),y:s.below?y(v)+20:y(v)-11,'font-size':11.5,'text-anchor':i==0?'start':'middle','font-weight':600},s.labels[i]))});
+    if(s.end)svg.append(el('text',{x:W-m.r+8,y:y(s.vals[s.vals.length-1])+4,'font-size':11.5},s.end));
+  });
+  svg.append(el('line',{x1:m.l,x2:W-m.r,y1:y(0),y2:y(0),stroke:'currentColor','stroke-width':1}));
+  svg.style.minWidth='520px';const wrap=document.createElement('div');wrap.className='scroll';wrap.append(svg);host.append(wrap);
+}
+const pct=t=>t+'%';
+
+vbars('c1a',{cats:['400','1,000','4,000','8,000','16,000'],max:10,ytitle:'number of tries that left stale routes, by hosts',
+  series:[{name:'tries',vals:[0,0,6,1,1],labels:['0 of 6','0 of 6','6 of 10','1 of 2','1 of 1']}],color:()=> 'var(--c2)',
+  aria:'Stale routes were left in 0 of 6 tries at 400 hosts, 0 of 6 at 1,000, 6 of 10 at 4,000, 1 of 2 at 8,000 and 1 of 1 at 16,000.'});
+vbars('c1b',{cats:['64 hosts','400 hosts','1,000 hosts'],max:10,ytitle:'number of tries that left stale routes',
+  series:[{name:'tries',vals:[0,0,3],labels:['0 of 3','0 of 3','3 of 5']}],color:()=> 'var(--c2)',
+  aria:'With continuous movement stale routes were left in 0 of 3 tries at 64 hosts, 0 of 3 at 400 and 3 of 5 at 1,000.'});
+hbars('c1c',{max:3000,aria:'Stale route copies left by each trigger.',rows:[
+  {name:'soft-reconfiguration inbound, both spines',v:2749,tip:'soft-reconfiguration inbound configured on both spines: 1,664 and 2,749 in two runs'},
+  {name:'Soft-in on both spines, 16,000 hosts',v:1606,tip:'16,000 hosts: 1,606 stale copies in the one try'},
+  {name:'Soft-in on one leaf only',v:1160,tip:'soft in on leaf2 only: 1,160 copies fabric-wide in 1 of 3 runs'},
+  {name:'Soft-in on both spines',v:760,tip:'soft in on both spines: 5 to 760 in 6 of 10 tries'},
+  {name:'Soft-in on 4 spines',v:368,tip:'4 spines: 278, then 368 after a second clear'},
+  {name:'Soft-in for one neighbor',v:10,tip:'soft in toward one spine from leaf1: 10 copies, in 1 of 3 runs'},
+  {name:'Soft-in on both spines, 8,000 hosts',v:1,tip:'8,000 hosts: 1 stale route in one of two tries'}]});
+
+vbars('c2a',{cats:['Plain move','Move + soft-in'],max:60,ytitle:'seconds',
+  series:[{name:'bgpd CPU',vals:[31,50.5],labels:['28–34 s','46–55 s']}],color:(i)=> i?'var(--c2)':'var(--c1)',
+  aria:'bgpd CPU 28 to 34 seconds for a plain move against 46 to 55 with the soft inbound clear.'});
+vbars('c2b',{cats:['Plain move','Move + soft-in'],max:6000,yfmt:t=>t.toLocaleString(),ytitle:'UPDATEs',
+  series:[{name:'UPDATEs',vals:[2900,4700],labels:['about 2,900','3,960–5,444']}],color:(i)=> i?'var(--c2)':'var(--c1)',
+  aria:'About 2,900 UPDATEs for a plain move against 3,960 to 5,444 with the soft inbound clear.'});
+
+vbars('c3',{w:560,cats:['IP routes for remote hosts','MAC addresses for remote hosts'],max:3200,yfmt:t=>t.toLocaleString(),
+  series:[{name:'bgpd knows',vals:[3000,3000],labels:['3,000','3,000']},{name:'zebra has',vals:[0,998],labels:['0','998']}],
+  aria:'bgpd knows 3,000 IP routes and zebra has none; bgpd knows 3,000 MACs and zebra has 998.'});
+
+vbars('c4a',{cats:['First move','Second move'],max:2000,yfmt:t=>t.toLocaleString(),ytitle:'routes pointing at two leaves',
+  series:[{name:'split',vals:[1992,1000],labels:['1,992 of 2,000','1,000 of 2,000']}],color:()=> 'var(--c2)',
+  aria:'1,992 of 2,000 routes were split in the first move and 1,000 of 2,000 in the second.'});
+vbars('c4b',{cats:['Median','95th pct','Maximum'],max:2.5,ytitle:'seconds split',
+  series:[{name:'First move',vals:[1.06,1.74,1.95],labels:['1.06','1.74','1.95']},{name:'Second move',vals:[1.63,2.03,2.03],labels:['1.63','2.03','2.03']}],
+  aria:'Split lasted a median 1.06 seconds, 95th percentile 1.74, maximum 1.95 in the first move; 1.63, 2.03 and 2.03 in the second.'});
+
+lines('c5',{xvals:[4000,8000,16000],max:5,ytitle:'seconds bgpd was stuck',xtitle:'hosts',
+  series:[{name:'longest pause',vals:[1.05,2.07,4.45],labels:['1.0 s','2.1 s','3.9 to 4.5 s'],tips:['1.0 s','2.0 to 2.1 s (2 runs)','3.9, 4.1 and 4.5 s (3 runs)'],below:true,end:'pause'}],
+  aria:'Longest pause 1.0 seconds at 4,000 hosts, 2.1 at 8,000 and up to 4.5 at 16,000, against hold times of 3 and 9 seconds.'});
+
+lines('c6',{xvals:[1000,4000,8000,16000],max:140,ytitle:'million steps',xtitle:'items in the queue (one per host)',
+  series:[{name:'bgpd today (from the back)',c:2,vals:[0.5,8,32,128],labels:['0.5','8','32','128 million'],end:'from the back'},
+          {name:'from the front',c:1,vals:[0.001,0.004,0.008,0.016],end:'from the front'}],
+  aria:'Steps to free the queue: 0.5 million at 1,000 items, 8 million at 4,000, 32 million at 8,000 and 128 million at 16,000; removing from the front needs only as many steps as items.'});
+
+vbars('c7a',{cats:['2 spines','4 spines'],max:80,ytitle:'thousand messages',
+  series:[{name:'messages',vals:[17.3,68],labels:['13.7–20.8','63.1–72.8']}],color:(i)=> i?'var(--c2)':'var(--c1)',
+  aria:'13,700 to 20,800 messages with 2 spines against 63,100 to 72,800 with 4.'});
+vbars('c7b',{cats:['Needed','Sent,\n2 spines','Sent,\n4 spines'],max:20,ytitle:'thousand routes',b:52,
+  series:[{name:'routes',vals:[6,10.2,17.7],labels:['6.0','9.6–10.8','17.4–18.0']}],color:(i)=> i?'var(--c2)':'var(--c1)',
+  aria:'6,000 routes needed; 9,600 to 10,800 sent with 2 spines; 17,400 to 18,000 with 4 spines.'});
+vbars('c7c',{w:560,cats:['8,000 hosts, 2 spines\n(150 rounds)','16,000 hosts, 4 spines\n(60 rounds)'],max:25,b:50,ytitle:'messages per move',
+  series:[{name:'Start of the run',vals:[1.4,3.7],labels:['1.4','3.7']},{name:'End of the run',vals:[8.8,21],labels:['7.8–9.8','17–25']}],
+  aria:'Messages per move rose from 1.4 to between 7.8 and 9.8 at 8,000 hosts on 2 spines, and from 3.7 to between 17 and 25 at 16,000 hosts on 4 spines.'});
+
+
+const F=[
+ {b:'Soft-in on both spines',trig:['spine1','spine2'],cmd:"clear bgp l2vpn evpn * soft in",
+  bad:{leaf1:['249 stale','from leaf3'],leaf4:['249 stale','from leaf3'],leaf5:['249 stale','from leaf3']},
+  left:'leaf1, leaf4 and leaf5 keep 249 MAC routes for hosts that left leaf3. spine1 no longer has them but still lists them as advertised.',
+  rate:'6 of 10 tries at 4,000 hosts',clr:'Only when the BGP session is reset',run:'f87dac3b02ed'},
+ {b:'Soft-in on one leaf',trig:['leaf2'],cmd:"clear bgp l2vpn evpn * soft in",
+  bad:{spine1:['232 stale','from leaf2'],leaf1:['copies','via spine1'],leaf3:['copies','via spine1'],leaf4:['copies','via spine1'],leaf5:['copies','via spine1']},
+  left:'spine1 keeps 232 routes leaf2 had withdrawn and advertises them on: 1,160 stale copies in total, 696 tenant-VRF routes pointing at the wrong leaf.',
+  rate:'1 of 3 tries at 4,000 hosts',clr:'Only when the BGP session is reset',run:'343de911f15f'},
+ {b:'soft-reconfiguration on spines',trig:['spine1','spine2'],cmd:"neighbor fabric soft-reconfiguration inbound",
+  bad:{spine1:['508 stale','from leaves'],spine2:['209 stale','from leaves'],leaf1:['copies',''],leaf2:['copies',''],leaf3:['copies',''],leaf4:['copies',''],leaf5:['copies','']},
+  left:'Both spines keep routes the leaves had withdrawn and advertise them on: 2,749 stale copies in total, 621 tenant-VRF routes pointing at the wrong leaf.',
+  rate:'2 of 2 tries at 4,000 hosts',clr:'Only when the BGP session is reset',run:'f747547a5400'},
+ {b:'Soft-in at 16,000 hosts',trig:['spine1','spine2'],cmd:"clear bgp l2vpn evpn * soft in",
+  bad:{leaf1:['446 stale','from spine1'],leaf2:['644 stale','both spines'],leaf4:['111 stale','from spine2'],leaf5:['405 stale','from spine2']},
+  left:'Four leaves keep routes the spines no longer have: 1,606 stale copies, 597 tenant-VRF routes pointing at the wrong leaf.',
+  rate:'1 of 1 try at 16,000 hosts',clr:'Only when the BGP session is reset',run:'b4ad5bb44784'},
+ {b:'zebra restart on leaf2',trig:['leaf2'],cmd:"kill zebra, start it again 7 s later (bgpd keeps running)",
+  bad:{leaf2:['zebra: 0 of 3,000','IP routes']},
+  left:"leaf2's bgpd has a best path for all 3,000 remote hosts; leaf2's zebra has none of the IP routes and 998 of the 3,000 MACs.",
+  rate:'3 of 3 runs',clr:'When a BGP session drops and bgpd re-runs best path',run:'b16eaff858c0'},
+ {b:'Split route during a move',trig:[],cmd:"none (any move of 4,000 hosts)",
+  bad:{leaf1:['1,992 of 2,000','split 1 to 2 s'],leaf2:['same','not measured'],leaf3:['same','not measured'],leaf4:['same','not measured']},
+  left:'On leaf1, 1,992 of 2,000 tenant-VRF host routes listed the old and the new leaf as equal next hops for a median 1.06 s (maximum 1.95 s).',
+  rate:'Every loaded move',clr:'By itself, when the old route is withdrawn',run:'b16eaff858c0'}];
+const pick=document.getElementById('pick'),panel=document.getElementById('panel');
+const names=['spine1','spine2','leaf1','leaf2','leaf3','leaf4','leaf5'];
+function show(i){
+  const f=F[i];[...pick.children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+  names.forEach(n=>{const g=document.getElementById('rt-'+n);const bad=f.bad[n];
+    g.setAttribute('class','rt'+(bad?' bad':'')+(f.trig.includes(n)?' trig':''));
+    g.querySelector('.cnt').textContent=bad?bad[0]:'correct';g.querySelector('.sub').textContent=bad?bad[1]:'';});
+  panel.replaceChildren();
+  [['Trigger',f.trig.length?'on '+f.trig.join(', ')+', 1.5 to 2 s into a move of every host':'no command'],['Command',f.cmd,1],['Left behind',f.left],['How often',f.rate],['Goes away',f.clr],['Evidence run',f.run,1]]
+   .forEach(([k,v,c])=>{const dt=document.createElement('dt');dt.textContent=k;const dd=document.createElement('dd');
+     if(c){const e=document.createElement('code');e.textContent=v;dd.append(e)}else dd.textContent=v;panel.append(dt,dd)});
+}
+F.forEach((f,i)=>{const b=document.createElement('button');b.type='button';b.textContent=f.b;b.addEventListener('click',()=>show(i));pick.append(b)});
+show(0);
+})();
+</script>
+
+</body></html>

@@ -1,0 +1,585 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>BGP Bugs Explained</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{
+  --bg:#fcfcfb; --card:#ffffff; --ink:#0b0b0b; --ink2:#52514e; --line:#dddcd6; --soft:#f1f0ec;
+  --c1:#2a78d6; --c2:#eb6834; --c1soft:#dbe8f8; --c2soft:#fbe3d8;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#1a1a19; --card:#232322; --ink:#f0efec; --ink2:#c3c2b7; --line:#3b3a37; --soft:#2b2b29;
+    --c1:#3987e5; --c2:#d95926; --c1soft:#1f3350; --c2soft:#4a2616;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#1a1a19; --card:#232322; --ink:#f0efec; --ink2:#c3c2b7; --line:#3b3a37; --soft:#2b2b29;
+  --c1:#3987e5; --c2:#d95926; --c1soft:#1f3350; --c2soft:#4a2616;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:860px;margin:0 auto;padding:40px 0 80px}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.1;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-size:26px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em}
+h3{font-size:15px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink2);margin:28px 0 8px;font-weight:650}
+p{margin:0 0 14px}
+.lede{font-size:19px;color:var(--ink2);max-width:60ch}
+.kicker{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);font-weight:650;margin-bottom:10px}
+section.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 24px;margin:26px 0}
+.num{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;
+  background:var(--ink);color:var(--bg);font-weight:700;font-size:15px;margin-right:10px;flex:none}
+.head{display:flex;align-items:flex-start;margin-bottom:12px}
+.tag{display:inline-block;font-size:12px;font-weight:650;letter-spacing:.04em;padding:2px 9px;border-radius:99px;
+  border:1px solid var(--line);color:var(--ink2);margin:0 6px 6px 0}
+.tag.bad{background:var(--c2soft);border-color:transparent;color:var(--ink)}
+.tag.slow{background:var(--c1soft);border-color:transparent;color:var(--ink)}
+.one{font-weight:700;font-size:18px;line-height:1.45;margin:10px 0 14px}
+.kid{background:var(--soft);border-radius:10px;padding:14px 16px;margin:0 0 16px}
+.kid b:first-child{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);margin-bottom:4px}
+figure{margin:18px 0 6px}
+figcaption{font-size:14px;color:var(--ink2);margin-top:8px}
+figcaption b{color:var(--ink)}
+.scroll{overflow-x:auto}
+svg{max-width:100%;height:auto;display:block}
+svg text{font-family:inherit;fill:currentColor}
+.read{border-left:3px solid var(--line);padding:2px 0 2px 14px;font-size:15px;color:var(--ink2);margin:10px 0 14px}
+.read b{color:var(--ink)}
+.small{font-size:13.5px;color:var(--ink2)}
+code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:4px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:26px 0}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.tile .big{font-size:34px;font-weight:750;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.tile .lab{font-size:14px;color:var(--ink2);margin-top:6px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13.5px;color:var(--ink2);margin:4px 0 2px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2);font-weight:650}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+ul.ok{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px 18px}
+ul.ok li{padding-left:24px;position:relative;font-size:15px}
+ul.ok li::before{content:"✓";position:absolute;left:0;color:var(--c1);font-weight:700}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:6px;
+  opacity:0;transition:opacity .08s;z-index:9;max-width:240px;line-height:1.35}
+.bar{cursor:default}
+.bar:hover{opacity:.8}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+nav a{font-size:14px;color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:4px 12px;background:var(--card)}
+nav a:hover{border-color:var(--ink2)}
+</style>
+
+<main>
+<div class="kicker">FRR EVPN capstone · bgpd control plane · 12 Nov 2026</div>
+<h1>The BGP bugs, explained simply</h1>
+<p class="lede">What went wrong inside FRR's BGP program (<code>bgpd</code>) when thousands of robots moved around our test network, with a picture and a graph for each problem.</p>
+
+<div class="tiles">
+  <div class="tile"><div class="big">3</div><div class="lab">real bugs: bgpd ends up wrong and stays wrong</div></div>
+  <div class="tile"><div class="big">5</div><div class="lab">slowdowns: bgpd gets it right, but wastes time or pauses</div></div>
+  <div class="tile"><div class="big">18</div><div class="lab">other ways we poked bgpd that it handled correctly</div></div>
+  <div class="tile"><div class="big">16,000</div><div class="lab">most robots (hosts) tested at once</div></div>
+</div>
+
+<nav aria-label="Jump to a problem">
+  <a href="#basics">The basics</a><a href="#p1">1 Lost notes</a><a href="#p2">2 Echo</a><a href="#p3">3 Helper restart</a>
+  <a href="#p4">4 Two places</a><a href="#p5">5 Show freeze</a><a href="#p6">6 Slow goodbye</a><a href="#p7">7 More spines</a>
+  <a href="#p8">8 Gap every move</a><a href="#ok">What worked</a>
+</nav>
+
+<!-- ───────────── BASICS ───────────── -->
+<section class="card" id="basics">
+<h2>First, the basics</h2>
+<p>Think of the network as a <b>school</b>. Robots are students. Each <b>leaf</b> switch is a classroom. The <b>spine</b> switches are the hallway that connects every classroom. When a robot moves to a different classroom, every other classroom has to find out, or mail for that robot goes to the wrong room.</p>
+<p><b>bgpd</b> is the note-passing system. It only ever sends two kinds of note:</p>
+<ul>
+  <li><b>"Robot 7 is here now"</b> (an <i>advertisement</i>)</li>
+  <li><b>"Robot 7 is not here any more"</b> (a <i>withdrawal</i>)</li>
+</ul>
+<p>Classrooms never talk to each other directly. A leaf hands its notes to the spines, and the spines copy them to every other leaf.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 760 300" width="760" role="img" aria-label="The test network: two spine switches on top, five leaf switches below, each leaf connected to both spines, robots attached under the leaves.">
+  <defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g stroke="currentColor" stroke-width="1.2" opacity=".45">
+    <line x1="270" y1="70" x2="80" y2="170"/><line x1="270" y1="70" x2="230" y2="170"/><line x1="270" y1="70" x2="380" y2="170"/><line x1="270" y1="70" x2="530" y2="170"/><line x1="270" y1="70" x2="680" y2="170"/>
+    <line x1="490" y1="70" x2="80" y2="170"/><line x1="490" y1="70" x2="230" y2="170"/><line x1="490" y1="70" x2="380" y2="170"/><line x1="490" y1="70" x2="530" y2="170"/><line x1="490" y1="70" x2="680" y2="170"/>
+  </g>
+  <g fill="var(--card)" stroke="currentColor" stroke-width="1.5">
+    <rect x="200" y="30" width="140" height="40" rx="8"/><rect x="420" y="30" width="140" height="40" rx="8"/>
+    <rect x="25" y="170" width="110" height="40" rx="8"/><rect x="175" y="170" width="110" height="40" rx="8"/><rect x="325" y="170" width="110" height="40" rx="8"/><rect x="475" y="170" width="110" height="40" rx="8"/><rect x="625" y="170" width="110" height="40" rx="8"/>
+  </g>
+  <g font-size="13" text-anchor="middle" font-weight="600">
+    <text x="270" y="55">spine1 (hallway)</text><text x="490" y="55">spine2 (hallway)</text>
+    <text x="80" y="195">leaf1</text><text x="230" y="195">leaf2</text><text x="380" y="195">leaf3</text><text x="530" y="195">leaf4</text><text x="680" y="195">leaf5</text>
+  </g>
+  <g fill="var(--c1)">
+    <circle cx="60" cy="245" r="7"/><circle cx="80" cy="245" r="7"/><circle cx="100" cy="245" r="7"/>
+    <circle cx="210" cy="245" r="7"/><circle cx="230" cy="245" r="7"/><circle cx="250" cy="245" r="7"/>
+    <circle cx="360" cy="245" r="7"/><circle cx="380" cy="245" r="7"/><circle cx="400" cy="245" r="7"/>
+    <circle cx="510" cy="245" r="7"/><circle cx="530" cy="245" r="7"/><circle cx="550" cy="245" r="7"/>
+  </g>
+  <path d="M105 262 Q170 292 222 262" fill="none" stroke="var(--c2)" stroke-width="2" marker-end="url(#a0)" style="color:var(--c2)"/>
+  <text x="165" y="296" font-size="12" text-anchor="middle">a robot moves</text>
+  <text x="380" y="275" font-size="12" text-anchor="middle" opacity=".75">robots (up to 4,000 per classroom)</text>
+  <text x="380" y="125" font-size="12" text-anchor="middle" opacity=".75">every leaf talks BGP to every spine</text>
+</svg>
+</div>
+<figcaption><b>The test network.</b> 2 spines (sometimes 4), 5 leaves, and 64 to 16,000 pretend robots that we move between leaves 1 to 4 on purpose.</figcaption>
+</figure>
+<h3>Words you will see</h3>
+<div class="scroll"><table>
+<tr><th>Word</th><th>What it means here</th></tr>
+<tr><td><b>bgpd</b></td><td>The program on each switch that passes the notes. This page is about its mistakes.</td></tr>
+<tr><td><b>zebra</b></td><td>bgpd's helper on the same switch. It takes what bgpd learned and writes it into the switch's real address book.</td></tr>
+<tr><td><b>route</b></td><td>One line in the address book: "to reach Robot 7, send to leaf 4".</td></tr>
+<tr><td><b>stale route</b></td><td>A line that is out of date: it still says leaf 3 after the robot left.</td></tr>
+<tr><td><b>session</b></td><td>The open conversation between two switches. If one goes quiet for too long (the <i>hold time</i>, 9 seconds here), the other hangs up and throws away everything it learned from it.</td></tr>
+</table></div>
+</section>
+
+<!-- ───────────── P1 ───────────── -->
+<section class="card" id="p1">
+<div class="head"><span class="num">1</span><h2>The lost "not here any more" notes</h2></div>
+<span class="tag bad">Real bug</span><span class="tag">Finding 9</span><span class="tag">Gets likelier with more robots</span>
+<p class="one">If someone asks bgpd to "send me everything again" while robots are moving, bgpd throws away some "not here any more" notes that were waiting to be sent, so some switches believe forever that a robot is still in its old room.</p>
+<div class="kid"><b>Like you're 12</b>
+The hallway messenger has a pile of notes waiting to go out, including "Robot 7 left room 3". A teacher says "read me the whole list again". To do that the messenger makes a <i>new</i> list for some of the classrooms. It copies over everything it already told them, but it <b>forgets to bring the waiting pile</b>. Then it re-reads from the school's current address book. Robot 7 is no longer in the book under room 3, so nothing ever says "remove it". Those classrooms keep the old line until somebody hangs up the phone and starts over.</div>
+
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 760 380" width="760" role="img" aria-label="A spine holds a waiting pile of withdrawal notes. Two leaves stay in the original group and receive the pile. Three leaves are split into a new group, which is given the already-told list but not the waiting pile, so they keep the stale route.">
+  <defs>
+    <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+  </defs>
+  <rect x="290" y="14" width="180" height="42" rx="8" fill="var(--card)" stroke="currentColor" stroke-width="1.5"/>
+  <text x="380" y="40" font-size="13" text-anchor="middle" font-weight="600">leaf3 (robot's old room)</text>
+  <line x1="380" y1="56" x2="380" y2="98" stroke="currentColor" stroke-width="1.5" marker-end="url(#a1)"/>
+  <text x="392" y="82" font-size="12">"Robot 7 is not here any more"</text>
+
+  <rect x="210" y="100" width="340" height="110" rx="10" fill="var(--card)" stroke="currentColor" stroke-width="1.5"/>
+  <text x="380" y="122" font-size="13" text-anchor="middle" font-weight="600">spine1's bgpd</text>
+  <rect x="228" y="134" width="145" height="62" rx="6" fill="var(--c1soft)" stroke="none"/>
+  <text x="300" y="153" font-size="12" text-anchor="middle" font-weight="600">Already-told list</text>
+  <text x="300" y="171" font-size="11.5" text-anchor="middle">"Robot 7 is in room 3"</text>
+  <text x="300" y="187" font-size="11.5" text-anchor="middle">(now out of date)</text>
+  <rect x="387" y="134" width="145" height="62" rx="6" fill="var(--c2soft)" stroke="none"/>
+  <text x="460" y="153" font-size="12" text-anchor="middle" font-weight="600">Waiting pile</text>
+  <text x="460" y="171" font-size="11.5" text-anchor="middle">"Robot 7 left room 3"</text>
+  <text x="460" y="187" font-size="11.5" text-anchor="middle">(not sent yet)</text>
+
+  <line x1="300" y1="210" x2="190" y2="282" stroke="var(--c1)" stroke-width="2" marker-end="url(#a1)" style="color:var(--c1)"/>
+  <text x="120" y="240" font-size="12" text-anchor="middle">original group:</text>
+  <text x="120" y="256" font-size="12" text-anchor="middle">pile is delivered</text>
+
+  <line x1="460" y1="210" x2="570" y2="282" stroke="var(--c2)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a1)" style="color:var(--c2)"/>
+  <text x="648" y="232" font-size="12" text-anchor="middle">split-off group gets a copy</text>
+  <text x="648" y="248" font-size="12" text-anchor="middle">of the already-told list,</text>
+  <text x="648" y="264" font-size="12" text-anchor="middle" font-weight="700">but not the waiting pile</text>
+
+  <rect x="60" y="286" width="260" height="42" rx="8" fill="var(--card)" stroke="var(--c1)" stroke-width="2"/>
+  <text x="190" y="312" font-size="13" text-anchor="middle" font-weight="600">leaf2, leaf3</text>
+  <text x="190" y="350" font-size="12.5" text-anchor="middle">erase the old line: correct</text>
+
+  <rect x="440" y="286" width="260" height="42" rx="8" fill="var(--card)" stroke="var(--c2)" stroke-width="2"/>
+  <text x="570" y="312" font-size="13" text-anchor="middle" font-weight="600">leaf1, leaf4, leaf5</text>
+  <text x="570" y="350" font-size="12.5" text-anchor="middle">never told: keep "Robot 7 is in room 3"</text>
+  <text x="570" y="368" font-size="12" text-anchor="middle" opacity=".75">(249 such routes in one run)</text>
+</svg>
+</div>
+<figcaption><b>What the picture shows.</b> Blue path: the note arrives. Dashed orange path: the note is dropped inside bgpd when a group of neighbors is split in two. The command that starts it is <code>clear bgp l2vpn evpn * soft in</code>, an everyday "please re-send" request.</figcaption>
+</figure>
+
+<h3>Graph A · does it happen with fewer robots?</h3>
+<div class="grid2">
+  <figure><div id="c1a"></div><figcaption><b>One big move.</b> Every robot moves once, the command is typed 1.5 s into the move.</figcaption></figure>
+  <figure><div id="c1b"></div><figcaption><b>Robots never stop moving.</b> 10% of them move every half second for 20 to 28 s.</figcaption></figure>
+</div>
+<div class="read"><b>How to read it:</b> each bar is "out of all the times we tried, how often were stale routes left behind". Taller is worse. With 400 or 1,000 robots it never happened; from 4,000 up it did (the 8,000 and 16,000 bars are only 2 tries and 1 try, so treat them as "it happens", not as exact odds). A big move takes longer, so more notes are waiting when the split happens. With non-stop movement it already shows up at 1,000 robots.</div>
+
+<h3>Graph B · how many wrong lines were left, by what started it</h3>
+<figure><div id="c1c"></div>
+<figcaption><b>Stale route copies left across the whole network</b> after one try, 4,000 robots unless marked. All of these stayed until a session was reset.</figcaption></figure>
+<div class="read"><b>How to read it:</b> each bar is one way of starting the bug; the length is the worst count we saw of out-of-date lines left on all switches added together. Two surprises: doing it on <b>one leaf only</b> still spreads wrong lines to every leaf, and simply <b>switching on a setting</b> (<code>soft-reconfiguration inbound</code>) does it too, with no "clear" command at all.</div>
+
+<p class="small"><b>Does it hurt traffic?</b> For plain switching, no: the newer note wins. For routed traffic, yes: the switch ends up with <i>two</i> answers for the robot's IP address (old room and new room) and splits traffic between them; in one run 114 robots on each of three leaves stayed like that. <b>Already known upstream:</b> FRR pull requests #23990 and #24203 propose fixes; neither is merged.</p>
+</section>
+
+<!-- ───────────── P2 ───────────── -->
+<section class="card" id="p2">
+<div class="head"><span class="num">2</span><h2>The echo: asking once makes everyone repeat everything</h2></div>
+<span class="tag slow">Slowdown</span><span class="tag">Part of finding 9</span>
+<p class="one">When a spine asks its leaves to re-send their routes, each leaf's reply wrongly makes the spine re-send its own whole table back, so one request costs almost double the work.</p>
+<div class="kid"><b>Like you're 12</b>
+The teacher says "everyone read me your list again". Each student starts with "OK, starting" and ends with "done". The teacher mistakes "OK, starting" and "done" for a <i>request</i>, and reads the teacher's whole list back to every student. Nobody asked for that. It is also the reason problem 1 hits every classroom at once.</div>
+<figure><div id="c2"></div>
+<figcaption><b>bgpd work for the same move of 4,000 robots,</b> with and without the re-send request. Bars show the middle of the measured range; the label gives the range.</figcaption></figure>
+<div class="read"><b>How to read it:</b> left pair is processor time used by bgpd on all switches added up; right pair is the number of BGP messages received (in hundreds, so both fit one scale). Orange is with the request. Orange is about 1.6 times blue in both.</div>
+</section>
+
+<!-- ───────────── P3 ───────────── -->
+<section class="card" id="p3">
+<div class="head"><span class="num">3</span><h2>The helper comes back with an empty notebook</h2></div>
+<span class="tag bad">Real bug</span><span class="tag">Finding 7</span><span class="tag">Needs zebra to restart alone</span>
+<p class="one">When zebra (the helper that writes the address book) restarts but bgpd keeps running, bgpd does not tell it the routes again, so that switch's address book is missing thousands of robots.</p>
+<div class="kid"><b>Like you're 12</b>
+bgpd is the kid who knows where everyone is. Zebra is the friend who writes it on the board. Zebra goes home sick and a replacement arrives with a blank board. bgpd says "I already told you all that" and stays quiet. The board stays almost blank, or keeps whatever old writing was left on it, right or wrong.</div>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 760 190" width="760" role="img" aria-label="bgpd knows 3,000 remote robots. After zebra restarts, bgpd sends it nothing again, so zebra has none of the 3,000 routed entries and the kernel keeps old entries.">
+  <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g fill="var(--card)" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="50" width="200" height="80" rx="10"/><rect x="290" y="50" width="200" height="80" rx="10" stroke="var(--c2)" stroke-width="2"/><rect x="560" y="50" width="180" height="80" rx="10"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="120" y="80" font-size="14" font-weight="650">bgpd</text><text x="120" y="100" font-size="12">kept running</text><text x="120" y="117" font-size="12">knows 3,000 remote robots</text>
+    <text x="390" y="80" font-size="14" font-weight="650">zebra</text><text x="390" y="100" font-size="12">restarted: notebook empty</text><text x="390" y="117" font-size="12">has 0 of 3,000 IP routes</text>
+    <text x="650" y="80" font-size="14" font-weight="650">switch address book</text><text x="650" y="100" font-size="12">keeps old lines,</text><text x="650" y="117" font-size="12">right or wrong</text>
+  </g>
+  <line x1="220" y1="90" x2="286" y2="90" stroke="var(--c2)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a3)" style="color:var(--c2)"/>
+  <text x="254" y="38" font-size="12" text-anchor="middle" font-weight="700">sends nothing again</text>
+  <text x="254" y="160" font-size="11.5" text-anchor="middle" opacity=".8">"you already have it"</text>
+  <line x1="490" y1="90" x2="556" y2="90" stroke="currentColor" stroke-width="1.5" marker-end="url(#a3)"/>
+  <text x="525" y="38" font-size="12" text-anchor="middle">nothing to write</text>
+</svg>
+</div>
+<figcaption><b>Where the chain breaks.</b> The dashed orange arrow is the missing re-send. bgpd still has the network flagged as "already set up", so it skips the step that would re-send.</figcaption>
+</figure>
+<figure><div id="c3"></div>
+<figcaption><b>leaf2, more than a minute after its zebra restarted</b> (run <code>b16eaff858c0</code>): what bgpd knows against what zebra has.</figcaption></figure>
+<div class="read"><b>How to read it:</b> blue is what bgpd knows, orange is what zebra actually has. They should be the same height. For IP routes zebra has none; for MAC addresses it is missing 2,002 of 3,000.</div>
+<p class="small"><b>How likely in real life?</b> A normal FRR install runs a watchdog (watchfrr) that restarts bgpd whenever zebra dies, which hides this. Our lab runs without it, so this needs checking with the watchdog on.</p>
+</section>
+
+<!-- ───────────── P4 ───────────── -->
+<section class="card" id="p4">
+<div class="head"><span class="num">4</span><h2>For a second or two, a robot is "in two rooms"</h2></div>
+<span class="tag bad">Real bug in the tie-break</span><span class="tag">Fixes itself, unless problem 1 strikes</span>
+<p class="one">While a move is in progress, bgpd gives the routed address book both the old room and the new room as equally good answers, so traffic for that robot is split between the right place and the wrong place for 1 to 2 seconds.</p>
+<div class="kid"><b>Like you're 12</b>
+Every note has a counter: "this is Robot 7's 5th move". The higher counter is the newer note, so it should win. bgpd checks the counter in one address book (the switching one) but <b>not</b> in the other (the routing one). There, the old note and the new note look equally good, so bgpd keeps both and sends half the mail to each room until the old note is finally cancelled.</div>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 760 210" width="760" role="img" aria-label="leaf1 holds two equal routes for Robot 7: one to leaf3, the old room, and one to leaf4, the new room, so half the traffic goes to the wrong leaf.">
+  <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g fill="var(--card)" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="70" width="210" height="70" rx="10"/>
+    <rect x="540" y="20" width="200" height="60" rx="10" stroke="var(--c2)" stroke-width="2"/>
+    <rect x="540" y="130" width="200" height="60" rx="10" stroke="var(--c1)" stroke-width="2"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="125" y="98" font-size="14" font-weight="650">leaf1</text><text x="125" y="118" font-size="12">mail for Robot 7</text>
+    <text x="640" y="46" font-size="14" font-weight="650">leaf3 (old room)</text><text x="640" y="65" font-size="12">robot is gone</text>
+    <text x="640" y="156" font-size="14" font-weight="650">leaf4 (new room)</text><text x="640" y="175" font-size="12">robot is here</text>
+  </g>
+  <line x1="230" y1="92" x2="536" y2="52" stroke="var(--c2)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a4)" style="color:var(--c2)"/>
+  <line x1="230" y1="118" x2="536" y2="158" stroke="var(--c1)" stroke-width="2" marker-end="url(#a4)" style="color:var(--c1)"/>
+  <text x="380" y="52" font-size="12" text-anchor="middle">half goes here: old note, move #4</text>
+  <text x="380" y="166" font-size="12" text-anchor="middle">half goes here: new note, move #5</text>
+  <text x="380" y="108" font-size="12" text-anchor="middle" font-weight="700">counter not compared, so "equal"</text>
+</svg>
+</div>
+<figcaption><b>The split.</b> Both arrows are installed at once. The dashed orange one should have lost as soon as the new note arrived.</figcaption>
+</figure>
+<div class="grid2">
+  <figure><div id="c4a"></div><figcaption><b>How many routes were split,</b> out of the 2,000 that leaf1 routes to other leaves.</figcaption></figure>
+  <figure><div id="c4b"></div><figcaption><b>For how long,</b> in seconds: typical, slow (95 in 100 are faster), and the longest.</figcaption></figure>
+</div>
+<div class="read"><b>How to read it:</b> left, almost every route (1,992 of 2,000) was split during the first move. Right, the split lasted about 1 to 2 seconds. Measured by recording every single change to leaf1's address book while 4,000 robots moved.</div>
+</section>
+
+<!-- ───────────── P5 ───────────── -->
+<section class="card" id="p5">
+<div class="head"><span class="num">5</span><h2>Asking bgpd a big question makes it stop listening</h2></div>
+<span class="tag slow">Slowdown</span><span class="tag">Grows with robots</span>
+<p class="one">One large <code>show</code> command makes bgpd stop everything else for 1 to 4.5 seconds, and that pause doubles every time the number of robots doubles.</p>
+<div class="kid"><b>Like you're 12</b>
+bgpd has one main brain. If you ask it "list every robot you know with all the details", it reads out the whole list before doing anything else. While it is reading, it is not handling new notes. Its neighbors only wait so long (the <i>hold time</i>) before they decide it has died and hang up. Good news: in our tests they did not hang up, because a separate little helper keeps saying "still alive". Bad news: nothing else gets done during the pause.</div>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 760 150" width="760" role="img" aria-label="Timeline of bgpd's main thread: normal work, then one show command occupying 3.9 seconds, then normal work again. A fast 3 second hold time ends before the command does.">
+  <text x="20" y="24" font-size="12.5" font-weight="650">bgpd's one main thread, 16,000 robots</text>
+  <rect x="20" y="40" width="110" height="34" rx="5" fill="var(--c1)"/>
+  <rect x="134" y="40" width="430" height="34" rx="5" fill="var(--c2)"/>
+  <rect x="568" y="40" width="172" height="34" rx="5" fill="var(--c1)"/>
+  <text x="75" y="62" font-size="12" text-anchor="middle" style="fill:#fff">notes</text>
+  <text x="349" y="62" font-size="12.5" text-anchor="middle" font-weight="650" style="fill:#fff">answering one "show" command: about 4 s</text>
+  <text x="654" y="62" font-size="12" text-anchor="middle" style="fill:#fff">notes again</text>
+  <line x1="134" y1="92" x2="134" y2="112" stroke="currentColor" stroke-width="1.5"/>
+  <line x1="465" y1="92" x2="465" y2="112" stroke="currentColor" stroke-width="1.5"/>
+  <line x1="134" y1="102" x2="465" y2="102" stroke="currentColor" stroke-width="1.5"/>
+  <text x="300" y="126" font-size="12" text-anchor="middle">a 3-second hold time runs out here</text>
+  <text x="300" y="142" font-size="11.5" text-anchor="middle" opacity=".75">(the default 9-second one does not)</text>
+</svg>
+</div>
+<figcaption><b>One question, one long pause.</b> Orange is time bgpd spends on nothing but the answer.</figcaption>
+</figure>
+<figure><div id="c5"></div>
+<figcaption><b>Longest pause from a single <code>show</code> command,</b> by number of robots. Slowest command: <code>show bgp l2vpn evpn route detail json</code> (48 MB of text at 16,000 robots).</figcaption></figure>
+<div class="read"><b>How to read it:</b> the blue line is how long bgpd was stuck. The two dashed lines are how long neighbors wait before hanging up: 9 s is the normal setting, 3 s is a common "fast" setting. Where the blue line crosses a dashed line, the pause is longer than the neighbors' patience. <span id="t13note"></span></div>
+</section>
+
+<!-- ───────────── P6 ───────────── -->
+<section class="card" id="p6">
+<div class="head"><span class="num">6</span><h2>The slow goodbye</h2></div>
+<span class="tag slow">Slowdown</span><span class="tag">Finding 3</span><span class="tag">Seen at 16,000 robots</span>
+<p class="one">When bgpd throws away a long to-do list it removes the items one at a time from the wrong end, which takes so long at 16,000 robots that bgpd did not finish shutting down in 15 seconds and had to be killed.</p>
+<div class="kid"><b>Like you're 12</b>
+Imagine a paper chain where you can only find a link by counting from the first one. To remove the <i>last</i> link you count all the way down the chain. Then you do it again for the new last link, and again. With 16,000 links that is about 127 million steps of counting. Removing from the <i>front</i> would take 16,000.</div>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 760 150" width="760" role="img" aria-label="A chain of queue items. To remove the last item bgpd walks from the first item to the end every time.">
+  <defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g fill="var(--card)" stroke="currentColor" stroke-width="1.5">
+    <rect x="30" y="70" width="70" height="36" rx="6"/><rect x="130" y="70" width="70" height="36" rx="6"/><rect x="230" y="70" width="70" height="36" rx="6"/><rect x="330" y="70" width="70" height="36" rx="6"/><rect x="530" y="70" width="70" height="36" rx="6"/>
+    <rect x="630" y="70" width="90" height="36" rx="6" stroke="var(--c2)" stroke-width="2"/>
+  </g>
+  <g font-size="12" text-anchor="middle"><text x="65" y="93">item 1</text><text x="165" y="93">item 2</text><text x="265" y="93">item 3</text><text x="365" y="93">item 4</text><text x="465" y="93">. . .</text><text x="565" y="93">15,999</text><text x="675" y="93" font-weight="650">16,000</text></g>
+  <g stroke="currentColor" stroke-width="1.2"><line x1="100" y1="88" x2="128" y2="88" marker-end="url(#a6)"/><line x1="200" y1="88" x2="228" y2="88" marker-end="url(#a6)"/><line x1="300" y1="88" x2="328" y2="88" marker-end="url(#a6)"/><line x1="400" y1="88" x2="440" y2="88" marker-end="url(#a6)"/><line x1="490" y1="88" x2="528" y2="88" marker-end="url(#a6)"/><line x1="600" y1="88" x2="628" y2="88" marker-end="url(#a6)"/></g>
+  <path d="M65 62 Q370 -10 672 60" fill="none" stroke="var(--c2)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a6)" style="color:var(--c2)"/>
+  <text x="370" y="20" font-size="12.5" text-anchor="middle" font-weight="650">walk the whole chain to reach the last item, every single time</text>
+  <text x="675" y="128" font-size="12" text-anchor="middle">removed first</text>
+</svg>
+</div>
+<figcaption><b>Why it is slow.</b> The list only links forward, so finding the last item means walking from the first.</figcaption>
+</figure>
+<figure><div id="c6"></div>
+<figcaption><b>Counting steps needed to empty the list</b> (calculated from the code, not timed): the way bgpd does it against removing from the front.</figcaption></figure>
+<div class="read"><b>How to read it:</b> the orange line curves upward: twice the robots means four times the work. The blue line (removing from the front) stays flat along the bottom. On a switch that is still running, the worst we measured was a 2.3-second freeze when deleting a whole group of neighbors, so today this mostly hurts shutdown.</div>
+</section>
+
+<!-- ───────────── P7 ───────────── -->
+<section class="card" id="p7">
+<div class="head"><span class="num">7</span><h2>More hallways, much more paperwork</h2></div>
+<span class="tag slow">Slowdown</span><span class="tag">Grows with spines and with time</span>
+<p class="one">Doubling the spines makes bgpd handle about four times as many messages, because every spine delivers its own copy of every note and bgpd passes the duplicates on to zebra.</p>
+<div class="kid"><b>Like you're 12</b>
+With two hallways you hear every announcement twice. With four you hear it four times, and every time one copy changes you re-check all four. bgpd also hands zebra one "way to get there" per hallway, although they all lead to the very same room. Separately, robots that have moved a different number of times cannot share an envelope, so the longer robots wander, the more envelopes each move needs.</div>
+<div class="grid2">
+  <figure><div id="c7a"></div><figcaption><b>BGP messages for one move of 16,000 robots,</b> in thousands (middle of the measured range).</figcaption></figure>
+  <figure><div id="c7b"></div><figcaption><b>Routes bgpd handed zebra on leaf1</b> for a move that needed 6,000, in thousands.</figcaption></figure>
+</div>
+<figure><div id="c7c"></div>
+<figcaption><b>Messages needed per robot move,</b> at the start of a long run of random moves and at the end.</figcaption></figure>
+<div class="read"><b>How to read it:</b> top left, four spines needed about 4 times the messages of two. Top right, the blue bar is what was actually needed; orange bars are what bgpd sent. Bottom, the same move gets 6 times more expensive in messages after the robots have been wandering for a while (blue is the start of the run, orange is the end).</div>
+</section>
+
+<!-- ───────────── P8 ───────────── -->
+<section class="card" id="p8">
+<div class="head"><span class="num">8</span><h2>On every move, nobody knows the robot's IP address for a moment</h2></div>
+<span class="tag slow">Gap on every move</span><span class="tag">About 0.3 s, up to 1 s</span>
+<p class="one">Every time a robot moves, every switch has no route at all for the robot's IP address for about a third of a second, because the old room's note is cancelled before the new room's full note arrives.</p>
+<div class="kid"><b>Like you're 12</b>
+A robot has two labels: a name tag (MAC address) and a mailing address (IP address). The new room shouts "I have the name tag!" right away. The old room hears that and immediately cancels <i>both</i> of its labels. But the new room only announces the mailing address a bit later, once it has learned it. In between, the mailing address belongs to nobody.</div>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 760 230" width="760" role="img" aria-label="Timeline of one move. The MAC route is always known: the new one arrives at 210 milliseconds and the old one is withdrawn at about 300. The IP route from the old leaf is withdrawn at about 300 milliseconds and the new one arrives at about 640, leaving a gap of about 340 milliseconds.">
+  <g font-size="12">
+    <text x="20" y="52" font-weight="650">Name tag (MAC)</text>
+    <text x="20" y="132" font-weight="650">Mailing address (IP)</text>
+  </g>
+  <!-- scale: 0ms at x=180, 800ms at x=740 → 0.7 px/ms -->
+  <rect x="180" y="62" width="210" height="22" rx="4" fill="var(--c1)"/><text x="186" y="78" font-size="11.5" style="fill:#fff">old room's note</text>
+  <rect x="327" y="36" width="413" height="22" rx="4" fill="var(--c1)"/><text x="333" y="52" font-size="11.5" style="fill:#fff">new room's note</text>
+  <rect x="180" y="142" width="210" height="22" rx="4" fill="var(--c1)"/><text x="186" y="158" font-size="11.5" style="fill:#fff">old room's note</text>
+  <rect x="392" y="142" width="234" height="22" rx="4" fill="var(--c2soft)" stroke="var(--c2)" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="509" y="158" font-size="12" text-anchor="middle" font-weight="700">no route at all</text>
+  <rect x="628" y="142" width="112" height="22" rx="4" fill="var(--c1)"/><text x="634" y="158" font-size="11.5" style="fill:#fff">new room's note</text>
+  <line x1="180" y1="190" x2="740" y2="190" stroke="currentColor" stroke-width="1"/>
+  <g font-size="11.5" text-anchor="middle">
+    <line x1="180" y1="186" x2="180" y2="194" stroke="currentColor"/><text x="180" y="210">0</text>
+    <line x1="320" y1="186" x2="320" y2="194" stroke="currentColor"/><text x="320" y="210">200</text>
+    <line x1="460" y1="186" x2="460" y2="194" stroke="currentColor"/><text x="460" y="210">400</text>
+    <line x1="600" y1="186" x2="600" y2="194" stroke="currentColor"/><text x="600" y="210">600</text>
+    <line x1="740" y1="186" x2="740" y2="194" stroke="currentColor"/><text x="740" y="210">800</text>
+    <text x="460" y="226" opacity=".75">milliseconds after the robot plugs into its new room</text>
+  </g>
+</svg>
+</div>
+<figcaption><b>One real move, as seen by the other leaves.</b> Top row: the name tag overlaps, so it is never unknown. Bottom row: the dashed box is the time with no route for the IP address (typical 0.3 s; this move 0.34 s; worst seen about 1 s).</figcaption>
+</figure>
+<div class="read"><b>How to read it:</b> time runs left to right. A solid bar means "a switch has a route". A gap between solid bars means "no route". It happened in 512 of 512 moves with 2 spines, and the size was the same with 4 spines, so it comes from the leaves, not from the hallway.</div>
+</section>
+
+<!-- ───────────── OK ───────────── -->
+<section class="card" id="ok">
+<h2>What bgpd got right</h2>
+<p>Each of these was done 1.5 seconds into a move of 4,000 robots. Afterwards we compared every switch's BGP tables with where each robot really was. All ended correct.</p>
+<ul class="ok">
+  <li>bgpd killed for 20 s on a spine and on a leaf</li>
+  <li>The same with graceful restart turned on</li>
+  <li>All sessions on a leaf reset (hard clear)</li>
+  <li>Both spines reset at the same time</li>
+  <li>Outbound "re-send" clear on the spines (4 tries)</li>
+  <li>One spine session shut for 10 s</li>
+  <li><code>bgp shutdown</code> of a whole leaf for 10 s</li>
+  <li>A leaf's uplinks down for 10 s</li>
+  <li>Import and export route-targets removed and put back</li>
+  <li>EVPN turned off and on again on a leaf</li>
+  <li>Route-maps added and removed on a neighbor</li>
+  <li>Route distinguisher changed and changed back</li>
+  <li><code>maximum-paths</code> changed; <code>maximum-prefix</code> limit hit</li>
+  <li><code>frr-reload.py</code> with the same configuration</li>
+  <li>The same robot appearing on two leaves at once</li>
+  <li>Memory: all 144 of bgpd's counters identical after 6 add/remove cycles</li>
+  <li>No session dropped in 150 waves of moves at 8,000 robots</li>
+  <li>Sessions survived a 4.5 s bgpd freeze with a 3 s hold time</li>
+</ul>
+<p class="small" style="margin-top:14px">Checked and not counted as a bug: removing and re-adding the routing network (L3 VNI) left 686 leftover entries once, then was clean twice more.</p>
+</section>
+
+<p class="small">Numbers come from runs on a 4-CPU, 6 GB lab VM with FRR 10.8.0-dev; run IDs and logs for each are in <code>CONTROL_PLANE_FINDINGS.md</code>. Problems caused by zebra rather than bgpd (findings 1, 2, 4, 5, 6, 8) are left out of this page on purpose.</p>
+</main>
+<div id="tip" role="status"></div>
+
+<script>
+(function(){
+const NS='http://www.w3.org/2000/svg';
+const tip=document.getElementById('tip');
+function el(n,a,t){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;return e}
+function hov(node,text){
+  node.addEventListener('mousemove',ev=>{tip.textContent=text;tip.style.opacity=1;
+    const x=Math.min(ev.clientX+12,window.innerWidth-250);tip.style.left=x+'px';tip.style.top=(ev.clientY+14)+'px'});
+  node.addEventListener('mouseleave',()=>tip.style.opacity=0);
+  node.setAttribute('tabindex','0');
+  node.addEventListener('focus',()=>{const r=node.getBoundingClientRect();tip.textContent=text;tip.style.opacity=1;tip.style.left=Math.min(r.left,window.innerWidth-250)+'px';tip.style.top=(r.bottom+6)+'px'});
+  node.addEventListener('blur',()=>tip.style.opacity=0);
+}
+function legend(host,names){
+  if(!names||names.length<2)return;
+  const d=document.createElement('div');d.className='legend';
+  names.forEach((n,i)=>{const s=document.createElement('span');s.innerHTML='<i style="background:var(--c'+(i+1)+')"></i>';s.append(n);d.append(s)});
+  host.append(d);
+}
+function ticks(max,n){const raw=max/n,p=Math.pow(10,Math.floor(Math.log10(raw)));const f=[1,2,2.5,5,10].find(x=>x*p>=raw)*p;const out=[];for(let v=0;v<=max+1e-9;v+=f)out.push(+v.toFixed(6));return out}
+function topRound(x,y,w,h,r){r=Math.min(r,h,w/2);return `M${x} ${y+h}V${y+r}Q${x} ${y} ${x+r} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+h}Z`}
+function rightRound(x,y,w,h,r){r=Math.min(r,w,h/2);return `M${x} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+h-r}Q${x+w} ${y+h} ${x+w-r} ${y+h}H${x}Z`}
+
+// vertical grouped bars. o: cats, series:[{name,vals,labels,tips}], max, ytitle, colors(optional per-bar index fn)
+function vbars(id,o){
+  const host=document.getElementById(id);legend(host,o.series.map(s=>s.name));
+  const W=o.w||420,H=o.h||260,m={l:46,r:10,t:22,b:o.b||44};
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:W,role:'img','aria-label':o.aria||''});
+  const pw=W-m.l-m.r,ph=H-m.t-m.b,y=v=>m.t+ph-(v/o.max)*ph;
+  ticks(o.max,4).forEach(t=>{svg.append(el('line',{x1:m.l,x2:W-m.r,y1:y(t),y2:y(t),stroke:'var(--line)','stroke-width':1}));
+    svg.append(el('text',{x:m.l-7,y:y(t)+4,'font-size':11,'text-anchor':'end',style:'fill:var(--ink2)'},(o.yfmt?o.yfmt(t):t)))});
+  if(o.ytitle)svg.append(el('text',{x:2,y:12,'font-size':11,style:'fill:var(--ink2)'},o.ytitle));
+  const gw=pw/o.cats.length,ns=o.series.length,bw=Math.min(90,(gw-30)/ns-2);
+  o.cats.forEach((c,i)=>{
+    const gx=m.l+gw*i+gw/2,tot=ns*bw+(ns-1)*2;
+    o.series.forEach((s,j)=>{
+      const v=s.vals[i];if(v==null)return;
+      const x=gx-tot/2+j*(bw+2),hh=Math.max((v/o.max)*ph,v>0?2:0);
+      const col=o.color?o.color(i,j):'var(--c'+(j+1)+')';
+      if(v>0){const p=el('path',{d:topRound(x,y(v),bw,hh,4),fill:col,class:'bar'});hov(p,(s.tips&&s.tips[i])||(c+(ns>1?' · '+s.name:'')+': '+((s.labels&&s.labels[i])||v)));svg.append(p)}
+      else svg.append(el('line',{x1:x,x2:x+bw,y1:y(0),y2:y(0),stroke:col,'stroke-width':3}));
+      svg.append(el('text',{x:x+bw/2,y:y(v)-6,'font-size':11.5,'text-anchor':'middle','font-weight':600},(s.labels&&s.labels[i])||v));
+    });
+    const parts=String(c).split('\n');
+    parts.forEach((p,k)=>svg.append(el('text',{x:gx,y:H-m.b+17+k*14,'font-size':11.5,'text-anchor':'middle',style:'fill:var(--ink2)'},p)));
+  });
+  svg.append(el('line',{x1:m.l,x2:W-m.r,y1:y(0),y2:y(0),stroke:'currentColor','stroke-width':1}));
+  const wrap=document.createElement('div');wrap.className='scroll';wrap.append(svg);host.append(wrap);
+}
+// horizontal bars, one series
+function hbars(id,o){
+  const host=document.getElementById(id);
+  const W=760,rowH=34,m={l:300,r:70,t:8,b:26},H=m.t+m.b+rowH*o.rows.length;
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:W,role:'img','aria-label':o.aria||''});
+  const pw=W-m.l-m.r,x=v=>m.l+(v/o.max)*pw;
+  ticks(o.max,4).forEach(t=>{svg.append(el('line',{x1:x(t),x2:x(t),y1:m.t,y2:H-m.b,stroke:'var(--line)','stroke-width':1}));
+    svg.append(el('text',{x:x(t),y:H-8,'font-size':11,'text-anchor':'middle',style:'fill:var(--ink2)'},t.toLocaleString()))});
+  o.rows.forEach((r,i)=>{
+    const yy=m.t+i*rowH+6,bh=rowH-12,w=Math.max(x(r.v)-m.l,2);
+    svg.append(el('text',{x:m.l-10,y:yy+bh/2+4,'font-size':12,'text-anchor':'end'},r.name));
+    const p=el('path',{d:rightRound(m.l,yy,w,bh,4),fill:'var(--c2)',class:'bar'});hov(p,r.tip||r.name+': '+r.v.toLocaleString());svg.append(p);
+    svg.append(el('text',{x:m.l+w+7,y:yy+bh/2+4,'font-size':12,'font-weight':600},r.v.toLocaleString()));
+  });
+  svg.append(el('line',{x1:m.l,x2:m.l,y1:m.t,y2:H-m.b,stroke:'currentColor','stroke-width':1}));
+  const wrap=document.createElement('div');wrap.className='scroll';wrap.append(svg);host.append(wrap);
+}
+// lines. o: xs (labels), series:[{name,vals,color}], refs:[{v,label}], max
+function lines(id,o){
+  const host=document.getElementById(id);legend(host,o.series.length>1?o.series.map(s=>s.name):null);
+  const W=760,H=300,m={l:50,r:150,t:20,b:44};
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:W,role:'img','aria-label':o.aria||''});
+  const pw=W-m.l-m.r,ph=H-m.t-m.b,xmax=o.xvals[o.xvals.length-1];
+  const x=v=>m.l+(v/xmax)*pw,y=v=>m.t+ph-(v/o.max)*ph;
+  ticks(o.max,5).forEach(t=>{svg.append(el('line',{x1:m.l,x2:W-m.r,y1:y(t),y2:y(t),stroke:'var(--line)','stroke-width':1}));
+    svg.append(el('text',{x:m.l-7,y:y(t)+4,'font-size':11,'text-anchor':'end',style:'fill:var(--ink2)'},o.yfmt?o.yfmt(t):t))});
+  svg.append(el('text',{x:2,y:12,'font-size':11,style:'fill:var(--ink2)'},o.ytitle||''));
+  o.xvals.forEach(v=>svg.append(el('text',{x:x(v),y:H-m.b+17,'font-size':11.5,'text-anchor':'middle',style:'fill:var(--ink2)'},v.toLocaleString())));
+  svg.append(el('text',{x:m.l+pw/2,y:H-6,'font-size':11.5,'text-anchor':'middle',style:'fill:var(--ink2)'},o.xtitle||''));
+  (o.refs||[]).forEach(r=>{svg.append(el('line',{x1:m.l,x2:W-m.r,y1:y(r.v),y2:y(r.v),stroke:'currentColor','stroke-width':1.5,'stroke-dasharray':'6 5'}));
+    svg.append(el('text',{x:W-m.r+8,y:y(r.v)+4,'font-size':11.5},r.label))});
+  o.series.forEach((s,j)=>{
+    const col='var(--c'+(s.c||j+1)+')';
+    svg.append(el('polyline',{points:s.vals.map((v,i)=>x(o.xvals[i])+','+y(v)).join(' '),fill:'none',stroke:col,'stroke-width':2,'stroke-linejoin':'round'}));
+    s.vals.forEach((v,i)=>{const c=el('circle',{cx:x(o.xvals[i]),cy:y(v),r:5,fill:col,stroke:'var(--card)','stroke-width':2,class:'bar'});
+      hov(c,o.xvals[i].toLocaleString()+' robots · '+s.name+': '+(s.tips?s.tips[i]:v));svg.append(c);
+      const t=el('circle',{cx:x(o.xvals[i]),cy:y(v),r:14,fill:'transparent'});hov(t,o.xvals[i].toLocaleString()+' robots · '+s.name+': '+(s.tips?s.tips[i]:v));svg.append(t);
+      if(s.labels)svg.append(el('text',{x:x(o.xvals[i])+(i==0?10:0),y:s.below?y(v)+20:y(v)-11,'font-size':11.5,'text-anchor':i==0?'start':'middle','font-weight':600},s.labels[i]))});
+    if(s.end)svg.append(el('text',{x:W-m.r+8,y:y(s.vals[s.vals.length-1])+4,'font-size':11.5},s.end));
+  });
+  svg.append(el('line',{x1:m.l,x2:W-m.r,y1:y(0),y2:y(0),stroke:'currentColor','stroke-width':1}));
+  const wrap=document.createElement('div');wrap.className='scroll';wrap.append(svg);host.append(wrap);
+}
+const pct=t=>t+'%';
+
+vbars('c1a',{cats:['400','1,000','4,000','8,000','16,000'],max:100,yfmt:pct,ytitle:'tries that left stale routes, by number of robots',
+  series:[{name:'tries',vals:[0,0,60,50,100],labels:['0 of 6','0 of 6','6 of 10','1 of 2','1 of 1']}],color:()=> 'var(--c2)',
+  aria:'Stale routes were left in 0 of 6 tries at 400 robots, 0 of 6 at 1,000, 6 of 10 at 4,000, 1 of 2 at 8,000 and 1 of 1 at 16,000.'});
+vbars('c1b',{cats:['64 robots','400 robots','1,000 robots'],max:100,yfmt:pct,ytitle:'tries that left stale routes',
+  series:[{name:'tries',vals:[0,0,60],labels:['0 of 3','0 of 3','3 of 5']}],color:()=> 'var(--c2)',
+  aria:'With continuous movement stale routes were left in 0 of 3 tries at 64 robots, 0 of 3 at 400 and 3 of 5 at 1,000.'});
+hbars('c1c',{max:3000,aria:'Stale route copies left by each trigger.',rows:[
+  {name:'Setting switched on, both spines',v:2749,tip:'soft-reconfiguration inbound configured on both spines: 1,664 and 2,749 in two runs'},
+  {name:'"Re-send" on one leaf only',v:1160,tip:'soft in on leaf2 only: 1,160 copies fabric-wide in 1 of 3 runs'},
+  {name:'"Re-send" on both spines',v:760,tip:'soft in on both spines: 5 to 760 in 6 of 10 tries'},
+  {name:'"Re-send" on 4 spines',v:368,tip:'4 spines: 278, then 368 after a second clear'},
+  {name:'"Re-send" to one neighbor',v:10,tip:'soft in toward one spine from leaf1: 10 copies, in 1 of 3 runs'},
+  {name:'"Re-send" on both spines, 16,000 robots',v:1606,tip:'16,000 robots: 1,606 stale copies in the one try'},
+  {name:'"Re-send" on both spines, 8,000 robots',v:1,tip:'8,000 robots: 1 stale route in one of two tries'}]});
+
+vbars('c2',{w:560,cats:['bgpd processor time\n(seconds)','BGP messages received\n(hundreds)'],max:60,b:50,
+  series:[{name:'Plain move',vals:[31,29],labels:['28–34 s','about 2,900']},{name:'Move + "re-send" request',vals:[50.5,47],labels:['46–55 s','3,960–5,444']}],
+  aria:'bgpd CPU 28 to 34 seconds for a plain move against 46 to 55 with the request; messages about 2,900 against 3,960 to 5,444.'});
+
+vbars('c3',{w:560,cats:['IP routes for remote robots','MAC addresses for remote robots'],max:3200,yfmt:t=>t.toLocaleString(),
+  series:[{name:'bgpd knows',vals:[3000,3000],labels:['3,000','3,000']},{name:'zebra has',vals:[0,998],labels:['0','998']}],
+  aria:'bgpd knows 3,000 IP routes and zebra has none; bgpd knows 3,000 MACs and zebra has 998.'});
+
+vbars('c4a',{cats:['First move','Second move'],max:2000,yfmt:t=>t.toLocaleString(),ytitle:'routes pointing at two leaves',
+  series:[{name:'split',vals:[1992,1000],labels:['1,992 of 2,000','1,000 of 2,000']}],color:()=> 'var(--c2)',
+  aria:'1,992 of 2,000 routes were split in the first move and 1,000 of 2,000 in the second.'});
+vbars('c4b',{cats:['Typical','Slow (95%)','Longest'],max:2.5,ytitle:'seconds split',
+  series:[{name:'First move',vals:[1.06,1.74,1.95],labels:['1.06','1.74','1.95']},{name:'Second move',vals:[1.63,2.03,2.03],labels:['1.63','2.03','2.03']}],
+  aria:'Split lasted a median 1.06 seconds, 95th percentile 1.74, maximum 1.95 in the first move; 1.63, 2.03 and 2.03 in the second.'});
+
+lines('c5',{xvals:[4000,8000,16000],max:10,ytitle:'seconds bgpd was stuck',xtitle:'robots in the network',
+  series:[{name:'longest pause',vals:[1.05,2.07,4.45],labels:['1.0 s','2.1 s','3.9 to 4.5 s'],tips:['1.0 s','2.0 to 2.1 s (2 runs)','3.9, 4.1 and 4.5 s (3 runs)'],below:true,end:'pause'}],
+  refs:[{v:9,label:'normal patience: 9 s'},{v:3,label:'fast setting: 3 s'}],
+  aria:'Longest pause 1.0 seconds at 4,000 robots, 2.1 at 8,000 and up to 4.5 at 16,000, against hold times of 3 and 9 seconds.'});
+
+lines('c6',{xvals:[1000,4000,8000,16000],max:140,ytitle:'million steps',xtitle:'items in the list (one per robot)',
+  series:[{name:'bgpd today (from the back)',c:2,vals:[0.5,8,32,128],labels:['0.5','8','32','128 million'],end:'from the back'},
+          {name:'from the front',c:1,vals:[0.001,0.004,0.008,0.016],end:'from the front'}],
+  aria:'Steps to free the queue: 0.5 million at 1,000 items, 8 million at 4,000, 32 million at 8,000 and 128 million at 16,000; removing from the front needs only as many steps as items.'});
+
+vbars('c7a',{cats:['2 spines','4 spines'],max:80,ytitle:'thousand messages',
+  series:[{name:'messages',vals:[17.3,68],labels:['13.7–20.8','63.1–72.8']}],color:(i)=> i?'var(--c2)':'var(--c1)',
+  aria:'13,700 to 20,800 messages with 2 spines against 63,100 to 72,800 with 4.'});
+vbars('c7b',{cats:['Needed','Sent,\n2 spines','Sent,\n4 spines'],max:20,ytitle:'thousand routes',b:52,
+  series:[{name:'routes',vals:[6,10.2,17.7],labels:['6.0','9.6–10.8','17.4–18.0']}],color:(i)=> i?'var(--c2)':'var(--c1)',
+  aria:'6,000 routes needed; 9,600 to 10,800 sent with 2 spines; 17,400 to 18,000 with 4 spines.'});
+vbars('c7c',{w:560,cats:['8,000 robots, 2 spines\n(150 rounds)','16,000 robots, 4 spines\n(60 rounds)'],max:25,b:50,ytitle:'messages per move',
+  series:[{name:'Start of the run',vals:[1.4,3.7],labels:['1.4','3.7']},{name:'End of the run',vals:[8.8,21],labels:['7.8–9.8','17–25']}],
+  aria:'Messages per move rose from 1.4 to between 7.8 and 9.8 at 8,000 robots on 2 spines, and from 3.7 to between 17 and 25 at 16,000 robots on 4 spines.'});
+
+document.getElementById('t13note').textContent='We tested exactly that: 16,000 robots with the 3 s setting, twice. bgpd was stuck for 4.1 and 4.5 s and the neighbors still did not hang up, because the "I am alive" pings come from a separate helper thread. So this is a pause, not a crash: no notes move on that switch until the answer is finished.';
+})();
+</script>
+
+</body></html>
