@@ -45,10 +45,18 @@ Key commits by Ahmed Al-Khazaali. Every commit: [commits by ahmedalkhazaali](htt
 | [`70cef59`](https://github.com/Capstone-Warehouse-Robot-Mobility/FrrCapstoneProject/commit/70cef5938216a0ec64bd5e0b25724ee97b1d306e) | 2026-11-10 | Control-plane test plan and campaign scripts |
 | [`65e86d6`](https://github.com/Capstone-Warehouse-Robot-Mobility/FrrCapstoneProject/commit/65e86d66eef090dd187db734d6a32a4afd13f82d) | 2026-11-30 | Clean up and reorganize the suite by role and by architecture |
 
-## Multi-plane EVPN (team)
+## Multi-plane EVPN
 
-The multi-plane design and its measurements were built by Sanil Srivastava and Hugo; the route-churn
-model they test against (4 × spines × moves per second, against 25,000/s) is the one above.
+**Ahmed's contributions.** The multi-plane work runs on, and is judged by, these:
+
+- [`37d3baa`](https://github.com/Capstone-Warehouse-Robot-Mobility/FrrCapstoneProject/commit/37d3baa9244354b78b74cc436d9101f8988fcf1f) [`742329d`](https://github.com/Capstone-Warehouse-Robot-Mobility/FrrCapstoneProject/commit/742329d0cc7016eeb30322065ccccbf5849d7611) The route-churn model, 4 × spines per plane × moves per second ÷ planes per leaf, and the 25,000 route changes/s router limit that every plane design is compared with.
+- [`683834e`](https://github.com/Capstone-Warehouse-Robot-Mobility/FrrCapstoneProject/commit/683834ee803ae8ec9f40d5a44e0e79d6193030ff) BMP route mirroring and per-router RT-2 counting: how the planes runs measure route changes per leaf exactly.
+- [`25cb89f`](https://github.com/Capstone-Warehouse-Robot-Mobility/FrrCapstoneProject/commit/25cb89f64d8e661d9fc563710f968ebfe7df72cc) The injected-churn harness the planes runs use: thousands of hosts moving between leaves.
+- [`02eaa97`](https://github.com/Capstone-Warehouse-Robot-Mobility/FrrCapstoneProject/commit/02eaa978d832c3fb12facde1389ffe09b319fd0e) [`37d3baa`](https://github.com/Capstone-Warehouse-Robot-Mobility/FrrCapstoneProject/commit/37d3baa9244354b78b74cc436d9101f8988fcf1f) The sustained-rate (knee) method: overlapping waves of moves offered whether or not the fabric has caught up, reused by the planes sustained-move and rate-sweep runs.
+- [`b98e7f4`](https://github.com/Capstone-Warehouse-Robot-Mobility/FrrCapstoneProject/commit/b98e7f4b497512d8b2cb4aca11df6f9a54e858a5) Finding 10, which explains the robots the planes runs left on the wrong leaf above the limit; and the [Robot Move Load](reports/robot-move-load.html) analysis of how many robots each plane design carries.
+- [`65e86d6`](https://github.com/Capstone-Warehouse-Robot-Mobility/FrrCapstoneProject/commit/65e86d66eef090dd187db734d6a32a4afd13f82d) Made multi-plane its own architecture in the suite: campaign lists, results and summaries under `planes/`.
+
+**Commits by Sanil Srivastava and Hugo**, who built the planes topology and ran the measurements:
 
 | Commit | Date | Author | What |
 |---|---|---|---|
