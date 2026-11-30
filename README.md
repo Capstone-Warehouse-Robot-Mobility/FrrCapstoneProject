@@ -45,7 +45,7 @@ The lab UI opens on its **Scale limits** page, which shows these numbers for any
 Details: [docs/research/](docs/research/) (designs, measurements, slides) and
 [docs/FINDINGS.md](docs/FINDINGS.md) (multi-plane measurements).
 
-![Ten planes as tested](docs/diagrams/6-ten-planes-tested.png)
+![Ten planes as tested](docs/diagrams/5-multi-plane-evpn.png)
 
 ### FRR defects found along the way
 
