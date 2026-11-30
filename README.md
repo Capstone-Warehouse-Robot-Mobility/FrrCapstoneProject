@@ -167,8 +167,8 @@ fault scenario names in `scenarios/injected_churn.py`.
 
 ## Credits
 
-Ahmed Al-Khazaali, Sanil Srivastava and Hugo, Carleton University, with Patrice Brissette (Cisco),
-who wrote the original topotest and visualizer. The test suite follows the FRR topotest license
+A Carleton University capstone group project with Patrice Brissette (Cisco), who wrote the original
+topotest and visualizer. The test suite follows the FRR topotest license
 (ISC); the patches in `patches/` modify FRR and are GPL-2.0-or-later, as FRR is.
 
 Key commits, by topic (route churn, BMP, research, findings, multi-plane):

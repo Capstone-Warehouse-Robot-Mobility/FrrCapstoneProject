@@ -1,6 +1,6 @@
 # Ordering MAC moves by time: clock-stamped MAC mobility
 
-Research by Ahmed Al-Khazaali, November 2026. Not implemented in FRR.
+Research, November 2026. Not implemented in FRR.
 Figures: [mac-mobility-race.html](mac-mobility-race.html).
 
 ## The problem
