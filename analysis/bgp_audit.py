@@ -28,7 +28,11 @@ def host(i):
 
 def _load(path):
     try:
-        return json.loads(Path(path).read_text() or '{}')
+        path = Path(path)
+        if not path.exists() and path.with_name(path.name + '.gz').exists():
+            import gzip  # old dumps are kept compressed to save disk
+            return json.loads(gzip.decompress(path.with_name(path.name + '.gz').read_bytes()) or b'{}')
+        return json.loads(path.read_text() or '{}')
     except (OSError, ValueError):
         return None
 
@@ -57,10 +61,10 @@ def _seq(path):
 def audit(path, vteps=None, limit=3):
     path = Path(path)
     vteps = dict(VTEPS, **(vteps or {}))
-    placement = {int(i): leaf for i, leaf in json.loads((path / 'placement.json').read_text()).items()}
+    placement = {int(i): leaf for i, leaf in _load(path / 'placement.json').items()}
     by_mac = {host(i)[0]: i for i in placement}
     by_ip = {host(i)[1]: i for i in placement}
-    routers = sorted({f.name.split('.')[0] for f in path.glob('*.evpn.json')})
+    routers = sorted({f.name.split('.')[0] for f in path.glob('*.evpn.json*')})
     counts, examples = {}, {}
 
     def bad(check, router, i, **info):
