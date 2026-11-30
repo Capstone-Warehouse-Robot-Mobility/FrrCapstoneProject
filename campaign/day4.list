@@ -1,4 +1,0 @@
-softone-b 4000 2 bgp:softin-one
-softone-c 4000 2 bgp:softin-one
-soft-8k-b 8000 2 bgp:softin-spines
-soft-16k 16000 2 bgp:softin-spines

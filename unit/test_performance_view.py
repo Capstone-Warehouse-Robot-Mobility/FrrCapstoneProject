@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import capstone_paths  # noqa: E402,F401
 from performance_view import PerformanceStore
 
 

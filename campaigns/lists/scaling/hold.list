@@ -1,0 +1,9 @@
+# Route-table size (campaigns/sweep.sh): few leaves, many spines and robots, so one leaf holds as
+# many route copies as the VM allows (2 x hosts x spines). Records each leaf's bgpd and zebra
+# memory once every robot is learned, then one move of every robot.
+#
+# label    planes spines leaves hosts waves profile
+s4-h8k     1      4      2      8000  1     reference
+s8-h8k     1      8      2      8000  1     reference
+s12-h8k    1      12     2      8000  1     reference
+s12-h16k   1      12     2      16000 1     reference

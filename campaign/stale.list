@@ -1,6 +1,0 @@
-stale-400 400 2 stale:5
-stale-1k 1000 2 stale:5
-stale-2k 2000 2 stale:5
-stale-4k 4000 2 stale:5
-stale-8k 8000 2 stale:5
-stale-16k 16000 2 stale:5

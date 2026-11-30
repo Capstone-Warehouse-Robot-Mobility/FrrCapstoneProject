@@ -1,0 +1,16 @@
+# Stale-route replay: hosts move every 5 s for N rounds while every leaf's FDB is logged
+# (collectors/fdbmon.py); summarise with campaigns/summarize/stale_replay.py (campaigns/run_list.sh).
+# "talk" lines also send robot traffic from veth hosts (scenarios/talker.py).
+#
+# label        hosts  spines  scenarios               [ENV=value ...]
+stale-400      400    2       stale:5:3
+stale-1k       1000   2       stale:5:3
+stale-2k       2000   2       stale:5:3
+stale-4k       4000   2       stale:5:3
+stale-8k       8000   2       stale:5:3
+stale-16k      16000  2       stale:5:3
+stale4-4k      4000   2       stale:5:4
+talk-400       400    2       stale:5:3:360:talk5     CAPSTONE_INJECT_VETH=1
+talk-2k        2000   2       stale:5:3:360:talk30    CAPSTONE_INJECT_VETH=1
+talk-4k        4000   2       stale:5:3:360:talk30    CAPSTONE_INJECT_VETH=1
+talk-8k        8000   2       stale:5:3:360:talk30    CAPSTONE_INJECT_VETH=1

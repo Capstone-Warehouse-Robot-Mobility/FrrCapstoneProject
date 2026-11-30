@@ -22,7 +22,7 @@ const context = {
     setInterval(callback) { timers.push(callback); }, console, Date
 };
 vm.createContext(context);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '../static/mac_dad.js'), 'utf8'), context);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/static/mac_dad.js'), 'utf8'), context);
 const start = {action: 'MONITOR_START', run_id: 'test', enabled: true,
     hosts: [{host: 'host11', mac: '00:00:00:00:00:11'}], observers: ['leaf1'], output: '/tmp/test'};
 handlers.network_event(start);

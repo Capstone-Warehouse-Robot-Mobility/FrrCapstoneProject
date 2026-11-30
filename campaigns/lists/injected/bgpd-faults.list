@@ -1,0 +1,33 @@
+# bgpd and zebra faults during a move of every host (campaigns/run_list.sh).
+# Each scenario moves every injected host one leaf, disturbs the routers mid-move, then audits
+# every router's BGP, zebra and kernel tables (analysis/bgp_audit.py).
+# Run several rounds with ROUNDS=3. Scenario names are defined in scenarios/injected_churn.py.
+#
+# label            hosts  spines  scenarios                                                   [ENV=value ...]
+# Daemon restarts
+zebra-kill         4000   2       bgp:zebra-kill
+spine-kill         4000   2       bgp:spine-kill
+restart            4000   2       bgp:spine-kill,bgp:leaf-kill,gr,bgp:leaf-kill,bgp:spine-kill
+reload             4000   2       bgp:reload,bgp:none
+# Soft clears (finding 9: bgp:softin-spines)
+softin-spines      4000   2       bgp:softin-spines,bgp:softin-spines
+softin-spines-dbg  4000   2       bgpdebuglight,bgp:softin-spines,bgp:softin-spines
+softin-4sp         4000   4       bgp:softin-spines,bgp:softin-spines
+softin-8k          8000   2       bgp:softin-spines
+softin-leaf        4000   2       bgp:softin-leaf,bgp:softin-leaf,bgp:softin-leaves
+softin-one         4000   2       bgp:softin-one,bgp:softin-one
+softout            4000   2       bgp:softout-spines,bgp:softout-spines,bgp:softout-spine1
+softmix            4000   2       bgp:softout-spines,bgp:softin-spines,bgp:soft-spines
+softreconf         4000   2       bgp:softreconf-on,bgp:softin-spines,bgp:softin-spines
+# Policy and configuration changes
+policy             4000   2       bgp:none,bgp:soft-leaf,bgp:soft-spines,bgp:rt-readd,bgp:vrf-rt-readd,bgp:rt-export-readd
+reach              4000   2       bgp:vtep-unreach,bgp:peer-shut,bgp:evpn-deactivate,bgp:rmap-deny,bgp:advvni-readd
+peer-rmap          4000   2       bgp:peer-rmap,bgp:peer-rmap
+peer-flap          4000   2       bgp:peer-flap,bgp:bgp-shutdown
+rd-l3vni           4000   2       bgp:l3vni-readd,bgp:adv-ipv4-readd,bgp:rd-change
+limits             4000   2       bgp:maxpaths,bgp:maxprefix
+# Memory, tenant-VRF routes, timers and show-command stalls
+leak               4000   2       bgpleak
+vrf-split          4000   2       vrfsplit,vrfsplit,bgp:zebra-kill
+timers             8000   2       bgpdebuglight,timers:1/3,bgp:none,bgp:none
+showstall          8000   2       timers:1/3,showstall

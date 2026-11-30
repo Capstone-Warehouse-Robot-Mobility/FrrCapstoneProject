@@ -1,0 +1,9 @@
+# The proportional sweep again with BMP route mirroring (campaigns/sweep.sh): one wave in which
+# every robot moves one leaf, then the RT-2 routes each router received are counted from the BMP
+# captures. BMP costs CPU, so use these runs for route counts and ratio.list's for CPU and timing.
+#
+# label   planes spines leaves hosts waves profile
+s1-l4     1      1      4      1000  1     bmp
+s2-l8     1      2      8      2000  1     bmp
+s3-l12    1      3      12     3000  1     bmp
+s4-l16    1      4      16     4000  1     bmp

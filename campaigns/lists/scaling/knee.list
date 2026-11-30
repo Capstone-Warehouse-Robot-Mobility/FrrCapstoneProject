@@ -1,0 +1,27 @@
+# Sustained-rate ("knee") sweep (campaigns/sustained.sh). Every `period` seconds rate x period
+# random robots move, whether or not the fabric has caught up, for `waves` periods; then one final
+# wait for every leaf to be right. Below a router's ceiling its bgpd stays partly idle and the
+# final wait is short; past it bgpd is busy all the time and the backlog shows as a long final wait.
+#
+# label         planes spines leaves hosts rate period waves seed
+# 1 spine, 2 mobile leaves: few routers, so one leaf's bgpd saturates before the VM's 4 cores do
+s1-r100         1      1      2      2000  100  1      60    1
+s1-r250         1      1      2      2000  250  1      60    1
+s1-r500         1      1      2      2000  500  1      60    1
+s1-r1000        1      1      2      2000  1000 1      60    1
+s1-r1500        1      1      2      2000  1500 1      60    1
+s1-r2000        1      1      2      2000  2000 1      60    1
+# 2 spines: each move is twice the RT-2s per leaf, so the ceiling should halve
+s2-r100         1      2      2      2000  100  1      60    1
+s2-r250         1      2      2      2000  250  1      60    1
+s2-r500         1      2      2      2000  500  1      60    1
+s2-r1000        1      2      2      2000  1000 1      60    1
+s2-r1500        1      2      2      2000  1500 1      60    1
+# Repeats of the two runs that left robots wrong for good, and a second seed
+s1-r1500-rep    1      1      2      2000  1500 1      60    1
+s1-r100-rep     1      1      2      2000  100  1      60    1
+s1-r1500-s2     1      1      2      2000  1500 1      60    2
+s1-r100-s2      1      1      2      2000  100  1      60    2
+# More robots, so one wave can move more of them (higher rates)
+s1-r2000-h4k    1      1      2      4000  2000 1      60    1
+s2-r2000-h4k    1      2      2      4000  2000 1      60    1

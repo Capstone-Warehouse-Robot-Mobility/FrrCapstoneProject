@@ -1,0 +1,9 @@
+# Proportional fabric sweep (campaigns/sweep.sh): 250 robots per leaf, 1 spine per 4 leaves.
+# Every robot is learned, then moves one leaf once (bgp:none). Reference profile: no BMP, so the
+# CPU and timing numbers are clean. Feeds the Scale limits page (analysis/scaling_projection.py).
+#
+# label   planes spines leaves hosts waves profile    [ENV=value ...]
+s1-l4     1      1      4      1000  0     reference  CAPSTONE_INJECT_SCENARIOS=bgp:none
+s2-l8     1      2      8      2000  0     reference  CAPSTONE_INJECT_SCENARIOS=bgp:none
+s3-l12    1      3      12     3000  0     reference  CAPSTONE_INJECT_SCENARIOS=bgp:none
+s4-l16    1      4      16     4000  0     reference  CAPSTONE_INJECT_SCENARIOS=bgp:none

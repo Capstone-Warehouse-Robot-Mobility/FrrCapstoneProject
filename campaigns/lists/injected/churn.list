@@ -1,0 +1,13 @@
+# Route churn without faults (campaigns/run_list.sh). "-" means no scenario: the hosts just
+# move in waves. CAPSTONE_INJECT_FRACTION moves a random share per wave; CAPSTONE_INJECT_PERIOD
+# starts the next wave after that many seconds whether or not the fabric has caught up.
+# Keep runs at or below 16,000 hosts on a 6 GB VM.
+#
+# label            hosts  spines  scenarios  [ENV=value ...]
+full-4k            4000   2       -          CAPSTONE_INJECT_WAVES=4
+full-16k-4sp       16000  4       -          CAPSTONE_INJECT_WAVES=4
+random-8k          8000   2       -          CAPSTONE_INJECT_WAVES=150 CAPSTONE_INJECT_FRACTION=0.1 CAPSTONE_INJECT_SETTLE=10
+overlap-16k-1s     16000  2       -          CAPSTONE_INJECT_WAVES=120 CAPSTONE_INJECT_FRACTION=0.05 CAPSTONE_INJECT_PERIOD=1
+overlap-16k-0.25s  16000  2       -          CAPSTONE_INJECT_WAVES=240 CAPSTONE_INJECT_FRACTION=0.05 CAPSTONE_INJECT_PERIOD=0.25
+hunt-1k            1000   2       -          CAPSTONE_INJECT_WAVES=30 CAPSTONE_INJECT_FRACTION=0.3 CAPSTONE_INJECT_SETTLE=5
+soak-8k            8000   2       -          CAPSTONE_INJECT_WAVES=2000 CAPSTONE_INJECT_FRACTION=0.2 CAPSTONE_INJECT_SETTLE=5 MAXSEC=14400

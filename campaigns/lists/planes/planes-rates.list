@@ -1,0 +1,23 @@
+# label              planes spines leaves hosts rate  period waves seed
+# Rate sweep against the hardware limit of 25,000 RT-2 routes processed per second per leaf.
+# Run with:  PROFILE=bmp DAD_OFF=1 TIMEOUT=180 sh campaigns/sustained.sh campaigns/lists/planes/planes-rates.list
+# Summarise: python3 campaigns/summarize/planes_rate_summary.py
+# Each design at about 50%, 100% and 150% of its ceiling, i.e. the fabric move rate at which each leaf
+# would reach 25,000 route changes/s: 25,000 x planes / (4 x spines per plane).
+# 8,000 robots (16,000 with BMP ran out of memory on the lab VM) and half-second waves, so even 12,500
+# moves/s is a subset (sustained.sh moves at most hosts / period a second); 40 waves = 20 s of moves.
+# 1 plane, 4 spines: ceiling 1,560 moves/s
+r-p1s4-0780          1      4      8      8000 780   0.5      40    1
+r-p1s4-1560          1      4      8      8000 1560  0.5      40    1
+r-p1s4-2340          1      4      8      8000 2340  0.5      40    1
+# 1 plane, 2 spines: ceiling 3,125 moves/s
+r-p1s2-1560          1      2      8      8000 1560  0.5      40    1
+r-p1s2-3125          1      2      8      8000 3125  0.5      40    1
+r-p1s2-4690          1      2      8      8000 4690  0.5      40    1
+# 2 planes, 2 spines each: ceiling 6,250 moves/s
+r-p2s4-3125          2      4      8      8000 3125  0.5      40    1
+r-p2s4-6250          2      4      8      8000 6250  0.5      40    1
+r-p2s4-9375          2      4      8      8000 9375  0.5      40    1
+# 4 planes, 2 spines each: ceiling 12,500 moves/s
+r-p4s8-6250          4      8      8      8000 6250  0.5      40    1
+r-p4s8-12500         4      8      8      8000 12500 0.5      40    1

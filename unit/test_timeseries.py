@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import capstone_paths  # noqa: E402,F401
 from router_observer import bgp_socket_queues, parse_dplane, thread_percentages, thread_ticks, thread_waits
 from experiment_results import Assessment
 from timeseries import TimeseriesStore, build, load_curve_point

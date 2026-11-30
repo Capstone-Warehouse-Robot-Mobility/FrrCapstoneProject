@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import capstone_paths  # noqa: E402,F401
 try:
     import visualizer_server as server
 except ModuleNotFoundError:
@@ -85,7 +86,7 @@ class VisualizerTests(unittest.TestCase):
     def test_planes_tab_reads_saved_results(self):
         o = self.client.get('/bgp-faults/planes').json
         designs = {(d['planes'], d['spines_per_plane']): d for d in o['designs']}
-        self.assertEqual(designs[(2, 2)]['routes_per_leaf'], designs[(2, 2)]['model'])  # campaign/planes_measured.json
+        self.assertEqual(designs[(2, 2)]['routes_per_leaf'], designs[(2, 2)]['model'])  # results/planes/planes_measured.json
         self.assertEqual(designs[(1, 4)]['runs'], 2)
         self.assertTrue(all(r['route_changes_per_cpu_s'] > 0 for r in o['sustained']))
         self.assertEqual(o['plane_down']['victim_plane'], 1)

@@ -10,6 +10,7 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import capstone_paths  # noqa: E402,F401
 from bgp_decode import decode_update
 from bgp_capture import TcpBgpStream
 from bmp_stream import capture_session, decode_bmp, decode_captured

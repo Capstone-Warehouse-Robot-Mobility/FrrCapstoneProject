@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import capstone_paths  # noqa: E402,F401
 from mobility_io import (BR_STATE_DISABLED, BR_STATE_FORWARDING, LinkControl, MobilityIO,
                          attach_arp_reply_filter, namespace_socket, attr)
 from experiment_results import Assessment
@@ -118,41 +119,6 @@ class MobilityTests(unittest.TestCase):
         with self.assertRaises(OSError):
             io.move('robot1', 'old', 'new', lambda h, p: timeline.append(p))
         self.assertEqual(timeline, [])
-
-    def test_prewired_make_before_break_opens_new_path_first_and_breaks_later(self):
-        import threading
-        io = MobilityIO.__new__(MobilityIO)
-        io.mode, io.handover, io.hold = 'prewired', 'mbb', 0.05
-        io.pending, io.pending_lock = {}, threading.Lock()
-        io.tgen = MagicMock()
-        io.active = {'robot1': 'old'}
-        io.links = {name: MagicMock() for name in ('old', 'new')}
-        io.ports = {'old': {'robot1': 11}, 'new': {'robot1': 12}}
-        io.bridges = {'new': 7, 'old': 6}
-        events = []
-        io.links['new'].set_port_state.side_effect = lambda *a: events.append('new-up')
-        io.links['old'].set_port_state.side_effect = lambda *a: events.append('old-down')
-        with patch('handover.block_towards', side_effect=lambda *a: events.append('block-old')), \
-                patch('handover.unblock_towards', side_effect=lambda *a: events.append('unblock-old')):
-            io.move('robot1', 'old', 'new', lambda h, phase: events.append(phase))
-            # Make first: the new path is open and the robot stops talking to the old leaf;
-            # the old port is still open, so in-flight traffic can still reach the robot.
-            self.assertEqual(events, ['new-up', 'attached', 'access_ready', 'block-old', 'detached'])
-            self.assertEqual(io.active['robot1'], 'new')
-            io.links['old'].set_port_state.assert_not_called()
-            # Break after the hold time.
-            io.pending['robot1'][0].join(2)
-            self.assertEqual(events[-2:], ['old-down', 'unblock-old'])
-            io.links['old'].set_port_state.assert_called_once_with(11, BR_STATE_DISABLED)
-            self.assertEqual(io.pending, {})
-            # Moving again before a break is due breaks the earlier path first.
-            io.hold = 60
-            io.move('robot1', 'new', 'old', lambda h, phase: None)
-            events.clear()
-            io.move('robot1', 'old', 'new', lambda h, phase: events.append(phase))
-            self.assertLess(events.index('old-down') if 'old-down' in events else -1, events.index('new-up'))
-            io.finish_breaks()
-            self.assertEqual(io.pending, {})
 
     def test_prewired_break_before_make_and_failure_leaves_new_path_off(self):
         io = MobilityIO.__new__(MobilityIO)

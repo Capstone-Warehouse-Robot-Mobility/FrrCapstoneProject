@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobility Lab · Scale limits</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='experiments.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='injected.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='bgp_faults.css') }}"></head>
+<body>
+<aside class="sidebar"><a class="brand" href="/experiments"><span class="brand-icon">▦</span> MOBILITY LAB</a><div class="nav-label">WORKSPACE</div><a class="nav-item" href="/experiments">◈ <span>Control plane</span></a><a class="nav-item" href="/injected">⇶ <span>Injected churn</span></a><a class="nav-item active" href="/bgp-faults">⚠ <span>Scale limits</span></a><a class="nav-item" href="/experiments/control-plane">▤ <span>Control-plane graphs</span></a><a class="nav-item" href="/">◇ <span>Classic topology</span></a><a class="nav-item" href="/mac-dad">≋ <span>Detailed diagnostics</span></a><div class="sidebar-bottom"><span class="small-dot"></span> FRR / EVPN<br><small>robots moving between leaves</small></div></aside>
+<main>
+<header><div><div class="eyebrow">EVPN ROBOT MOBILITY</div><h1>Where does the control plane break<span class="title-dot">?</span></h1><p>Measured on this lab, projected to the project proposal's warehouses.</p></div><span id="connection" class="status-pill">Connecting</span></header>
+<div class="tabs" role="tablist">
+  <button role="tab" data-tab="proj" aria-selected="true">At scale</button>
+  <button role="tab" data-tab="moves" aria-selected="false">Continuous moves</button>
+  <button role="tab" data-tab="cost" aria-selected="false">Cost per move</button>
+  <button role="tab" data-tab="planes" aria-selected="false">Planes</button>
+  <button role="tab" data-tab="faults" aria-selected="false">bgpd faults</button>
+  <button role="tab" data-tab="inspect" aria-selected="false">Inspect a run</button>
+</div>
+
+<!-- ============ AT SCALE ============ -->
+<div id="tab-proj" class="tab-body">
+<section class="panel" id="wh-panel">
+  <div class="panel-heading"><div><h2 id="wh-headline">—</h2><p id="wh-note"></p></div>
+  <div class="run-picker proj-pickers"><label for="wh-preset">Warehouse</label><select id="wh-preset"><option value="small">Small · 100 robots</option><option value="large" selected>Large · 50,000 robots</option><option value="oneperleaf">One per leaf · 4,000 robots</option></select>
+  <label for="wh-mpm">Moves</label><select id="wh-mpm"><option value="1">1 / min</option><option value="3" selected>3 / min</option><option value="6">6 / min</option></select></div></div>
+  <div class="tiles" id="wh-tiles"></div>
+</section>
+
+<div class="legend proj-legend"><span><i class="ln solid"></i>measured range</span><span><i class="ln dash"></i>projected</span><span><i class="sw zone"></i>over the limit</span><span><i class="sw prodband"></i>production range</span><span><i class="dot wh"></i>large warehouse</span></div>
+
+<section class="panel"><div class="panel-heading"><div><h2>BGP: route changes each leaf processes per second</h2><p id="g-rt2-sub"></p></div></div>
+  <p class="takeaway" id="g-rt2-note"></p>
+  <div class="big-chart" id="g-rt2" role="img" aria-label="RT2 routes per second per leaf against number of robots"></div>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>Hardware: forwarding entries each leaf installs per second</h2><p>2 per move (MAC, and MAC+IP), however many spines.</p></div></div>
+  <p class="takeaway" id="g-fdb-note"></p>
+  <div class="big-chart" id="g-fdb" role="img" aria-label="FDB installs per second per leaf against number of robots"></div>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>BGP table: routes each leaf stores</h2><p>2 per robot, one copy from every spine.</p></div></div>
+  <p class="takeaway" id="g-hold-note"></p>
+  <div class="big-chart" id="g-hold" role="img" aria-label="Route copies per leaf against number of robots"></div>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>Hardware table: MAC addresses each leaf stores</h2><p>1 per robot, however many spines.</p></div></div>
+  <p class="takeaway" id="g-mac-note"></p>
+  <div class="big-chart" id="g-mac" role="img" aria-label="MAC entries per leaf against number of robots"></div>
+</section>
+
+<details class="panel method"><summary>Sources and assumptions</summary>
+  <p id="wh-fabric"></p>
+  <div class="table-wrap"><table id="proj-capacity"><thead><tr><th>Limit</th><th>Value</th><th>Source</th></tr></thead><tbody></tbody></table></div>
+  <p>"This computer" limits are measured on this VM's CPU; route-change counts match BMP route mirroring exactly. Production limits are published vendor measurements on specific models and releases, some several years old; the ~1M/s top-end rate is our estimate. Runs: <code>campaigns/sweep.sh</code> with <code>lists/scaling/ratio.list</code> and <code>hold.list</code>, <code>campaigns/sustained.sh</code> with <code>knee.list</code>.</p>
+</details>
+</div>
+
+<!-- ============ CONTINUOUS MOVES ============ -->
+<div id="tab-moves" class="tab-body" hidden>
+<section class="panel"><div class="panel-heading"><div><h2>Fast moves leave robots on the wrong leaf for good</h2><p>2 leaves, robots moving at a set rate for one minute, then 10 minutes to settle.</p></div></div>
+  <p class="takeaway" id="knee-note"></p>
+  <div class="legend chart-legend"><span><i class="dot ok"></i>every leaf right</span><span><i class="dot bad"></i>robots stuck on the wrong leaf</span></div>
+  <div class="big-chart" id="knee-chart"></div>
+  <p class="tab-empty" id="knee-empty">No runs yet.</p>
+  <details class="inner"><summary>All runs</summary><div class="table-wrap"><table id="knee-table"><thead><tr><th>Spines</th><th>Robots</th><th>Seed</th><th>Moves/s</th><th>UPDATEs/s per leaf</th><th>Result</th><th>Run</th></tr></thead><tbody></tbody></table></div></details>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>Does every leaf keep up?</h2><p>Every robot moves every 5 s, three times, 2 spines.</p></div><div class="run-picker"><label for="host-traffic-mode">Robots</label><select id="host-traffic-mode"><option value="silent">Silent</option><option value="traffic">Sending traffic</option></select></div></div>
+  <p class="takeaway" id="host-behind-note"></p>
+  <div class="two-col">
+    <div><h3 class="sub">Leaves caught up within 5 s</h3><div class="big-chart" id="host-stale"></div></div>
+    <div><h3 class="sub">Leaves two or more moves behind</h3><div class="big-chart" id="host-behind"></div></div>
+  </div>
+  <p class="table-note" id="host-stale-note"></p>
+  <p class="table-note" id="host-traffic-note"></p>
+  <p class="tab-empty" id="hosts-empty">No runs for this setting yet.</p>
+</section>
+
+<section class="panel" id="dad-panel" hidden><div class="panel-heading"><div><h2>Duplicate-address freeze makes moving robots lose their IP</h2><p>16 robots, 12 moves each, 10 s apart. Freeze on vs off.</p></div></div>
+  <p class="takeaway" id="dad-note"></p>
+  <div class="legend chart-legend"><span><i class="ln worst"></i>freeze on</span><span><i class="ln solid"></i>freeze off (default)</span><span><i class="sw band"></i>robots moving</span></div>
+  <div class="big-chart" id="dad-chart"></div>
+</section>
+</div>
+
+<!-- ============ COST PER MOVE ============ -->
+<div id="tab-cost" class="tab-body" hidden>
+<section class="panel" id="spine-panel"><div class="panel-heading"><div><h2>More spines cost more than their share</h2><p><span id="spine-size-note"></span></p></div><div class="run-picker" id="spine-picker" hidden><label for="spine-hosts">Robots</label><select id="spine-hosts" aria-label="Number of robots"></select></div></div>
+  <div id="spine-metrics" class="check-list" role="group" aria-label="What to plot"></div>
+  <p id="spine-summary" class="takeaway"></p>
+  <div class="legend chart-legend"><span><i class="ln solid"></i>measured</span><span><i class="ln dash"></i>if it grew in step with spines</span></div>
+  <div class="big-chart" id="spine-chart" role="img" aria-label="Cost against number of spines"></div>
+  <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="spine-table"><thead></thead><tbody></tbody></table></div></details>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>Routes vs UPDATE messages, per leaf</h2><p>One move of every robot, 250 robots per leaf, 4 leaves per spine.</p></div></div>
+  <p class="takeaway" id="g-msgs-note"></p>
+  <div class="legend chart-legend"><span><i class="sq off"></i>RT2 routes</span><span><i class="sq on"></i>UPDATE messages</span></div>
+  <div class="big-chart" id="g-msgs"></div>
+</section>
+
+<section class="panel" id="pack-wrap" data-has="no" hidden><div class="panel-heading"><div><h2>Each UPDATE carries fewer routes as spines are added</h2><p>4,000 robots, one move each.</p></div></div>
+  <div class="big-chart" id="pack-chart"></div>
+  <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="pack-table"><thead><tr><th>Spines</th><th>Sessions</th><th>Route copies</th><th>UPDATEs</th><th>Routes per UPDATE</th><th>Move took</th></tr></thead><tbody></tbody></table></div></details>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>More robots: cost grows in a straight line</h2><p>2 spines, every robot moving once.</p></div></div>
+  <p class="takeaway" id="robot-routes-note"></p>
+  <div class="two-col">
+    <div><h3 class="sub">Routes (BMP)</h3><div class="legend chart-legend"><span><i class="sq off"></i>advertised</span><span><i class="sq on"></i>withdrawn</span></div><div class="big-chart" id="robot-routes"></div></div>
+    <div><h3 class="sub">UPDATE messages</h3><div class="big-chart" id="robot-msgs"></div><p class="table-note" id="robot-msgs-note"></p></div>
+  </div>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><h2>BMP monitoring cost</h2><p>Same moves with BMP route mirroring off and on.</p></div></div>
+  <p class="takeaway" id="bmp-note"></p>
+  <div class="legend chart-legend"><span><i class="sq off"></i>BMP off</span><span><i class="sq on"></i>BMP on</span></div>
+  <div class="two-col">
+    <div><h3 class="sub">bgpd CPU per move</h3><div class="big-chart" id="bmp-cpu"></div></div>
+    <div><h3 class="sub">Time until every leaf is right</h3><div class="big-chart" id="bmp-conv"></div></div>
+  </div>
+  <p class="tab-empty" id="bmp-empty">No BMP runs yet.</p>
+</section>
+
+<details class="panel method"><summary>Timer and batching experiments</summary>
+  <div id="mrai-wrap" data-has="no">
+    <h3 class="sub">Waiting between UPDATEs (advertisement interval), 4,000 robots</h3>
+    <p class="takeaway" id="robot-wait-summary"></p>
+    <div class="legend chart-legend"><span><i class="ln solid"></i>4 spines</span><span><i class="ln worst"></i>6 spines</span></div>
+    <div class="three-col">
+      <div><h3 class="sub">UPDATE messages</h3><div class="big-chart" id="mrai-msgs"></div></div>
+      <div><h3 class="sub">Seconds to converge</h3><div class="big-chart" id="mrai-time"></div></div>
+      <div><h3 class="sub">bgpd CPU seconds</h3><div class="big-chart" id="mrai-cpu"></div></div>
+    </div>
+    <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="mrai-table"><thead><tr><th>Spines</th><th>Wait</th><th>UPDATEs</th><th>Routes per UPDATE</th><th>Route copies</th><th>Converged</th><th>bgpd CPU</th></tr></thead><tbody></tbody></table></div></details>
+    <p class="tab-empty" id="mrai-empty">No runs yet.</p>
+  </div>
+  <h3 class="sub">Moving part of the robots, 4,000 in the fabric</h3>
+  <div class="two-col">
+    <div><h3 class="sub">Routes per robot moved</h3><div class="big-chart" id="batch-routes"></div></div>
+    <div><h3 class="sub">UPDATEs per robot moved</h3><div class="big-chart" id="batch-msgs"></div></div>
+  </div>
+  <p class="table-note" id="batch-note"></p>
+  <p class="tab-empty" id="batch-empty">No runs yet.</p>
+  <h3 class="sub">Does a 1 s timer reduce duplicate-MAC flags? (12 rounds, 5 s apart)</h3>
+  <p class="table-note" id="robot-dad-wait-status"></p>
+  <div class="legend chart-legend"><span><i class="ln solid"></i>0 s timer</span><span><i class="ln worst"></i>1 s timer</span></div>
+  <div class="two-col">
+    <div><h3 class="sub">400 robots</h3><div class="big-chart" id="robot-dad-wait-400"></div></div>
+    <div><h3 class="sub">2,000 robots</h3><div class="big-chart" id="robot-dad-wait-2000"></div></div>
+  </div>
+  <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="robot-dad-wait-table"><thead><tr><th>Robots</th><th>Timer</th><th>Repeat</th><th>UPDATEs</th><th>bgpd CPU (s)</th><th>Settled (s)</th><th>Peak flags</th><th>Run</th></tr></thead><tbody></tbody></table></div></details>
+  <h3 class="sub">Staggered moves (10 groups, one per second)</h3>
+  <p class="table-note" id="staggered-dad-status"></p>
+  <div class="big-chart" id="staggered-dad-flags"></div>
+  <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="staggered-dad-table"><thead><tr><th>Robots</th><th>Timer</th><th>Repeat</th><th>Moves/s</th><th>Peak flags</th><th>UPDATEs</th><th>CPU (s)</th><th>Settled (s)</th><th>Run</th></tr></thead><tbody></tbody></table></div></details>
+</details>
+</div>
+
+<!-- ============ PLANES ============ -->
+<div id="tab-planes" class="tab-body" hidden>
+<section class="panel"><div class="panel-heading"><div><h2>Splitting robots into planes divides each leaf's work</h2><p>Same robots and robot leaves, split into independent EVPN planes; each robot belongs to one plane. One move of every robot, routes counted with BMP.</p></div></div>
+  <p class="takeaway" id="pl-burst-note"></p>
+  <div class="two-col">
+    <div><h3 class="sub">Route changes per leaf</h3><div class="legend chart-legend"><span><i class="sq off"></i>model: 4 × robots per plane × spines per plane</span><span><i class="sq on"></i>measured</span></div><div class="big-chart" id="pl-routes"></div></div>
+    <div><h3 class="sub">Leaf bgpd CPU for the move</h3><div class="big-chart" id="pl-cpu"></div></div>
+  </div>
+  <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="pl-burst-table"><thead><tr><th>Design</th><th>Robots</th><th>Route changes per leaf</th><th>UPDATEs per leaf</th><th>Leaf bgpd CPU</th><th>Leaf zebra CPU</th><th>Spine bgpd CPU</th><th>Converged</th><th>Leaf bgpd memory</th><th>All correct</th></tr></thead><tbody></tbody></table></div></details>
+  <p class="tab-empty" id="pl-burst-empty">No runs yet: <code>sh campaigns/sweep.sh campaigns/lists/planes/planes-bmp.list</code>, then <code>planes_summary.py</code>.</p>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>Continuous moves: how busy the busiest leaf gets</h2><p>2,000 robots moving for 60 s at a set rate, then every robot checked on every leaf.</p></div></div>
+  <p class="takeaway" id="pl-busy-note"></p>
+  <div class="legend chart-legend"><span><i class="sq off"></i>1,000 moves/s</span><span><i class="sq on"></i>1,500 moves/s</span><span>(one small plane alone: 100 and 150 moves/s)</span></div>
+  <div class="big-chart" id="pl-busy"></div>
+  <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="pl-busy-table"><thead><tr><th>Design</th><th>Routers</th><th>Moves/s offered</th><th>Achieved</th><th>Route changes per leaf per s</th><th>Busiest leaf bgpd</th><th>Caught up after</th><th>Robots stuck</th><th>Run</th></tr></thead><tbody></tbody></table></div></details>
+  <p class="tab-empty" id="pl-busy-empty">No runs yet: <code>sh campaigns/sustained.sh campaigns/lists/planes/planes-ctl.list</code>, then <code>planes_stuck_summary.py</code>.</p>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>One plane fails, the others do not notice</h2><p id="pl-down-sub">Every spine of one plane stopped mid-move, then started again.</p></div></div>
+  <p class="takeaway" id="pl-down-note"></p>
+  <div class="legend chart-legend"><span><i class="sq off"></i>healthy plane</span><span><i class="sq on"></i>plane whose spines were stopped</span></div>
+  <div class="big-chart" id="pl-down"></div>
+  <details class="inner"><summary>Numbers</summary><div class="table-wrap"><table id="pl-down-table"><thead><tr><th>Plane</th><th>Spines stopped</th><th>Move finished</th><th>Lowest correct while down</th><th>Correct again after spines returned</th><th>Leaf bgpd CPU (mean)</th></tr></thead><tbody></tbody></table></div>
+    <p class="table-note" id="pl-spin-note"></p></details>
+  <p class="tab-empty" id="pl-down-empty">No run yet: an injected run with planes and <code>CAPSTONE_INJECT_SCENARIOS=plane-down</code>.</p>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>At warehouse scale</h2><p>Route changes each leaf must process per second: 4 per move × spines per plane × the plane's share of the moves.</p></div>
+  <div class="run-picker"><label for="pl-robots">Robots</label><select id="pl-robots"><option value="10000">10,000</option><option value="50000" selected>50,000</option></select><label for="pl-every">Each moves every</label><select id="pl-every"><option value="60">60 s</option><option value="10" selected>10 s</option></select></div></div>
+  <p class="takeaway" id="pl-scale-note"></p>
+  <div class="table-wrap"><table id="pl-scale-table"><thead><tr><th>Design</th><th>Route changes per leaf per s</th><th>FRR leaf, this lab's rate</th><th>Production route processor (62,639/s)</th></tr></thead><tbody></tbody></table></div>
+  <p class="table-note" id="pl-scale-foot"></p>
+</section>
+</div>
+
+<!-- ============ BGPD FAULTS ============ -->
+<div id="tab-faults" class="tab-body" hidden>
+<section class="panel" id="overview-panel"><div class="panel-heading"><div><h2>Operator commands that left wrong routes</h2><p>One command run against bgpd during a move of every robot, then every router audited.</p></div></div>
+  <div class="legend chart-legend"><span><i class="sq track"></i>tries</span><span><i class="sq on"></i>ended with wrong routes</span></div>
+  <div class="big-chart" id="ov-faults"></div>
+  <p class="table-note" id="ov-clean"></p>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>Soft inbound clear: likelier with more robots</h2><p>On both spines during a move, 2 spines (Finding 9).</p></div></div>
+  <div class="big-chart" id="ov-hosts"></div>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>Delays, no wrong routes</h2><p>A large show command stalls bgpd; host routes briefly point at two leaves.</p></div></div>
+  <div class="two-col">
+    <div><h3 class="sub">Seconds one show command held bgpd</h3><div class="big-chart" id="ov-stall"></div></div>
+    <div><h3 class="sub">Routes split across two leaves</h3><div id="ov-split" class="ov-stats"></div></div>
+  </div>
+</section>
+</div>
+
+<!-- ============ INSPECT ============ -->
+<div id="tab-inspect" class="tab-body" hidden>
+<div class="toolbar"><div class="run-picker"><label for="run-select">Run</label><select id="run-select" aria-label="Select run"><option>No fault runs yet</option></select></div><span id="run-description" class="muted"></span></div>
+<div class="workspace">
+<div class="results-column">
+<section class="panel"><div class="panel-heading"><div><h2 id="check-title">—</h2><p id="check-command"></p></div><span id="verdict" class="verdict"></span></div>
+  <div id="checks" class="check-list" role="group" aria-label="Checks in this run"></div>
+  <p id="summary" class="takeaway"></p>
+  <div class="fabric" id="fabric" role="img" aria-label="Fabric diagram showing which routers hold wrong routes"></div>
+  <div class="legend fabric-legend"><span><i class="sw ok"></i>correct</span><span><i class="sw bad"></i>wrong routes</span><span><i class="sw trig"></i>fault applied</span></div>
+  <div class="facts" id="facts"></div>
+  <details class="inner" id="problem-panel" hidden><summary>What is wrong, per router</summary>
+    <div class="table-wrap"><table id="problem-table"><thead></thead><tbody></tbody></table></div>
+    <ul id="examples" class="example-list"></ul></details>
+</section>
+</div>
+<aside class="controls panel"><div class="panel-heading"><div><div class="eyebrow">RUN CONTROLS</div><h2>Try a fault</h2></div><span class="control-icon">⚠</span></div><form id="settings">
+<label>Fault<select id="f-fault"></select></label>
+<p id="fault-command" class="control-note"></p>
+<div class="field-pair"><label>Robots<input id="f-hosts" type="number" min="100" max="16000" step="4" value="4000" required></label><label>Spines<select id="f-spines"><option>2</option><option>4</option></select></label></div>
+<label>Tries on the same fabric<select id="f-tries"><option>1</option><option>2</option><option>3</option></select></label>
+<button id="start" type="submit" class="button primary">Start run <span>↗</span></button><button id="stop" type="button" class="button stop" disabled>Stop run</button>
+<p id="request-status" role="status" class="control-note">About 4 minutes at 4,000 robots.</p></form>
+<div class="run-health"><div class="eyebrow">LAB STATUS</div><div><span>Test</span><strong id="h-state">—</strong></div><div><span>Memory available</span><strong id="h-mem">—</strong></div></div>
+</aside></div>
+</div>
+</main><script src="{{ url_for('static', filename='bgp_faults.js') }}"></script></body></html>

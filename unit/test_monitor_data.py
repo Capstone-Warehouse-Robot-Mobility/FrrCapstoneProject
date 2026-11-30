@@ -6,6 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import capstone_paths  # noqa: E402,F401
 from fdb_listener import (RTM_DELNEIGH, RTM_DELLINK, RTM_NEWLINK, RTM_NEWNEIGH, attributes,
                           decode_fdb, is_location_free, messages, update_links)
 from evpn_monitor import selected_entry

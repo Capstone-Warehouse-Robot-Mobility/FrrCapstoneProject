@@ -1,0 +1,17 @@
+# Multi-plane route counts (campaigns/sweep.sh): every host moves one leaf once with BMP route
+# mirroring on, then the RT-2 routes each router received are counted. Summarise with
+# campaigns/summarize/planes_summary.py; results/planes/planes_measured.json is a saved copy.
+# Spines and leaves are totals across all planes.
+#
+# label  planes spines leaves hosts waves profile [ENV=value ...]
+# Same 8,000 hosts and 8 robot leaves in every row; only the partitioning changes.
+# p1-s2 is the control: one plane with the same 2 spines per leaf as the planes rows.
+# Expected route changes per leaf for one move of every host: 4 x hosts per plane x spines per plane.
+p1-s4-a  1 4 8 8000  1 bmp CAPSTONE_VERIFY_FINAL=1
+p1-s2-a  1 2 8 8000  1 bmp CAPSTONE_VERIFY_FINAL=1
+p2-s4-a  2 4 8 8000  1 bmp CAPSTONE_VERIFY_FINAL=1
+p4-s8-a  4 8 8 8000  1 bmp CAPSTONE_VERIFY_FINAL=1
+p1-s4-b  1 4 8 8000  1 bmp CAPSTONE_VERIFY_FINAL=1
+p1-s2-b  1 2 8 8000  1 bmp CAPSTONE_VERIFY_FINAL=1
+p2-s4-b  2 4 8 8000  1 bmp CAPSTONE_VERIFY_FINAL=1
+p4-s8-b  4 8 8 8000  1 bmp CAPSTONE_VERIFY_FINAL=1
