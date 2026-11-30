@@ -151,6 +151,28 @@ def _learn(node, hosts, workdir, tag):
     node.cmd_raises('ip -batch {}'.format(neigh))
 
 
+def _speak_stuck(tgen, leaves, vteps, placement, workdir, tag, timeout=120):
+    """A real robot keeps sending frames. Learn every still-wrong host once more on the leaf where it
+    really is (as its next frame would) and time whether the fabric then recovers. Separates a
+    protocol state that a silent host cannot leave from one that traffic does not repair either."""
+    wrong, _ = _identity(tgen, leaves, vteps, placement)
+    ids = sorted({i for bad in wrong.values() for i, _ in bad})
+    for leaf in leaves:
+        batch = [host(i) for i in ids if placement[i] == leaf]
+        if batch:
+            _learn(tgen.gears[leaf], batch, workdir, 'speak-{}-{}'.format(tag, leaf))
+    t1, left, fixed = time.monotonic(), None, None
+    while time.monotonic() - t1 < timeout:
+        again, _ = _identity(tgen, leaves, vteps, placement)
+        left = {leaf: len(b) for leaf, b in again.items()}
+        if not again:
+            fixed = round(time.monotonic() - t1, 2)
+            break
+        time.sleep(3)
+    return dict(hosts=len(ids), fixed_after_s=fixed, still_wrong=left,
+                dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves})
+
+
 def _stuck_dump(tgen, leaves, vteps, placement, path, limit=12):
     """Which hosts are wrong where, with zebra's and bgpd's view of each (written on a timeout)."""
     leaf_of = {ip: leaf for leaf, ip in vteps.items()}
@@ -175,6 +197,11 @@ def _stuck_dump(tgen, leaves, vteps, placement, path, limit=12):
             if fdb.get(mac) != at or not n_ or not n_[1] or n_[0] != mac:
                 bad.append((leaf, i, at, fdb.get(mac), n_))
     out.append('{} wrong (observer, host, expected leaf, fdb says, neigh)'.format(len(bad)))
+    # The list above also counts a leftover injected neighbor on the old leaf. The bridge itself
+    # forwarding a robot to the wrong place (a local entry on the old leaf, or a remote entry on
+    # the true one) is what makes the robot unreachable:
+    wrong, _ = _identity(tgen, leaves, vteps, placement)
+    out.append('forwarding wrong: {} hosts'.format(len({i for b in wrong.values() for i, _ in b})))
     out += [repr(b) for b in bad]
     for leaf, i, at, _, _ in bad[:limit]:
         mac, ip = host(i)
@@ -348,8 +375,11 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         split_samples = [] if profile else None
         if wait:
             converged = _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0, split_samples)
+            speak = None
             if converged is None:
                 _stuck_dump(tgen, leaves, vteps, placement, Path(out_dir or workdir) / 'stuck-wave{}.txt'.format(index))
+                if os.environ.get('CAPSTONE_INJECT_SPEAK_STUCK') == '1':
+                    speak = _speak_stuck(tgen, leaves, vteps, placement, workdir, 'w{}'.format(index))
             if record:
                 record('inject', phase='wave_converged', wave=index, seconds=converged)
             if sampling:
@@ -375,7 +405,7 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
                       bgpd_cpu_seconds=round(sum(c['bgpd'] or 0 for c in cpu.values()), 2),
                       zebra_cpu_seconds=round(sum(c['zebra'] or 0 for c in cpu.values()), 2),
                       cpu=cpu, rss_kb=rss, dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves},
-                      progress=samples)
+                      progress=samples, speak_stuck=speak if wait else None)
         if profile:
             # (seconds into the wave, host routes pointing at two VTEPs, host routes) on the first leaf
             result['split_routes'] = (split_samples or []) + [('end',) + _split_routes(tgen.gears[leaves[0]])]

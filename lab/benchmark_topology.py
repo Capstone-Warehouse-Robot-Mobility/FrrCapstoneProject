@@ -164,10 +164,20 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
             # memory. Past the limit FRR drops old copies and reports the loss.
             lines.append(f' bmp mirror buffer-limit {MIRROR_BUFFER_BYTES}')
     lines += [' address-family ipv4 unicast', f'  network {lo}/32', '  neighbor fabric activate',
-              ' exit-address-family', ' address-family l2vpn evpn', '  neighbor fabric activate']
+              ' exit-address-family', ' address-family l2vpn evpn']
+    overlay = int(os.environ.get('CAPSTONE_OVERLAY_SPINES') or 0)
+    if leaf and overlay:
+        # Research option: EVPN sessions to the first N spines only (route-server style); the
+        # underlay still uses every spine. A leaf then gets N copies of a route, not one per spine.
+        lines += [f'  neighbor eth-{peer} activate' for peer in sorted(spines, key=lambda s: int(s[5:]))[:overlay]]
+    else:
+        lines += ['  neighbor fabric activate']
     if leaf:
         vni = leaves[name]['l2vni']
-        lines += ['  advertise-all-vni', f'  vni {vni}', f'   rd {lo}:{vni}',
+        # Research option: one RD for the VNI on every leaf, so a host's MAC/IP route is the same
+        # NLRI wherever it is: the new leaf's advertisement replaces the old one at each spine.
+        rd = f'65000:{vni}' if os.environ.get('CAPSTONE_SHARED_RD') == '1' else f'{lo}:{vni}'
+        lines += ['  advertise-all-vni', f'  vni {vni}', f'   rd {rd}',
                   f'   route-target import {tag(vni)}', f'   route-target export {tag(vni)}', '  exit-vni']
         freeze = os.environ.get('CAPSTONE_DAD_FREEZE')
         if os.environ.get('CAPSTONE_DAD_OFF') == '1':

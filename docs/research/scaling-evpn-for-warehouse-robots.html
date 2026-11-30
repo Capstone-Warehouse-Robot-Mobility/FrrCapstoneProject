@@ -1,0 +1,290 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Scaling EVPN for Warehouse Robots</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: one column. Problem → how a move travels → two changes → combined → what's new. */
+:root {
+  --bg: #f5f7fa; --surface: #ffffff; --fg: #1c2633; --muted: #5f6d80; --line: #d9e0ea;
+  --accent: #2f6fde; --accent-soft: #e5edfc; --good: #15805e; --good-soft: #e2f4ec;
+  --bad: #c03a30; --bad-soft: #fbe8e6; --warm: #b8650f; --warm-soft: #fcefe0; --faint: #c3ccd8;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10151c; --surface: #18202a; --fg: #e7ecf3; --muted: #9ba8b9; --line: #2b3645;
+  --accent: #7ba8ff; --accent-soft: #1f2d47; --good: #4fc89e; --good-soft: #173328;
+  --bad: #ff8b80; --bad-soft: #3a1f1d; --warm: #f0a65a; --warm-soft: #3a2a17; --faint: #3a4656; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #10151c; --surface: #18202a; --fg: #e7ecf3; --muted: #9ba8b9; --line: #2b3645;
+  --accent: #7ba8ff; --accent-soft: #1f2d47; --good: #4fc89e; --good-soft: #173328;
+  --bad: #ff8b80; --bad-soft: #3a1f1d; --warm: #f0a65a; --warm-soft: #3a2a17; --faint: #3a4656; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 16px/1.55 var(--body); }
+.wrap { max-width: 820px; margin: 0 auto; padding-block: 36px 60px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 20px; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.2; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 5vw, 40px); }
+h2 { font-size: 22px; }
+h3 { font-size: 13px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); font-family: var(--body); font-weight: 650; }
+p { margin: 0; }
+.sub { color: var(--muted); }
+.eyebrow { font: 650 12px/1 var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.card.one { border: 2px solid var(--accent); }
+.card.two { border: 2px solid var(--warm); }
+.card.three { border: 2px solid var(--good); }
+.tag.g { background: var(--good-soft); color: var(--good); }
+.bar.g { background: var(--good); }
+.tag { display: inline-block; font: 650 12px/1 var(--body); padding: 5px 9px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); margin-left: 8px; vertical-align: middle; }
+.tag.w { background: var(--warm-soft); color: var(--warm); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.cols > div { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; }
+svg { display: block; width: 100%; height: auto; }
+svg text { font-family: var(--body); fill: var(--fg); }
+.rows { display: flex; flex-direction: column; gap: 10px; }
+.row { display: grid; grid-template-columns: 220px 1fr 100px; gap: 12px; align-items: center; }
+.row .lab { font-size: 14.5px; }
+.row .lab small { display: block; color: var(--muted); font-size: 12.5px; }
+.track { height: 16px; background: var(--bg); border-radius: 99px; overflow: hidden; }
+.bar { height: 100%; border-radius: 99px; background: var(--accent); }
+.bar.ok { background: var(--good); } .bar.bad { background: var(--bad); } .bar.w { background: var(--warm); }
+.val { font-variant-numeric: tabular-nums; font-weight: 650; text-align: right; }
+.formula { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-weight: 600; }
+.chip { background: var(--accent-soft); color: var(--accent); padding: 6px 11px; border-radius: 9px; }
+.chip.w { background: var(--warm-soft); color: var(--warm); }
+.x { color: var(--muted); }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 650; color: var(--muted); font-size: 12.5px; text-transform: uppercase; letter-spacing: .05em; }
+tr:last-child td { border-bottom: 0; }
+.kind { display: inline-block; font: 650 12px/1 var(--body); padding: 4px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+.note { font-size: 13.5px; color: var(--muted); }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 600px) { .cols { grid-template-columns: 1fr; } .row { grid-template-columns: 1fr 90px; } .row .track { grid-column: 1 / -1; grid-row: 2; } }
+</style>
+
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:8px">
+    <div class="eyebrow">FRR capstone · warehouse robot mobility</div>
+    <h1>Scaling EVPN for warehouse robots</h1>
+    <p class="sub">Today every robot move costs every leaf. Three changes to the BGP EVPN overlay cut that cost by 40× or more.</p>
+  </header>
+
+  <section class="card">
+    <h2>The problem</h2>
+    <div class="formula">
+      <span>RT2 updates per leaf =</span>
+      <span class="chip">moves/s, whole warehouse</span><span class="x">×</span>
+      <span class="chip w">2 routes</span><span class="x">×</span>
+      <span class="chip w">2 (add + remove)</span><span class="x">×</span>
+      <span class="chip">spines</span>
+    </div>
+    <p>Large warehouse: 50,000 robots, 200 leaves, 4 spines, 3 moves per robot per minute = 2,500 moves/s. BMP counts in our FRR lab match this formula exactly.</p>
+    <div class="rows">
+      <div class="row"><span class="lab">FRR in our lab<small>measured</small></span><div class="track"><div class="bar" style="width:3%"></div></div><span class="val">4,000/s</span></div>
+      <div class="row"><span class="lab">Each leaf must process</span><div class="track"><div class="bar bad" style="width:30%"></div></div><span class="val">40,000/s</span></div>
+      <div class="row"><span class="lab">Production router<small>published</small></span><div class="track"><div class="bar ok" style="width:100%"></div></div><span class="val">63k–133k/s</span></div>
+    </div>
+    <p>A leaf serves 250 robots but processes the moves of all 50,000, so its load grows with the whole warehouse. The blue factor is what <b>tracking zones</b> fix; the orange factors are what <b>one update per move</b> fixes.</p>
+  </section>
+
+  <section class="card">
+    <h2>How a move travels today</h2>
+    <svg viewBox="0 0 660 250" role="img" aria-label="Robot joins leaf 4; leaf 4 sends two routes to the spines; the old leaf 3 sends two withdrawals; spines copy everything to every leaf">
+      <rect x="250" y="10" width="160" height="30" rx="6" style="fill:var(--surface);stroke:var(--fg)"/><text x="330" y="30" text-anchor="middle" font-size="13" font-weight="600">spines</text>
+      <g style="fill:var(--surface);stroke:var(--faint)">
+        <rect x="20" y="160" width="70" height="28" rx="5"/><rect x="110" y="160" width="70" height="28" rx="5"/><rect x="470" y="160" width="70" height="28" rx="5"/><rect x="560" y="160" width="70" height="28" rx="5"/>
+      </g>
+      <rect x="200" y="160" width="70" height="28" rx="5" style="fill:var(--bad-soft);stroke:var(--bad)"/>
+      <rect x="290" y="160" width="70" height="28" rx="5" style="fill:var(--accent-soft);stroke:var(--accent)"/>
+      <rect x="380" y="160" width="70" height="28" rx="5" style="fill:var(--surface);stroke:var(--faint)"/>
+      <text x="55" y="179" text-anchor="middle" font-size="12">leaf 1</text><text x="145" y="179" text-anchor="middle" font-size="12">leaf 2</text><text x="235" y="179" text-anchor="middle" font-size="12" font-weight="600">leaf 3 (old)</text><text x="325" y="179" text-anchor="middle" font-size="12" font-weight="600">leaf 4 (new)</text><text x="415" y="179" text-anchor="middle" font-size="12">leaf 5</text><text x="505" y="179" text-anchor="middle" font-size="12">…</text><text x="595" y="179" text-anchor="middle" font-size="12">leaf 200</text>
+      <line x1="325" y1="160" x2="325" y2="44" style="stroke:var(--accent)" stroke-width="3"/><path d="M319 50 L325 40 L331 50 Z" style="fill:var(--accent)"/>
+      <text x="335" y="110" font-size="12" style="fill:var(--accent)">2 routes</text>
+      <line x1="245" y1="160" x2="300" y2="44" style="stroke:var(--bad)" stroke-width="2.5" stroke-dasharray="5 4"/>
+      <text x="200" y="110" font-size="12" style="fill:var(--bad)">2 withdrawals</text>
+      <g style="stroke:var(--faint)" stroke-width="2">
+        <line x1="290" y1="40" x2="55" y2="158"/><line x1="295" y1="40" x2="145" y2="158"/><line x1="365" y1="40" x2="415" y2="158"/><line x1="370" y1="40" x2="505" y2="158"/><line x1="375" y1="40" x2="595" y2="158"/>
+      </g>
+      <text x="470" y="90" font-size="12" style="fill:var(--muted)">all 4 updates, to every leaf,</text>
+      <text x="470" y="106" font-size="12" style="fill:var(--muted)">once through every spine</text>
+      <circle cx="325" cy="222" r="8" style="fill:var(--fg)"/><text x="342" y="227" font-size="12">robot joins an access point on leaf 4</text>
+    </svg>
+    <p>The <b>fleet controller</b> (the warehouse server that sends robots their tasks and receives their status) then reaches the robot through its own leaf, which tunnels straight to leaf 4.</p>
+  </section>
+
+  <section class="card one">
+    <h2>1 · Tracking zones <span class="tag">architecture change</span></h2>
+    <p>Split the warehouse into zones of neighbouring access points. Each zone is its own EVPN domain with a <b>zone gateway</b>, a leaf that stands in for all of the zone's robots. A move inside a zone is not news outside it.</p>
+    <svg viewBox="0 0 660 290" role="img" aria-label="Two zones each with a gateway and leaves; a move inside zone 1 stays inside; the controller's leaf only knows robot 17 is behind zone 1's gateway">
+      <rect x="230" y="8" width="200" height="34" rx="7" style="fill:var(--surface);stroke:var(--fg)"/><text x="330" y="30" text-anchor="middle" font-size="13" font-weight="600">fleet controller's leaf</text>
+      <line x1="300" y1="42" x2="160" y2="105" style="stroke:var(--faint)" stroke-width="2"/><line x1="360" y1="42" x2="495" y2="105" style="stroke:var(--faint)" stroke-width="2"/>
+      <text x="330" y="78" text-anchor="middle" font-size="12" style="fill:var(--muted)">only knows: robot 17 → zone 1 gateway</text>
+      <rect x="10" y="95" width="310" height="185" rx="12" style="fill:var(--accent-soft);stroke:var(--accent)"/>
+      <rect x="340" y="95" width="310" height="185" rx="12" style="fill:var(--good-soft);stroke:var(--good)"/>
+      <rect x="105" y="105" width="110" height="30" rx="6" style="fill:var(--surface);stroke:var(--accent)" stroke-width="2"/><text x="160" y="125" text-anchor="middle" font-size="13" font-weight="600">zone 1 gateway</text>
+      <rect x="440" y="105" width="110" height="30" rx="6" style="fill:var(--surface);stroke:var(--good)" stroke-width="2"/><text x="495" y="125" text-anchor="middle" font-size="13" font-weight="600">zone 2 gateway</text>
+      <g style="fill:var(--surface);stroke:var(--faint)">
+        <rect x="25" y="200" width="60" height="26" rx="5"/><rect x="100" y="200" width="60" height="26" rx="5"/><rect x="175" y="200" width="60" height="26" rx="5"/><rect x="250" y="200" width="60" height="26" rx="5"/>
+        <rect x="355" y="200" width="60" height="26" rx="5"/><rect x="430" y="200" width="60" height="26" rx="5"/><rect x="505" y="200" width="60" height="26" rx="5"/><rect x="580" y="200" width="60" height="26" rx="5"/>
+      </g>
+      <text x="55" y="218" text-anchor="middle" font-size="12">leaf</text><text x="130" y="218" text-anchor="middle" font-size="12">leaf</text><text x="205" y="218" text-anchor="middle" font-size="12">leaf</text><text x="280" y="218" text-anchor="middle" font-size="12">leaf</text>
+      <text x="385" y="218" text-anchor="middle" font-size="12">leaf</text><text x="460" y="218" text-anchor="middle" font-size="12">leaf</text><text x="535" y="218" text-anchor="middle" font-size="12">leaf</text><text x="610" y="218" text-anchor="middle" font-size="12">leaf</text>
+      <circle cx="130" cy="252" r="7" style="fill:var(--fg)"/><line x1="140" y1="252" x2="195" y2="252" style="stroke:var(--fg)" stroke-width="2.5"/><path d="M195 246 L206 252 L195 258 Z" style="fill:var(--fg)"/>
+      <text x="165" y="273" text-anchor="middle" font-size="12">robot 17 moves inside zone 1</text>
+      <path d="M205 200 L170 140" style="stroke:var(--accent);fill:none" stroke-width="2.5" stroke-dasharray="6 4"/>
+      <text x="212" y="168" font-size="11" style="fill:var(--accent)">update stays in zone 1</text>
+      <text x="495" y="165" text-anchor="middle" font-size="12" style="fill:var(--muted)">hears nothing</text>
+    </svg>
+    <div class="cols">
+      <div><h3>How a message travels</h3><ul>
+        <li><b>Move inside a zone:</b> the update reaches only that zone's leaves and gateway.</li>
+        <li><b>Controller → robot:</b> the controller's leaf sends to the zone gateway, which forwards to the robot's leaf.</li>
+        <li><b>Move between zones:</b> the new zone's gateway advertises the robot and the old one withdraws it.</li>
+      </ul></div>
+      <div><h3>Why it works</h3><ul>
+        <li>A leaf's load depends on its zone, not the warehouse: a bigger warehouse adds zones, not load.</li>
+        <li>Built from standard EVPN: the interconnect gateway of RFC 9014, used today between data centers.</li>
+        <li>Mobile networks work this way too: a handover updates the local anchor, not the whole core.</li>
+      </ul></div>
+    </div>
+    <div class="rows">
+      <div class="row"><span class="lab">Each leaf today</span><div class="track"><div class="bar bad" style="width:100%"></div></div><span class="val">40,000/s</span></div>
+      <div class="row"><span class="lab">10 zones of 20 leaves</span><div class="track"><div class="bar" style="width:10%"></div></div><span class="val">4,000/s</span></div>
+    </div>
+    <p class="note">Draw zone edges where robots rarely cross (aisle ends, chokepoints). With 500 access points per zone, about 1 move in 20 crosses a zone edge.</p>
+  </section>
+
+  <section class="card two">
+    <h2>2 · One update per move <span class="tag w">NLRI + overlay procedure</span></h2>
+    <p>Today a move sends four updates: two routes added by the new leaf, two withdrawn by the old one. Three small changes make it <b>one update that replaces the old route</b>.</p>
+    <svg viewBox="0 0 660 230" role="img" aria-label="Today: four updates per move. Proposed: one MAC+IP route with an arrival time replaces the old route at the spine; the old leaf's withdrawal goes no further">
+      <text x="10" y="24" font-size="14" font-weight="600">Today</text>
+      <rect x="10" y="36" width="140" height="28" rx="6" style="fill:var(--accent-soft)"/><text x="80" y="55" text-anchor="middle" font-size="12">+ MAC (leaf 4)</text>
+      <rect x="160" y="36" width="140" height="28" rx="6" style="fill:var(--accent-soft)"/><text x="230" y="55" text-anchor="middle" font-size="12">+ MAC+IP (leaf 4)</text>
+      <rect x="310" y="36" width="140" height="28" rx="6" style="fill:var(--bad-soft)"/><text x="380" y="55" text-anchor="middle" font-size="12">− MAC (leaf 3)</text>
+      <rect x="460" y="36" width="150" height="28" rx="6" style="fill:var(--bad-soft)"/><text x="535" y="55" text-anchor="middle" font-size="12">− MAC+IP (leaf 3)</text>
+      <text x="622" y="55" font-size="13" font-weight="600" style="fill:var(--bad)">4</text>
+      <line x1="10" y1="88" x2="650" y2="88" style="stroke:var(--line)" stroke-width="2"/>
+      <text x="10" y="116" font-size="14" font-weight="600">Proposed</text>
+      <rect x="10" y="130" width="230" height="34" rx="6" style="fill:var(--good-soft);stroke:var(--good)"/><text x="125" y="152" text-anchor="middle" font-size="12">MAC+IP from leaf 4, arrived 10:02:31.204</text>
+      <line x1="240" y1="147" x2="300" y2="147" style="stroke:var(--good)" stroke-width="3"/><path d="M300 141 L312 147 L300 153 Z" style="fill:var(--good)"/>
+      <rect x="315" y="130" width="90" height="34" rx="6" style="fill:var(--surface);stroke:var(--fg)"/><text x="360" y="152" text-anchor="middle" font-size="12" font-weight="600">spine</text>
+      <line x1="405" y1="147" x2="460" y2="147" style="stroke:var(--good)" stroke-width="3"/><path d="M460 141 L472 147 L460 153 Z" style="fill:var(--good)"/>
+      <text x="480" y="143" font-size="12">replaces leaf 3's route</text><text x="480" y="160" font-size="12">at every leaf</text>
+      <text x="622" y="152" font-size="13" font-weight="600" style="fill:var(--good)">1</text>
+      <rect x="10" y="182" width="230" height="30" rx="6" style="fill:var(--surface);stroke:var(--faint)"/><text x="125" y="202" text-anchor="middle" font-size="12" style="fill:var(--muted)">− from leaf 3 (older)</text>
+      <line x1="240" y1="197" x2="305" y2="160" style="stroke:var(--faint)" stroke-width="2" stroke-dasharray="4 4"/>
+      <text x="330" y="205" font-size="12" style="fill:var(--muted)">stops at the spine: already replaced</text>
+    </svg>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Change</th><th>Kind</th><th>Effect</th></tr></thead>
+      <tbody>
+        <tr><td>Advertise only the MAC+IP route (RFC 9721 makes the MAC-only route optional)</td><td><span class="kind">NLRI</span></td><td>2 routes → 1</td></tr>
+        <tr><td>One route distinguisher for the robot VNI on all leaves, so a robot's route has one key fabric-wide</td><td><span class="kind">config</span></td><td>the new route replaces the old one at the spine; withdrawals mostly stop there (measured: −39% updates)</td></tr>
+        <tr><td>Mobility sequence = arrival time in milliseconds (fits the existing 32-bit field, compared wrap-safe)</td><td><span class="kind">overlay procedure</span></td><td>the newest arrival wins even when the new leaf never saw the old route; needed for the replace to be safe and for zones</td></tr>
+      </tbody>
+    </table></div>
+    <div class="rows">
+      <div class="row"><span class="lab">Updates per move, per spine copy</span><div class="track"><div class="bar bad" style="width:100%"></div></div><span class="val">4</span></div>
+      <div class="row"><span class="lab">One update per move</span><div class="track"><div class="bar w" style="width:25%"></div></div><span class="val">1 (2 worst case)</span></div>
+    </div>
+    <p class="note">Worst case: the old leaf's withdrawal reaches the spine before the new route, so both pass. The arrival-time idea is the "last writer wins" rule distributed databases use; leaves need clocks synced to about a millisecond (PTP or NTP).</p>
+  </section>
+
+  <section class="card three">
+    <h2>3 · Anchor scoping <span class="tag g">architecture + overlay config</span></h2>
+    <p>Robots talk only to the fleet controller, so only the controller's leaf, the <b>anchor</b>, needs to know where each robot is. Robot routes go to the anchor and nowhere else; every other leaf reaches robots through a default route from the anchor.</p>
+    <svg viewBox="0 0 660 330" role="img" aria-label="Fleet controller above an anchor pair; robot routes travel from the new leaf up through a spine to the anchors only; other leaves hear nothing; the old leaf withdraws when the robot leaves its access point">
+      <rect x="230" y="8" width="200" height="34" rx="7" style="fill:var(--surface);stroke:var(--fg)"/>
+      <text x="330" y="30" text-anchor="middle" font-size="13" font-weight="600">fleet controller</text>
+      <line x1="330" y1="42" x2="330" y2="68" style="stroke:var(--fg)" stroke-width="2"/>
+      <rect x="200" y="68" width="120" height="34" rx="7" style="fill:var(--good-soft);stroke:var(--good)" stroke-width="2"/>
+      <rect x="340" y="68" width="120" height="34" rx="7" style="fill:var(--good-soft);stroke:var(--good)" stroke-width="2"/>
+      <text x="260" y="90" text-anchor="middle" font-size="13" font-weight="600">anchor A</text>
+      <text x="400" y="90" text-anchor="middle" font-size="13" font-weight="600">anchor B</text>
+      <text x="475" y="82" font-size="12" style="fill:var(--good)">the only leaves that</text>
+      <text x="475" y="97" font-size="12" style="fill:var(--good)">import robot routes</text>
+      <g style="stroke:var(--faint)" stroke-width="1.5">
+        <line x1="260" y1="102" x2="150" y2="150"/><line x1="260" y1="102" x2="270" y2="150"/><line x1="400" y1="102" x2="390" y2="150"/><line x1="400" y1="102" x2="510" y2="150"/>
+        <line x1="150" y1="174" x2="70" y2="228"/><line x1="150" y1="174" x2="200" y2="228"/><line x1="270" y1="174" x2="330" y2="228"/><line x1="390" y1="174" x2="460" y2="228"/><line x1="510" y1="174" x2="590" y2="228"/>
+      </g>
+      <g style="fill:var(--surface);stroke:var(--faint)">
+        <rect x="120" y="150" width="60" height="24" rx="5"/><rect x="240" y="150" width="60" height="24" rx="5"/><rect x="360" y="150" width="60" height="24" rx="5"/><rect x="480" y="150" width="60" height="24" rx="5"/>
+      </g>
+      <text x="600" y="167" font-size="12" style="fill:var(--muted)">spines</text>
+      <g style="fill:var(--surface);stroke:var(--faint)">
+        <rect x="40" y="228" width="60" height="26" rx="5"/><rect x="430" y="228" width="60" height="26" rx="5"/><rect x="560" y="228" width="60" height="26" rx="5"/>
+      </g>
+      <rect x="170" y="228" width="60" height="26" rx="5" style="fill:var(--bad-soft);stroke:var(--bad)"/>
+      <rect x="300" y="228" width="60" height="26" rx="5" style="fill:var(--accent-soft);stroke:var(--accent)"/>
+      <text x="70" y="246" text-anchor="middle" font-size="12">leaf</text><text x="200" y="246" text-anchor="middle" font-size="12">old leaf</text><text x="330" y="246" text-anchor="middle" font-size="12">new leaf</text><text x="460" y="246" text-anchor="middle" font-size="12">leaf</text><text x="590" y="246" text-anchor="middle" font-size="12">leaf</text>
+      <text x="525" y="290" text-anchor="middle" font-size="12" style="fill:var(--muted)">other leaves hear nothing</text>
+      <circle cx="215" cy="290" r="7" style="fill:var(--fg)"/><line x1="225" y1="290" x2="300" y2="290" style="stroke:var(--fg)" stroke-width="2.5"/><path d="M300 284 L311 290 L300 296 Z" style="fill:var(--fg)"/>
+      <text x="265" y="316" text-anchor="middle" font-size="12">robot moves</text>
+      <path d="M330 228 L270 176 M270 150 L262 108" style="stroke:var(--good);fill:none" stroke-width="3" stroke-dasharray="7 5"/>
+      <path d="M256 113 L262 102 L268 113 Z" style="fill:var(--good)"/>
+      <text x="282" y="136" font-size="12" font-weight="600" style="fill:var(--good)">route → anchors only</text>
+      <text x="140" y="215" text-anchor="middle" font-size="11" style="fill:var(--bad)">withdraws on AP disconnect</text>
+    </svg>
+    <div class="cols">
+      <div><h3>How a message travels</h3><ul>
+        <li><b>Move:</b> the new leaf advertises the robot's route, tagged with a "robot" route target. Spines pass it only to the anchors.</li>
+        <li><b>Old leaf:</b> the access point's disconnect clears the robot there, and the old leaf withdraws on its own; nobody has to tell it.</li>
+        <li><b>Controller → robot:</b> the anchor has the robot's route and tunnels straight to its leaf.</li>
+      </ul></div>
+      <div><h3>How it's built</h3><ul>
+        <li>Route targets that only anchors import, plus spine route-maps (later, RFC 4684 route-target filtering).</li>
+        <li>A default route from the anchor to all leaves.</li>
+        <li>Arrival-time sequence (option 2), because the new leaf never sees the old route.</li>
+        <li>Robot groups in separate VNIs, each with its own anchor pair, to spread load.</li>
+      </ul></div>
+    </div>
+    <div class="rows">
+      <div class="row"><span class="lab">Ordinary leaf<small>other robots' moves</small></span><div class="track"><div class="bar ok" style="width:0.5%"></div></div><span class="val">~0</span></div>
+      <div class="row"><span class="lab">Anchor<small>with option 2, 2 EVPN spines</small></span><div class="track"><div class="bar g" style="width:12.5%"></div></div><span class="val">5,000/s</span></div>
+    </div>
+    <p class="note">Best when robots talk only to the controller. Trade-offs: the anchor pair is critical, and any robot-to-robot traffic passes through it. Closest prior art: Cisco's route-reflector subscription patent (US 11,398,927), which sends the new route to the old leaf instead of using the access point's disconnect.</p>
+  </section>
+
+  <section class="card">
+    <h2>Together</h2>
+    <p>The two changes multiply: zones cut how many moves a leaf hears, one update per move cuts what each move costs. EVPN sessions to 2 spines (measured: −84% UPDATE messages) halves it again.</p>
+    <div class="rows">
+      <div class="row"><span class="lab">Each leaf today</span><div class="track"><div class="bar bad" style="width:100%"></div></div><span class="val">40,000/s</span></div>
+      <div class="row"><span class="lab">Tracking zones</span><div class="track"><div class="bar" style="width:10%"></div></div><span class="val">4,000/s</span></div>
+      <div class="row"><span class="lab">+ one update per move</span><div class="track"><div class="bar w" style="width:2.5%"></div></div><span class="val">1,000–2,000/s</span></div>
+      <div class="row"><span class="lab">+ EVPN to 2 spines</span><div class="track"><div class="bar ok" style="width:1.25%"></div></div><span class="val">500–1,000/s</span></div>
+    </div>
+    <p>At 500–1,000 updates/s per leaf, even FRR on our lab VM keeps up with the proposal's largest warehouse. If robots talk only to the controller, <b>option 3 instead of zones</b> takes ordinary leaves to ~0 and puts about 5,000/s on each anchor.</p>
+  </section>
+
+  <section class="card">
+    <h2>Where each change sits, and what is new</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Change</th><th>Kind</th><th>Already exists</th><th>New here</th></tr></thead>
+      <tbody>
+        <tr><td>Tracking zones</td><td><span class="kind">architecture</span></td><td>RFC 9014 gateways and EVPN multi-site, between data centers</td><td>Zones inside one warehouse, sized and placed by robot movement</td></tr>
+        <tr><td>One route per robot</td><td><span class="kind">NLRI</span></td><td>Allowed by RFC 9721; FRR always sends both</td><td>Using it to halve mobility updates</td></tr>
+        <tr><td>One key per robot</td><td><span class="kind">config</span></td><td>Shared RDs exist; usually avoided for multihoming, which robots don't use</td><td>Implicit replace at the spine as a mobility tool</td></tr>
+        <tr><td>Anchor scoping</td><td><span class="kind">architecture</span></td><td>Cisco route-reflector subscriptions (US 11,398,927); LISP pull model in Cisco SD-Access</td><td>Fixed route-target scoping to the controller's leaf, with the old leaf withdrawing on the Wi-Fi disconnect</td></tr>
+        <tr><td>Arrival-time sequence</td><td><span class="kind">overlay procedure</span></td><td>Counter-based sequence (RFC 7432); a VM-migration patent treats it as a version stamp</td><td>Clock-based arrival time so leaves that never saw each other's routes order moves correctly</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Next steps in the lab</h3>
+    <ul>
+      <li>Zones: zone route targets and an emulated gateway; measure updates per leaf inside a zone and the cost of zone crossings.</li>
+      <li>One update per move: shared RD is ready (measured); MAC+IP-only and the arrival-time sequence are small changes in zebra.</li>
+      <li>Anchor scoping: robot route targets, spine route-maps and an anchor default route (all config); the harness clears the old leaf's entry on each move.</li>
+    </ul>
+  </section>
+
+  <p class="note">Sources: <a href="https://www.rfc-editor.org/rfc/rfc9014">RFC 9014</a> · <a href="https://www.rfc-editor.org/rfc/rfc9721.html">RFC 9721</a> · <a href="https://datatracker.ietf.org/doc/html/draft-ietf-bess-rfc7432bis">RFC 7432bis</a> · <a href="https://xrdocs.io/ncs5500/tutorials/ncs5500-fib-programming-speed">Cisco NCS5500 rates</a> · <a href="https://www.cse.buffalo.edu//~demirbas/publications/hlc.pdf">Hybrid logical clocks</a> · lab data in <code>tests/topotests/bgp_evpn_capstone</code>.</p>
+</div>
+
+</body></html>

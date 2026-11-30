@@ -195,3 +195,7 @@ details.inner{padding:8px 23px 12px}
 .tile.warn{border-left-color:#d18a24;background:#fffaf0}.tile.warn .t-verdict{color:#9a6215}
 .big-chart svg .band-prod{fill:#6b3fa0;fill-opacity:.10}
 .sw.prodband{background:rgba(107,63,160,.18);border:0;width:16px;height:12px}
+.tiles-head{margin:6px 23px 0;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:#41546d}
+.tiles-head span{text-transform:none;letter-spacing:0;font-weight:500;color:#8794a8}
+.tiles.lab .tile{background:#f7f8fa;border-left-color:#a3adbb}.tiles.lab .tile.bad{border-left-color:#d08a84}
+.tiles.lab .tile .t-verdict{font-size:16px}

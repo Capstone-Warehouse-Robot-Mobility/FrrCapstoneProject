@@ -80,6 +80,16 @@ CAPACITY = [
 _cache = {}
 
 
+def _save(path, rows):
+    """Write a saved copy only when it changed, so its timestamp (part of the cache key) stays put."""
+    text = json.dumps(rows, indent=1)
+    try:
+        if not path.exists() or path.read_text() != text:
+            path.write_text(text)
+    except OSError:
+        pass
+
+
 def _cached(key, stamp, compute):
     """Parsing a run's CSVs takes seconds on a busy VM: keep each answer until its inputs change."""
     hit = _cache.get(key)
@@ -160,12 +170,11 @@ def _at(fit, s):
 
 def knee_runs():
     """Sustained-rate runs: offered vs achieved move rate, how busy each leaf's daemons were, backlog at the end."""
-    if not KNEE_LIST.exists():
-        return []
-    return _cached('knee', _mtime(KNEE_LIST), _knee_runs)
+    saved = RESULTS / 'knee_measured.json'
+    return _cached('knee', (_mtime(KNEE_LIST), _mtime(saved)), lambda: _knee_runs(saved))
 
 
-def _knee_runs():
+def _knee_runs(saved):
     out = []
     for result in result_lists.read(KNEE_LIST):
         kv = result['fields']
@@ -233,6 +242,10 @@ def _knee_runs():
             leaf_bgpd_rss_kb=max((final['rss_kb'].get(n) or {}).get('bgpd') or 0 for n in leaves),
         ))
     out.sort(key=lambda r: (r['spines'], r['offered_moves_s']))
+    if out:  # keep a copy in the repo: /tmp in the container does not survive a rebuild
+        _save(saved, out)
+    elif saved.exists():
+        out = json.loads(saved.read_text())
     return out
 
 
@@ -268,10 +281,7 @@ def _hold_runs(saved):
                              learn_s=learn.get('converge_seconds'), move_s=(move or {}).get('converge_seconds'),
                              session_drops=sum(w.get('session_drops', 0) for w in churn['waves'])))
         if rows:
-            try:
-                saved.write_text(json.dumps(rows, indent=1))
-            except OSError:
-                pass
+            _save(saved, rows)
     if not rows and saved.exists():
         rows = json.loads(saved.read_text())
     return rows
@@ -317,10 +327,7 @@ def _rt2_counted(saved):
                              updates_per_leaf=sum(w0['updates_by_router'].get(n, 0) for n in leaves) / len(leaves),
                              model_rt2_per_leaf=4 * churn['hosts'] * int(kv['spines'])))
         if rows:
-            try:
-                saved.write_text(json.dumps(rows, indent=1))
-            except OSError:
-                pass
+            _save(saved, rows)
     if not rows and saved.exists():
         rows = json.loads(saved.read_text())
     return sorted(rows, key=lambda r: r['spines'])
@@ -394,3 +401,4 @@ def projection():
 
 if __name__ == '__main__':
     print(json.dumps(projection(), indent=1, default=str))
+

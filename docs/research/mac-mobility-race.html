@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAC mobility race figures</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* Two figures: the problem and the research design. */
+:root{color-scheme:light dark;--bg:light-dark(#eef1f5,#14171c);--ink:light-dark(#111827,#e5e7eb)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(4vw,14px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(26px,4vw,36px);line-height:1.1;margin:0 0 8px;text-wrap:balance}
+.lede{margin:0 0 28px;max-width:66ch;opacity:.85}
+figure{margin:0 0 32px;background:#fff;color:#111827;border-radius:14px;padding:22px 22px 18px;box-shadow:0 1px 2px rgba(0,0,0,.08),0 8px 24px rgba(0,0,0,.06)}
+.ftitle{font-weight:700;font-size:18px;margin:0 0 2px}
+.fsub{font-size:14px;color:#4b5563;margin:0 0 12px}
+svg{display:block;width:100%;height:auto}
+figcaption{font-size:13.5px;color:#374151;border-top:1px solid #e5e7eb;padding-top:10px;margin-top:6px;line-height:1.5}
+</style>
+</head>
+<body>
+<main class="band">
+<h1>MAC mobility race: today vs. time-stamped</h1>
+<p class="lede">Why RFC 7432 sequence numbers can pick the wrong leaf when a robot moves twice in quick succession, and how ordering moves by the time each leaf saw the robot avoids it. Research design; details in CLOCK_STAMPED_MOBILITY.md.</p>
+
+<figure>
+<p class="ftitle">Figure 1. Today: RFC 7432 sequence numbers</p>
+<p class="fsub">A robot moves L1 → L2 → L3 faster than L2's update reaches L3.</p>
+<svg viewBox="0 0 980 565" role="img" aria-label="Sequence diagram: L3 computes sequence 1 from stale information, ties with L2, loses on lowest IP, and traffic goes to L2 until L3 relearns the robot and advertises sequence 2.">
+<defs>
+<marker id="a-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker>
+<marker id="a-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+<marker id="a-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ea580c"/></marker>
+<marker id="a-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+</defs>
+<g font-family="Inter,system-ui,sans-serif">
+<!-- leaves -->
+<g text-anchor="middle">
+<rect x="240" y="18" width="120" height="50" rx="8" fill="#f9fafb" stroke="#9ca3af"/>
+<text x="300" y="40" font-size="15" font-weight="700" fill="#111827">L1</text>
+<text x="300" y="58" font-size="12" font-family="JetBrains Mono,monospace" fill="#4b5563">10.0.0.1</text>
+<rect x="500" y="18" width="120" height="50" rx="8" fill="#f9fafb" stroke="#9ca3af"/>
+<text x="560" y="40" font-size="15" font-weight="700" fill="#111827">L2</text>
+<text x="560" y="58" font-size="12" font-family="JetBrains Mono,monospace" fill="#4b5563">10.0.0.2</text>
+<rect x="760" y="18" width="120" height="50" rx="8" fill="#f9fafb" stroke="#9ca3af"/>
+<text x="820" y="40" font-size="15" font-weight="700" fill="#111827">L3</text>
+<text x="820" y="58" font-size="12" font-family="JetBrains Mono,monospace" fill="#4b5563">10.0.0.3</text>
+</g>
+<g stroke="#d1d5db" stroke-dasharray="4 4">
+<line x1="300" y1="68" x2="300" y2="530"/><line x1="560" y1="68" x2="560" y2="530"/><line x1="820" y1="68" x2="820" y2="530"/>
+</g>
+
+<!-- step labels (left) -->
+<g font-size="12" fill="#4b5563">
+<text x="16" y="101" font-size="13" font-weight="600" fill="#111827">Robot on L1</text>
+<text x="16" y="117">L1 advertises it with</text><text x="16" y="132">no MM community (seq 0)</text>
+<text x="16" y="171" font-size="13" font-weight="600" fill="#111827">Robot moves to L2</text>
+<text x="16" y="187">L2: 0 + 1 = seq 1</text>
+<text x="16" y="236" font-size="13" font-weight="600" fill="#111827">Robot moves to L3</text>
+<text x="16" y="252">before L2's update</text><text x="16" y="267">reaches L3</text>
+<text x="16" y="426" font-size="13" font-weight="600" fill="#111827">L3 loses the tie</text>
+<text x="16" y="442">traffic follows L2</text>
+<text x="16" y="476" font-size="13" font-weight="600" fill="#111827">Recovery</text>
+<text x="16" y="492">RFC 9721: ARP/ND probe</text><text x="16" y="507">or the robot's next frame</text>
+</g>
+
+<!-- misforwarding bracket -->
+<path d="M268 240 H258 V480 H268" fill="none" stroke="#dc2626" stroke-width="2"/>
+<text x="247" y="360" transform="rotate(-90 247 360)" text-anchor="middle" font-size="12" font-weight="600" fill="#dc2626">traffic to the wrong leaf</text>
+
+<!-- row 1: L1 seq 0 -->
+<circle cx="300" cy="105" r="5" fill="#6b7280"/>
+<line x1="300" y1="105" x2="558" y2="118" stroke="#6b7280" stroke-width="1.8" marker-end="url(#a-g)"/>
+<line x1="300" y1="105" x2="818" y2="142" stroke="#6b7280" stroke-width="1.8" marker-end="url(#a-g)"/>
+<text x="410" y="100" font-size="12" fill="#6b7280">seq 0</text>
+
+<!-- row 2: L2 seq 1 -->
+<circle cx="560" cy="175" r="5" fill="#2563eb"/>
+<line x1="560" y1="175" x2="302" y2="192" stroke="#2563eb" stroke-width="1.8" marker-end="url(#a-b)"/>
+<text x="410" y="172" font-size="12" font-weight="600" fill="#2563eb">seq 1</text>
+<line x1="560" y1="175" x2="818" y2="305" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#a-b)"/>
+
+<!-- row 3: L3 stale seq 1 -->
+<circle cx="820" cy="240" r="5" fill="#ea580c"/>
+<line x1="820" y1="240" x2="562" y2="256" stroke="#ea580c" stroke-width="1.8" marker-end="url(#a-o)"/>
+<line x1="820" y1="240" x2="302" y2="284" stroke="#ea580c" stroke-width="1.8" marker-end="url(#a-o)"/>
+<text x="410" y="302" font-size="12" font-weight="600" fill="#ea580c">seq 1</text>
+<text x="832" y="236" font-size="12" font-weight="600" fill="#ea580c">knows only seq 0</text>
+<text x="832" y="251" font-size="12" font-weight="600" fill="#ea580c">→ also seq 1</text>
+
+<!-- late arrival -->
+<text x="832" y="309" font-size="12" fill="#2563eb">L2's seq 1</text>
+<text x="832" y="324" font-size="12" fill="#2563eb">arrives late</text>
+
+<!-- tie box -->
+<rect x="320" y="342" width="480" height="62" rx="8" fill="#fef2f2" stroke="#f87171"/>
+<text x="560" y="367" text-anchor="middle" font-size="13.5" font-weight="700" fill="#991b1b">Every leaf sees seq 1 from both L2 and L3</text>
+<text x="560" y="388" text-anchor="middle" font-size="13" fill="#7f1d1d">Lowest IP wins: L2 (10.0.0.2), but the robot is on L3</text>
+
+<!-- row 5: L3 loses -->
+<circle cx="820" cy="430" r="5" fill="#ea580c"/>
+<text x="832" y="426" font-size="12" fill="#9a3412">loses the tie,</text>
+<text x="832" y="441" font-size="12" fill="#9a3412">withdraws its route</text>
+
+<!-- row 6: recovery -->
+<circle cx="820" cy="480" r="5" fill="#16a34a"/>
+<line x1="820" y1="480" x2="562" y2="496" stroke="#16a34a" stroke-width="1.8" marker-end="url(#a-n)"/>
+<line x1="820" y1="480" x2="302" y2="522" stroke="#16a34a" stroke-width="1.8" marker-end="url(#a-n)"/>
+<text x="410" y="540" font-size="12" font-weight="600" fill="#16a34a">seq 2</text>
+<text x="832" y="476" font-size="12" fill="#15803d">relearns robot</text>
+<text x="832" y="491" font-size="12" fill="#15803d">→ seq 2</text>
+
+<text x="560" y="553" text-anchor="middle" font-size="13.5" font-weight="700" fill="#15803d">Converged on L3</text>
+</g>
+</svg>
+<figcaption>Numbering and lowest-IP tie-break per RFC 7432 §15. Recovery is the RFC 9721 §6.3 probe-and-delete (when L3 has a local MAC/IP binding) or the robot's next frame; which one triggers relearning in our FRR build is still to be verified.</figcaption>
+</figure>
+
+<figure>
+<p class="ftitle">Figure 2. Research design: time-stamped moves</p>
+<p class="fsub">The same two moves, with each leaf stamping when it saw the robot.</p>
+<svg viewBox="0 0 980 335" role="img" aria-label="Sequence diagram: L2 stamps 07.120 and L3 stamps 07.160; every leaf prefers L3 on the first comparison regardless of arrival order.">
+<defs>
+<marker id="b-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+<marker id="b-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+</defs>
+<g font-family="Inter,system-ui,sans-serif">
+<g text-anchor="middle">
+<rect x="240" y="18" width="120" height="50" rx="8" fill="#f9fafb" stroke="#9ca3af"/>
+<text x="300" y="40" font-size="15" font-weight="700" fill="#111827">L1</text>
+<text x="300" y="58" font-size="12" font-family="JetBrains Mono,monospace" fill="#4b5563">10.0.0.1</text>
+<rect x="500" y="18" width="120" height="50" rx="8" fill="#f9fafb" stroke="#9ca3af"/>
+<text x="560" y="40" font-size="15" font-weight="700" fill="#111827">L2</text>
+<text x="560" y="58" font-size="12" font-family="JetBrains Mono,monospace" fill="#4b5563">10.0.0.2</text>
+<rect x="760" y="18" width="120" height="50" rx="8" fill="#f9fafb" stroke="#9ca3af"/>
+<text x="820" y="40" font-size="15" font-weight="700" fill="#111827">L3</text>
+<text x="820" y="58" font-size="12" font-family="JetBrains Mono,monospace" fill="#4b5563">10.0.0.3</text>
+</g>
+<g stroke="#d1d5db" stroke-dasharray="4 4">
+<line x1="300" y1="68" x2="300" y2="248"/><line x1="560" y1="68" x2="560" y2="248"/><line x1="820" y1="68" x2="820" y2="248"/>
+</g>
+
+<g font-size="12" fill="#4b5563">
+<text x="16" y="106" font-size="13" font-weight="600" fill="#111827">Robot moves to L2</text>
+<text x="16" y="122">L2 stamps the sighting</text>
+<text x="16" y="161" font-size="13" font-weight="600" fill="#111827">Robot moves to L3</text>
+<text x="16" y="177">40 ms later, before</text><text x="16" y="192">L2's update reaches L3</text>
+</g>
+
+<!-- L2 stamp -->
+<circle cx="560" cy="110" r="5" fill="#2563eb"/>
+<text x="548" y="96" text-anchor="end" font-size="12" font-weight="600" fill="#2563eb">t = 14:02:07.120, c = 0</text>
+<line x1="560" y1="110" x2="302" y2="127" stroke="#2563eb" stroke-width="1.8" marker-end="url(#b-b)"/>
+<line x1="560" y1="110" x2="818" y2="225" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#b-b)"/>
+<text x="832" y="229" font-size="12" fill="#2563eb">L2's stamp</text>
+<text x="832" y="244" font-size="12" fill="#2563eb">arrives late</text>
+
+<!-- L3 stamp -->
+<circle cx="820" cy="165" r="5" fill="#16a34a"/>
+<text x="832" y="161" font-size="12" font-weight="600" fill="#16a34a">t = 14:02:07.160</text>
+<text x="832" y="176" font-size="12" font-weight="600" fill="#16a34a">c = 0</text>
+<line x1="820" y1="165" x2="562" y2="181" stroke="#16a34a" stroke-width="1.8" marker-end="url(#b-n)"/>
+<line x1="820" y1="165" x2="302" y2="207" stroke="#16a34a" stroke-width="1.8" marker-end="url(#b-n)"/>
+
+<rect x="320" y="262" width="480" height="62" rx="8" fill="#f0fdf4" stroke="#4ade80"/>
+<text x="560" y="287" text-anchor="middle" font-size="13.5" font-weight="700" fill="#14532d">.160 &gt; .120 at every leaf, in either arrival order</text>
+<text x="560" y="308" text-anchor="middle" font-size="13" fill="#166534">L3 wins on the first comparison: no tie, no second round</text>
+</g>
+</svg>
+<figcaption>Research design, not existing FRR behaviour. Works while each leaf's clock error plus learning-delay variation stays under half the time between moves (here, under 20 ms). Routes still carry the RFC 7432 sequence number so legacy leaves keep working.</figcaption>
+</figure>
+</main>
+</body>
+</html>

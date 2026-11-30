@@ -1,0 +1,191 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Tracking Zones Explained</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&family=Inter:wght@400;600&display=swap">
+<style>
+/* Layout: a friendly single column of illustrated steps. */
+:root {
+  --bg: #f4f7fb; --surface: #ffffff; --fg: #1b2532; --muted: #5d6b7e; --line: #d8e0ea;
+  --robot: #2f6fde; --robot-soft: #e3ecfd; --anchor: #15805e; --anchor-soft: #e0f3ea;
+  --old: #c03a30; --old-soft: #fbe7e5; --ctrl: #7a4fc9; --ctrl-soft: #efe8fb; --faint: #c3ccd8; --sun: #b8650f; --sun-soft: #fcefe0;
+  --display: "Nunito", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10151c; --surface: #18202a; --fg: #e7ecf3; --muted: #9ba8b9; --line: #2b3645;
+  --robot: #7ba8ff; --robot-soft: #1f2d47; --anchor: #4fc89e; --anchor-soft: #173328;
+  --old: #ff8b80; --old-soft: #3a1f1d; --ctrl: #b39af0; --ctrl-soft: #2a2140; --faint: #3a4656; --sun: #f0a65a; --sun-soft: #3a2a17; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #10151c; --surface: #18202a; --fg: #e7ecf3; --muted: #9ba8b9; --line: #2b3645;
+  --robot: #7ba8ff; --robot-soft: #1f2d47; --anchor: #4fc89e; --anchor-soft: #173328;
+  --old: #ff8b80; --old-soft: #3a1f1d; --ctrl: #b39af0; --ctrl-soft: #2a2140; --faint: #3a4656; --sun: #f0a65a; --sun-soft: #3a2a17; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 17px/1.6 var(--body); }
+.wrap { max-width: 780px; margin: 0 auto; padding-block: 36px 60px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 20px; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.2; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(30px, 6vw, 44px); font-weight: 800; }
+h2 { font-size: 24px; font-weight: 800; }
+h3 { font-size: 18px; font-weight: 700; }
+p { margin: 0; }
+.sub { color: var(--muted); font-size: 18px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+.cast { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.who { background: var(--bg); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.who b { font-family: var(--display); font-size: 17px; }
+.who span { font-size: 15px; color: var(--muted); }
+.dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: -1px; }
+.step { display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: start; }
+.num { width: 40px; height: 40px; border-radius: 50%; background: var(--robot); color: var(--surface); font: 800 20px/40px var(--display); text-align: center; }
+.step > div { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+svg { display: block; width: 100%; height: auto; }
+svg text { font-family: var(--body); fill: var(--fg); }
+.box { border-radius: 12px; padding: 12px 14px; font-size: 16px; }
+.box.green { background: var(--anchor-soft); }
+.box.blue { background: var(--robot-soft); }
+.box.sun { background: var(--sun-soft); }
+.box.red { background: var(--old-soft); }
+ul { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { background: var(--bg); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+.verdict { font: 800 15px/1 var(--display); padding: 5px 10px; border-radius: 99px; display: inline-block; }
+.verdict.no { background: var(--old-soft); color: var(--old); }
+.verdict.maybe { background: var(--sun-soft); color: var(--sun); }
+.note { font-size: 14px; color: var(--muted); }
+a { color: var(--robot); }
+@media (max-width: 600px) { .cast { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 400px) { .cast { grid-template-columns: 1fr; } }
+</style>
+
+
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:10px">
+    <h1>Tracking zones, explained simply</h1>
+    <p class="sub">How splitting the warehouse into zones means a robot's move only has to be told to its own zone.</p>
+  </header>
+
+  <section class="card">
+    <h2>Who's who</h2>
+    <div class="cast">
+      <div class="who"><b><i class="dot" style="background:var(--robot)"></i>Robot</b><span>Drives around the warehouse carrying shelves. Connects by Wi-Fi.</span></div>
+      <div class="who"><b><i class="dot" style="background:var(--faint)"></i>Access point</b><span>A Wi-Fi box on the ceiling. Robots connect to the nearest one.</span></div>
+      <div class="who"><b><i class="dot" style="background:var(--muted)"></i>Leaf switch</b><span>Each access point plugs into a leaf. 25 access points per leaf, 200 leaves.</span></div>
+      <div class="who"><b><i class="dot" style="background:var(--robot)"></i>Zone</b><span>A neighbourhood of the warehouse: 20 leaves next to each other, about 500 access points.</span></div>
+      <div class="who"><b><i class="dot" style="background:var(--anchor)"></i>Zone gateway</b><span>One leaf per zone that speaks for the whole zone to the rest of the warehouse.</span></div>
+      <div class="who"><b><i class="dot" style="background:var(--ctrl)"></i>Fleet controller</b><span>The warehouse's brain: a server that tells each robot where to go and hears back from it.</span></div>
+    </div>
+    <div class="box blue">Switches tell each other where robots are using <b>BGP EVPN</b>: short notes that say "robot 17 is with me now". Each note has a <b>label</b> saying who should get it.</div>
+  </section>
+
+  <section class="card">
+    <h2>The problem today</h2>
+    <p>When robot 17 moves, the note "robot 17 is with me" goes to <b>all 200 leaves</b> in the warehouse, even ones on the far side of the building that will never see robot 17.</p>
+    <div class="box red">With 50,000 robots each moving 3 times a minute, every leaf gets about <b>40,000 notes per second</b>, and the number grows with every robot you add to the warehouse.</div>
+  </section>
+
+  <section class="card">
+    <h2>The idea in one sentence</h2>
+    <div class="box green" style="font-size:18px">Split the warehouse into zones. <b>A move inside a zone is only told to that zone</b>; the rest of the warehouse only knows which zone each robot is in.</div>
+    <p>Think of the post office. When you move to another street in your town, only your town's post office updates its records. The national mail service still just knows "send it to that town". It only hears from you if you move to a different town.</p>
+    <svg viewBox="0 0 640 250" role="img" aria-label="Warehouse floor split into four zones; robots moving inside a zone stay inside it; one robot crossing a zone edge">
+      <rect x="10" y="10" width="300" height="110" rx="12" style="fill:var(--robot-soft);stroke:var(--robot)"/>
+      <rect x="330" y="10" width="300" height="110" rx="12" style="fill:var(--anchor-soft);stroke:var(--anchor)"/>
+      <rect x="10" y="130" width="300" height="110" rx="12" style="fill:var(--sun-soft);stroke:var(--sun)"/>
+      <rect x="330" y="130" width="300" height="110" rx="12" style="fill:var(--ctrl-soft);stroke:var(--ctrl)"/>
+      <text x="30" y="36" font-size="15" font-weight="600">zone 1</text><text x="350" y="36" font-size="15" font-weight="600">zone 2</text>
+      <text x="30" y="156" font-size="15" font-weight="600">zone 3</text><text x="350" y="156" font-size="15" font-weight="600">zone 4</text>
+      <rect x="80" y="62" width="24" height="16" rx="3" style="fill:var(--robot)"/><line x1="110" y1="70" x2="200" y2="70" style="stroke:var(--robot)" stroke-width="3" stroke-dasharray="7 5"/><path d="M200 63 L213 70 L200 77 Z" style="fill:var(--robot)"/>
+      <text x="150" y="100" text-anchor="middle" font-size="13">inside zone 1: only zone 1 hears</text>
+      <rect x="420" y="190" width="24" height="16" rx="3" style="fill:var(--robot)"/><line x1="450" y1="198" x2="540" y2="198" style="stroke:var(--robot)" stroke-width="3" stroke-dasharray="7 5"/><path d="M540 191 L553 198 L540 205 Z" style="fill:var(--robot)"/>
+      <text x="480" y="228" text-anchor="middle" font-size="13">inside zone 4: only zone 4 hears</text>
+      <rect x="250" y="190" width="24" height="16" rx="3" style="fill:var(--robot)"/><line x1="280" y1="198" x2="372" y2="198" style="stroke:var(--old)" stroke-width="3"/><path d="M372 191 L385 198 L372 205 Z" style="fill:var(--old)"/>
+      <text x="250" y="228" font-size="13" style="fill:var(--old)">crosses an edge: one note</text>
+    </svg>
+  </section>
+
+  <section class="card">
+    <h2>Step by step: robot 17 moves inside zone 1</h2>
+
+    <div class="step"><span class="num">1</span><div>
+      <h3>The robot drives to a new spot in the same zone</h3>
+      <p>Its Wi-Fi switches from an access point on leaf A to one on leaf B. Both leaves are in zone 1.</p>
+    </div></div>
+
+    <div class="step"><span class="num">2</span><div>
+      <h3>Leaf B writes a note: "robot 17 is with me"</h3>
+      <p>It's a normal BGP EVPN note, labelled <b>"zone 1"</b>.</p>
+    </div></div>
+
+    <div class="step"><span class="num">3</span><div>
+      <h3>Only zone 1 gets the note</h3>
+      <svg viewBox="0 0 600 220" role="img" aria-label="The note from leaf B goes to the other leaves and gateway of zone 1; zone 2 gets nothing">
+        <rect x="10" y="10" width="330" height="200" rx="12" style="fill:var(--robot-soft);stroke:var(--robot)"/>
+        <rect x="360" y="10" width="230" height="200" rx="12" style="fill:var(--anchor-soft);stroke:var(--anchor)"/>
+        <text x="25" y="34" font-size="14" font-weight="600">zone 1</text><text x="375" y="34" font-size="14" font-weight="600">zone 2</text>
+        <rect x="120" y="45" width="120" height="34" rx="7" style="fill:var(--surface);stroke:var(--robot)" stroke-width="2"/><text x="180" y="67" text-anchor="middle" font-size="13" font-weight="600">zone 1 gateway</text>
+        <rect x="415" y="45" width="120" height="34" rx="7" style="fill:var(--surface);stroke:var(--anchor)" stroke-width="2"/><text x="475" y="67" text-anchor="middle" font-size="13" font-weight="600">zone 2 gateway</text>
+        <g style="fill:var(--surface);stroke:var(--faint)"><rect x="25" y="150" width="70" height="30" rx="6"/><rect x="255" y="150" width="70" height="30" rx="6"/><rect x="375" y="150" width="70" height="30" rx="6"/><rect x="505" y="150" width="70" height="30" rx="6"/></g>
+        <rect x="140" y="150" width="70" height="30" rx="6" style="fill:var(--surface);stroke:var(--robot)" stroke-width="2"/>
+        <text x="60" y="170" text-anchor="middle" font-size="12">leaf A</text><text x="175" y="170" text-anchor="middle" font-size="12" font-weight="600">leaf B</text><text x="290" y="170" text-anchor="middle" font-size="12">leaf</text><text x="410" y="170" text-anchor="middle" font-size="12">leaf</text><text x="540" y="170" text-anchor="middle" font-size="12">leaf</text>
+        <g style="stroke:var(--robot)" stroke-width="2.5"><line x1="160" y1="150" x2="175" y2="84"/><line x1="140" y1="160" x2="100" y2="160"/><line x1="210" y1="160" x2="250" y2="160"/></g>
+        <path d="M169 90 L176 80 L181 92 Z" style="fill:var(--robot)"/><path d="M104 154 L94 160 L104 166 Z" style="fill:var(--robot)"/><path d="M246 154 L256 160 L246 166 Z" style="fill:var(--robot)"/>
+        <text x="475" y="120" text-anchor="middle" font-size="13" style="fill:var(--muted)">hears nothing</text>
+      </svg>
+    </div></div>
+
+    <div class="step"><span class="num">4</span><div>
+      <h3>The old leaf cleans up the usual way</h3>
+      <p>Leaf A is in zone 1 too, so it hears the note, sees the robot has moved, and withdraws its own note. That cleanup also stays inside zone 1.</p>
+    </div></div>
+
+    <div class="step"><span class="num">5</span><div>
+      <h3>The fleet controller sends robot 17 a task</h3>
+      <svg viewBox="0 0 600 110" role="img" aria-label="Message from the fleet controller's leaf to the zone 1 gateway to leaf B to the robot">
+        <rect x="5" y="35" width="120" height="40" rx="8" style="fill:var(--ctrl-soft);stroke:var(--ctrl)"/><text x="65" y="60" text-anchor="middle" font-size="12" font-weight="600">controller's leaf</text>
+        <rect x="160" y="35" width="120" height="40" rx="8" style="fill:var(--surface);stroke:var(--robot)" stroke-width="2"/><text x="220" y="60" text-anchor="middle" font-size="12" font-weight="600">zone 1 gateway</text>
+        <rect x="315" y="35" width="90" height="40" rx="8" style="fill:var(--robot-soft);stroke:var(--robot)"/><text x="360" y="60" text-anchor="middle" font-size="12" font-weight="600">leaf B</text>
+        <rect x="440" y="35" width="80" height="40" rx="8" style="fill:var(--surface);stroke:var(--faint)"/><text x="480" y="60" text-anchor="middle" font-size="11">access pt</text>
+        <rect x="550" y="43" width="40" height="24" rx="5" style="fill:var(--robot)"/>
+        <g style="stroke:var(--ctrl)" stroke-width="2.5"><line x1="125" y1="55" x2="157" y2="55"/><line x1="280" y1="55" x2="312" y2="55"/><line x1="405" y1="55" x2="437" y2="55"/><line x1="520" y1="55" x2="547" y2="55"/></g>
+        <text x="300" y="100" text-anchor="middle" font-size="13">the controller's leaf only knows "robot 17 is in zone 1"; the gateway knows the exact leaf</text>
+      </svg>
+    </div></div>
+
+    <div class="step"><span class="num">6</span><div>
+      <h3>If the robot drives into zone 2</h3>
+      <p>Zone 2's gateway tells the rest of the warehouse "robot 17 is with zone 2 now", and zone 1's gateway withdraws. That's the only time a note leaves a zone, about 1 move in 20.</p>
+    </div></div>
+  </section>
+
+  <section class="card">
+    <h2>Why it works</h2>
+    <ul>
+      <li><b>Robots mostly move a short distance</b>, to the next access point, so most moves stay inside one zone.</li>
+      <li><b>Each leaf only hears about its own zone.</b> A bigger warehouse just means more zones, not more work per leaf.</li>
+      <li><b>Each leaf only stores its zone's robots</b>: 5,000 instead of all 50,000.</li>
+      <li><b>Put zone edges where robots rarely cross</b>, like the ends of aisles, so even fewer moves leave a zone.</li>
+      <li><b>The gateway is important</b>, so each zone has two in case one breaks.</li>
+    </ul>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div class="box red"><b>Today:</b> every leaf handles about 40,000 notes per second.</div>
+      <div class="box green"><b>Tracking zones (10 zones of 20 leaves):</b> each leaf handles about 4,000, ten times fewer.</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Why it's still BGP EVPN</h2>
+    <ul>
+      <li>The notes are normal <b>EVPN routes</b> (type 2), exactly as today.</li>
+      <li>The "zone 1" label is a normal <b>route target</b>.</li>
+      <li>The zone gateway is the <b>interconnect gateway</b> EVPN already defines (RFC 9014). Big companies use it today to join whole data centers; here we use it to join zones of one warehouse.</li>
+    </ul>
+    <div class="box blue">Nothing new is invented in the protocol: we reuse a standard EVPN building block in a new place.</div>
+  </section>
+
+</div>
+
+</body></html>

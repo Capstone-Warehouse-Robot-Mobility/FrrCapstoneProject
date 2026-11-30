@@ -342,7 +342,7 @@
     let o; try { o = await fetchChanged('/static/robot_staggered_dad.json'); }
     catch (err) { $('staggered-dad-status').textContent = 'Follow-up status unavailable; no result inferred.'; return; }
     if (!o) return;
-    const rows = o.rows || [];
+    const rows = o.rows || []; $('stag-wrap').hidden = !rows.length;
     $('staggered-dad-status').textContent = `${rows.length} of ${o.planned_runs} runs done.`;
     const mean = (list) => list.length ? list.reduce((a, r) => a + r.peak_flags, 0) / list.length : null;
     const groups = [40, 400, 2000, 4000].map((hosts) => ({label: `${fmt(hosts)} robots`,
@@ -392,9 +392,9 @@
   async function mraiRefresh() {
     let o; try { o = await fetchChanged('/bgp-faults/mrai'); } catch (err) { return; } if (!o) return;
     const rows = o.rows || []; $('mrai-empty').hidden = !!rows.length;
-    const comparisons = [4, 6].map((sp) => {
-      const base = rows.find((r) => r.spines === sp && r.mrai_s === 0 && !r.earlier);
-      const one = rows.find((r) => r.spines === sp && r.mrai_s === 1);
+    const comparisons = [4, 6].map((sp) => {  // averages over repeats (o.points)
+      const base = (o.points || []).find((r) => r.spines === sp && r.mrai_s === 0);
+      const one = (o.points || []).find((r) => r.spines === sp && r.mrai_s === 1);
       return base && one && base.messages > 0 ? `${sp} spines: ${fmt(100 * (1 - one.messages / base.messages), 0)}% fewer UPDATEs with a 1 s wait` : null;
     }).filter(Boolean);
     if ($('robot-wait-summary')) $('robot-wait-summary').textContent = comparisons.length ? comparisons.join(' · ') + '.' : '';
@@ -640,8 +640,8 @@
   // The proposal's warehouses. 10 robots per access point in both; 25 access points per leaf
   // gives 250 robots per leaf, the ratio measured on this computer.
   const WH = {small: {name: 'Small warehouse', robots: 100, aps: 10, spines: 2}, large: {name: 'Large warehouse', robots: 50000, aps: 5000, spines: 4},
-    // One robot per access point, one access point per leaf, and the data-center leaf:spine ratio of 4:1.
-    oneperleaf: {name: 'One robot per leaf', robots: 4000, aps: 4000, leaves: 4000, spines: 1000}};
+    // One robot per access point, one access point per leaf, and a data-center leaf:spine ratio of 4:1.
+    dense: {name: '4,000 leaves, 1,000 spines', robots: 4000, aps: 4000, leaves: 4000, spines: 1000}};
   const APS_PER_LEAF = 25, GRAPH_SPINES = 4, GRAPH_MAX = 200000;
   const leavesFor = (robots) => Math.max(2, Math.ceil(robots / 10 / APS_PER_LEAF));
   const timesText = (n) => n === 1 ? 'once a minute' : `${n} times a minute`;
@@ -692,25 +692,26 @@
     // ---- the chosen warehouse: one tile per limit. A limit with a range (lo..hi) is "at risk" inside it.
     const L = w.leaves || leavesFor(w.robots), n = per(w.robots, w.spines), dad = 3 * mpm, zl = 2 * zebraAt(Math.min(L, 4 * w.spines));
     const checks = [
-      {what: 'BGP processing · this computer', unit: 'changes/s', need: n.rt2, lo: C, src: 'FRR bgpd, measured here'},
-      {what: 'BGP processing · production router', unit: 'changes/s', need: n.rt2, lo: rib.value, hi: rib.high, src: `published ${short(rib.value)}–${short(rib.high)}/s · top-end ~${fmt(top.value / 1e6)}M/s (estimate)`},
+      {what: 'BGP processing', unit: 'changes/s', need: n.rt2, lo: rib.value, hi: rib.high, src: `published ${short(rib.value)}–${short(rib.high)}/s · top-end ~${fmt(top.value / 1e6)}M/s (estimate)`},
       {what: 'Hardware installs', unit: 'entries/s', need: n.hw, lo: hw.value, hi: hw.high, src: `about ${short(hw.value)}/s · vendors up to ${short(hw.high)}/s`},
-      {what: 'FDB installs · this computer', unit: 'entries/s', need: n.hw, lo: zl, src: 'FRR zebra, measured here' + (Math.min(L, 4 * w.spines) > 16 ? ` (to 16 leaves, extended to ${fmt(Math.min(L, 4 * w.spines))}: rough)` : '')},
       {what: 'BGP table', unit: 'stored routes', need: n.held, lo: inet.value, src: `~1M (full Internet table) · ${sizeMB(memMB(n.held))} in FRR`},
       {what: 'Hardware MAC table', unit: 'MACs', need: n.mac, lo: spec.value, hi: nexus.value, top: arista.value, src: `${short(spec.value)} typical leaf · ${short(nexus.value)} Nexus 9300-FX · ${short(arista.value)} Arista 7280R`},
-      {what: 'Duplicate detection', unit: 'moves / 180 s', need: dad, lo: dadCap.value, src: 'Cumulus default', dadRow: true},
+      {what: 'Duplicate detection', unit: 'moves / 180 s', need: dad, lo: dadCap.value, src: 'FRR and Cumulus default · only flags, unless freeze is on', dadRow: true},
+      {what: 'BGP processing', unit: 'changes/s', need: n.rt2, lo: C, src: 'FRR bgpd, measured here', lab: true},
+      {what: 'FDB installs', unit: 'entries/s', need: n.hw, lo: zl, src: 'FRR zebra, measured here' + (Math.min(L, 4 * w.spines) > 16 ? ` (to 16 leaves, extended to ${fmt(Math.min(L, 4 * w.spines))}: rough)` : ''), lab: true},
     ];
     checks.forEach((c) => {
       const over = c.dadRow ? c.need >= c.lo : c.need > c.lo;
-      c.state = !over ? 'ok' : c.top ? (c.need > c.top ? 'bad' : 'warn') : c.hi && c.need <= c.hi ? 'warn' : 'bad';
+      c.state = !over ? 'ok' : c.dadRow ? 'warn' : c.top ? (c.need > c.top ? 'bad' : 'warn') : c.hi && c.need <= c.hi ? 'warn' : 'bad';
       const r = c.need / (c.hi || c.lo);
       c.verdict = c.state === 'ok' ? `✓ ${c.need / c.lo < 0.01 ? '<1' : fmt(100 * c.need / c.lo)}% of limit`
-        : c.dadRow ? '✗ every robot flagged'
+        : c.dadRow ? '! every robot flagged'
         : c.top ? (c.state === 'bad' ? `✗ ${fmt(c.need / c.top, 1)}× the biggest` : c.need > c.hi ? '! needs a router-class switch' : '! needs a bigger leaf switch')
         : c.state === 'warn' ? '! inside the limit range' : `✗ ${fmt(r, r < 10 ? 1 : 0)}× over`;
     });
-    const tiles = $('wh-tiles'); tiles.replaceChildren();
+    $('wh-tiles').replaceChildren(); $('wh-tiles-lab').replaceChildren();
     checks.forEach((c) => {
+      const tiles = $(c.lab ? 'wh-tiles-lab' : 'wh-tiles');
       const t = document.createElement('div'); t.className = 'tile ' + c.state;
       const add = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; t.append(e); };
       add('span', 't-what', c.what);
@@ -719,10 +720,10 @@
       add('small', 't-src', c.src);
       tiles.append(t);
     });
-    const bad = checks.filter((c) => c.state === 'bad').length, risk = checks.filter((c) => c.state === 'warn').length;
-    $('wh-headline').textContent = `${w.name}: ` + (bad ? `fails ${bad} of ${checks.length} limits` : 'within every limit') + (risk ? `, ${risk} at risk` : '');
-    $('wh-note').textContent = `${fmt(w.robots)} robots · ${fmt(L)} leaves · ${fmt(w.spines)} spines · ${fmt(n.moves, n.moves < 10 ? 1 : 0)} moves/s · numbers per leaf`;
-    $('wh-fabric').textContent = (w.leaves ? 'One robot per leaf: one robot per access point, one access point per leaf, 4 leaves per spine. ' : '')
+    const prod = checks.filter((c) => !c.lab), bad = prod.filter((c) => c.state === 'bad').length, risk = prod.filter((c) => c.state === 'warn').length;
+    $('wh-headline').textContent = `${w.name}: ` + (bad ? `a production leaf fails ${bad} of ${prod.length} limits` : 'a production leaf copes') + (risk ? `, ${risk} at risk` : '');
+    $('wh-note').textContent = `${fmt(w.robots)} robots · ${fmt(L)} leaves · ${fmt(w.spines)} spines · ${fmt(n.moves, n.moves < 10 ? 1 : 0)} moves/s · numbers per leaf` + (w.leaves ? ' · assumes every leaf peers with all spines (upper bound)' : '');
+    $('wh-fabric').textContent = (w.leaves ? "4,000-leaf design: one robot per access point, one access point per leaf, 4 leaves per spine, every leaf peering with every spine. A real fabric this size has 3 tiers and 4–8 uplinks per leaf, so each leaf would get 4–8 copies of a route, not 1,000: these numbers are an upper bound. " : '')
       + `Proposal warehouses: 10 robots per access point; assumed ${APS_PER_LEAF} access points per leaf (250 robots per leaf, as measured here). Small warehouse 2 spines, large ${WH.large.spines}; graphs use ${GRAPH_SPINES} spines. `
       + 'Per move, each leaf receives 4 route changes from every spine (MAC and MAC+IP, advertised and withdrawn) but programs only 2 hardware entries.';
 
@@ -799,10 +800,13 @@
        k.caught_up ? `right after ${fmt(k.catch_up_s, 1)} s` : `${k.stuck_entries == null ? '' : fmt(k.stuck_entries) + ' '}entries stuck`, k.run].forEach((v) => { tr.insertCell().textContent = v; }); });
     const stuck = knee.filter((k) => !k.caught_up), clean = knee.filter((k) => k.caught_up);
     if (knee.length) {
-      const maxClean = Math.max(0, ...clean.map((k) => k.achieved_moves_s));
+      // Per spine count: the fastest clean run; every run above it got stuck.
+      const above = [...new Set(knee.map((k) => k.spines))].sort((a, b) => a - b).map((s) => {
+        const mine = knee.filter((k) => k.spines === s), ok = Math.max(0, ...mine.filter((k) => k.caught_up).map((k) => k.achieved_moves_s));
+        return mine.some((k) => !k.caught_up && k.achieved_moves_s > ok) ? `${fmt(ok)} moves/s with ${sp(s)}` : null; }).filter(Boolean);
       const worst = Math.max(0, ...stuck.map((k) => k.stuck_entries || 0));
       $('knee-note').textContent = stuck.length
-        ? `Stuck in ${stuck.length} of ${knee.length} runs (up to ${fmt(worst)} entries). Every run above ${fmt(maxClean)} moves/s got stuck: that is ${fmt(round(maxClean * 60 / mpm))} robots moving ${timesText(mpm)}.`
+        ? `Stuck in ${stuck.length} of ${knee.length} runs, up to ${fmt(worst)} wrong entries.` + (above.length ? ` Every run above ${above.join(' or ')} got stuck.` : '') + ' One frame from each robot repairs it.'
         : 'Every run ended with every leaf right.';
     }
 

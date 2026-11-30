@@ -1,0 +1,11 @@
+# Finding 10: robots left on the wrong leaf after fast sustained moves (campaigns/sustained.sh).
+# The knee runs that left robots wrong, repeated with extra settings. CAPSTONE_INJECT_SPEAK_STUCK=1
+# makes every still-wrong robot send one frame at its real leaf after the final wait (does traffic
+# repair it?); CAPSTONE_DAD_OFF=1 rules out duplicate-address detection; CAPSTONE_INJECT_DEBUG=1
+# writes zebra's kernel and VXLAN debug log on each leaf.
+#
+# label            planes spines leaves hosts rate period waves seed [ENV=value ...]
+s1-r1500-speak     1      1      2      2000  1500 1      60    1    CAPSTONE_INJECT_SPEAK_STUCK=1
+s1-r1500-dadoff    1      1      2      2000  1500 1      60    1    CAPSTONE_DAD_OFF=1 CAPSTONE_INJECT_SPEAK_STUCK=1
+s2-r1000-dadoff    1      2      2      2000  1000 1      60    1    CAPSTONE_DAD_OFF=1 CAPSTONE_INJECT_SPEAK_STUCK=1
+s1-r1500-trace     1      1      2      2000  1500 1      15    1    CAPSTONE_DAD_OFF=1 CAPSTONE_INJECT_DEBUG=1

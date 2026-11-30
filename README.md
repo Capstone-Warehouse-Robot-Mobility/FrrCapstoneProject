@@ -1,28 +1,57 @@
-# Warehouse robot mobility on a BGP EVPN fabric
+# Route churn in a BGP EVPN fabric with moving warehouse robots
 
-A test suite for the FRRouting control plane when thousands of hosts keep moving between
-leaf switches, as warehouse robots do when they roam between access points. Every move goes
-through the real EVPN path in FRR:
+Warehouse robots roam between Wi-Fi access points, and every move is a BGP EVPN event: the new
+leaf advertises the robot's MAC and MAC/IP routes, the old leaf withdraws them, and every spine
+copies all four changes to every leaf. **Each leaf therefore handles 4 × spines × moves per second
+route changes, which grows with the whole warehouse and passes the roughly 25,000 route changes
+per second a production router can process.**
 
-> the new leaf's zebra learns the MAC → its mobility sequence number goes up → bgpd sends a
-> type-2 (MAC/IP) route through the spines → every other leaf installs it → the old leaf withdraws
-> its route.
+This repository is the lab that measures that churn on real FRRouting routers, and the research
+on keeping it under the limit. Built for a Carleton University capstone in collaboration with Cisco.
 
-The suite measures how long that takes and what it costs as the fabric grows, injects faults while
-it is happening, and checks afterwards that every router agrees on where every host is. It has
-found nine FRR control-plane defects so far ([docs/FINDINGS.md](docs/FINDINGS.md)).
-Readable summaries are in [docs/reports/](docs/reports/).
-
-Built for a Carleton University capstone in collaboration with Cisco.
-
-![The lab fabric](docs/diagrams/1-our-fabric.png)
+![Route changes per leaf per second](docs/diagrams/route-churn-per-leaf.png)
 
 ## Results
 
-### FRR defects found
+### Route churn passes the router limit
 
-Each has a reproducer, debug-log evidence and the code location. Details, run IDs and fixes are in
-[docs/FINDINGS.md](docs/FINDINGS.md).
+- **Measured exactly.** BMP route counts matched 4 × spines × moves per second on every leaf in
+  every run the routers could keep up with.
+- **Where it breaks.** With robots moving 6 times a minute, a 4:1 leaf-to-spine fabric passes
+  25,000 route changes per second per leaf at about 8,000 robots, and an 8:1 fabric at about 11,000.
+  A 50,000-robot warehouse needs 1,000,000 per second per leaf, 40 times the limit.
+- **In the lab.** A leaf running FRR fell behind at about 16,500 route changes per second. Past
+  that, robots were left on the wrong leaf at the end of the run
+  ([Finding 10](docs/FINDINGS.md)).
+- **Messages grow faster than routes.** bgpd packs the routes into ever smaller UPDATEs as spines
+  are added: 10 times the spines gave about 160 times the messages per move.
+
+The lab UI opens on its **Scale limits** page, which shows these numbers for any warehouse size
+(`python3 ui/visualizer_server.py`, then http://localhost:5000).
+
+### Designs that bring it back under the limit
+
+| Design | Effect on route churn per leaf | Status |
+|---|---|---|
+| Multi-plane EVPN: independent planes, each robot in one | ÷ number of planes, exactly; the sustained move rate doubled with each halving of per-leaf load (750, 1,504, 2,980 and 5,841 moves/s) | Measured |
+| EVPN sessions to 2 spines only | −50% route changes, −84% UPDATEs, convergence 69 s → 26 s | Measured |
+| Shared route distinguisher | −39% route changes | Measured |
+| Both of the above | −71% route changes, −86% UPDATEs | Measured |
+| Anchor scoping: only the controller's leaves track robots | other leaves near zero | Research |
+| Tracking zones: a move is told only to its zone | about 10× fewer | Research |
+| One update per move | 4 route changes per move → 1 | Research |
+| Clock-stamped MAC mobility: order moves by when each leaf saw the robot | removes sequence-number races when leaves miss updates | Research |
+
+Details: [docs/research/](docs/research/) (designs, measurements, slides) and
+[docs/FINDINGS.md](docs/FINDINGS.md) (multi-plane measurements).
+
+![Ten planes as tested](docs/diagrams/6-ten-planes-tested.png)
+
+### FRR defects found along the way
+
+Driving FRR with this much churn exposed ten control-plane defects. Each has a reproducer,
+debug-log evidence and the code location ([docs/FINDINGS.md](docs/FINDINGS.md); plain-language
+versions in [docs/reports/](docs/reports/)).
 
 | # | Defect | Where |
 |---|---|---|
@@ -31,28 +60,14 @@ Each has a reproducer, debug-log evidence and the code location. Details, run ID
 | 3 | bgpd blocks for tens of seconds freeing a large clear-node queue | bgpd |
 | 4 | A stale remote VXLAN FDB entry is left when a host becomes local (probable) | zebra |
 | 5 | With duplicate-address detection freeze on, a moving host's IP is lost when the freeze ends | zebra |
-| 6 | zebra silently loses kernel events when its netlink socket overflows; a proposed fix (not yet tested) is in [patches/](patches/) | zebra |
+| 6 | zebra silently loses kernel events when its netlink socket overflows; an untested fix is in [patches/](patches/) | zebra |
 | 7 | After zebra alone restarts, bgpd does not send it the EVPN routes again | bgpd / zebra |
 | 8 | A leaf whose VXLAN device was down claims back hosts that moved away | zebra |
 | 9 | A soft inbound clear during moves leaves withdrawn routes advertised for good | bgpd |
+| 10 | Under fast moves, a silent host that returns to a leaf too soon is left on the wrong leaf | zebra (MAC mobility race) |
 
-### Where the control plane slows down
-
-- The routes each leaf handles per move grow with the number of spines, and bgpd packs them into
-  ever smaller UPDATE messages: 10 times the spines gave about 160 times the messages per move.
-- Every router has no route for a moving robot's IP for about 0.3 s per move, because the old
-  MAC+IP route is withdrawn before the new one arrives.
-- A full `show bgp ... json` of the EVPN table stalls bgpd's main thread for 1 to 4.5 s.
-
-### Multi-plane EVPN
-
-Splitting the same robots and leaves into P independent EVPN planes, with each robot in one plane,
-divides every leaf's route changes per move by exactly P. Leaf CPU and UPDATE messages fall faster
-than that. Under continuous moves, the highest rate at which every robot stayed correct doubled
-each time the route load per leaf halved: 750 moves/s with 1 plane of 4 spines, 1,504 with 1 plane
-of 2 spines, 2,980 with 2 planes and 5,841 with 4 planes.
-
-![Ten planes as tested](docs/diagrams/6-ten-planes-tested.png)
+Also measured: every router has no route for a moving robot's IP for about 0.3 s per move, and a
+full `show bgp ... json` of the EVPN table stalls bgpd for 1 to 4.5 s.
 
 ## How the suite works
 
@@ -63,7 +78,7 @@ of 2 spines, 2,980 with 2 planes and 5,841 with 4 planes.
 | A host is | a network namespace that sends real ARP | a MAC and IP added to a leaf's kernel with batched `bridge fdb` / `ip neigh` | injected hosts, as in the middle column |
 | A move | turns the robot's port on the old leaf off, then the new one on (break before make) | moves the host's kernel entries to the next leaf | moves a host only within its own plane |
 | Scale | 4 to 128 robots | up to 16,000 hosts on a 6 GB VM | up to 20 planes |
-| Used for | accurate per-move timing | scale, sustained load and fault injection | comparing partitioned fabrics |
+| Used for | accurate per-move timing | route churn at scale, sustained load, fault injection | comparing partitioned fabrics |
 | Code | `lab/mobility_io.py` | `scenarios/injected_churn.py` | `lab/benchmark_topology.py` (planes) |
 
 ### What is measured, and how
@@ -96,13 +111,15 @@ campaigns/              run scripts and their lists, one folder per architecture
   lists/injected/       bgpd/zebra faults, churn, stale-route replay, spine counts
   lists/scaling/        proportional sweep, route-table size, sustained-rate sweep
   lists/planes/         multi-plane route counts, sustained moves, rate sweep
+  lists/research/       the configuration changes that cut churn (EVPN to 2 spines, shared RD)
   summarize/            one-run and per-campaign summaries
   robots/               sweep of robot experiments
-results/                saved measurements behind the findings and the UI (scaling/, planes/)
+results/                saved measurements behind the findings and the UI (scaling/, planes/, research/)
 docs/                   findings, test plan, measurement method, harness notes, diagrams
   reports/              stand-alone result pages (open in a browser)
-patches/                zebra fixes: tested for finding 1, proposed for finding 6
-tools/                  kernel FDB ceiling, netlink overflow reproducer, saved-run replay
+  research/             designs for cutting route churn: anchors, zones, clock-stamped mobility
+patches/                zebra fixes: tested for finding 1, untested for finding 6
+tools/                  kernel FDB ceiling, netlink overflow reproducer, saved-run replay, UI checks
 unit/                   unit tests (no routers needed)
 ```
 
@@ -135,7 +152,7 @@ ROUNDS=3 sh campaigns/run_list.sh campaigns/lists/injected/bgpd-faults.list
 sh campaigns/sweep.sh campaigns/lists/planes/planes-bmp.list
 python3 campaigns/summarize/planes_summary.py
 
-# The lab UI on port 5000
+# The lab UI on port 5000 (opens on the Scale limits page)
 python3 ui/visualizer_server.py
 
 # Unit tests

@@ -589,7 +589,14 @@ def test_evpn_sessions_established():
     if tgen.routers_have_failure():
         pytest.skip(tgen.errors)
 
+    overlay = int(os.environ.get("CAPSTONE_OVERLAY_SPINES") or 0)
     for rname, peers in _expected_peers().items():
+        if overlay:
+            # Research option (benchmark_topology.router_config): EVPN to the first N spines only.
+            keep = {"eth-spine{}".format(i) for i in range(1, overlay + 1)}
+            peers = [p for p in peers if not p.startswith("eth-spine") or p in keep]
+            if rname.startswith("spine") and int(rname[5:]) > overlay:
+                continue
         router = tgen.gears[rname]
         _, result = topotest.run_and_expect(
             lambda r=router, p=peers: _peers_established(r, "l2vpn evpn", p),

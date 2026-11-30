@@ -886,6 +886,83 @@ VRF.
 `campaigns/lists/injected/bgpd-faults.list` (scenario `bgp:softin-spines` of
 `injected_churn.bgp_fault_test`).
 
+## 10. Under fast moves, a silent host that returns to a leaf too soon is left on the wrong leaf
+
+**In one sentence: when a host moves back to a leaf before that leaf has
+heard it left, the leaf's bridge entry is unchanged, so zebra sends no new
+sequence number; the other leaf's older move then wins, and a host that sends
+nothing stays pointed at the wrong leaf until it next sends a frame.**
+
+**Classification:** an EVPN MAC-mobility race, made likely by BGP falling
+seconds behind under load. FRR follows RFC 7432 here (a higher remote sequence
+number wins). The trigger is that the kernel reports no event for a frame on
+the port a MAC is already on, so zebra cannot tell that the host came back.
+Traced in zebra's debug log.
+
+**How often** (2 leaves, injected hosts moving back and forth, 60 s of churn,
+then a 10 min wait; `campaigns/sustained.sh campaigns/lists/scaling/knee.list`, saved in
+`results/scaling/knee_measured.json`):
+
+| Spines | Moves/s offered (achieved) | Hosts left wrong after 10 min |
+|---|---|---|
+| 1 | 100 to 1,000 (91 to 981) | 0 (1 in one of 6 runs) |
+| 1 | 1,500 to 2,000 (770 to 1,632) | 430 to 1,579 (5 of 5 runs) |
+| 2 | 100 and 250 | 0 |
+| 2 | 500 (475) | 11 |
+| 2 | 1,000 to 2,000 (923 to 1,597) | 651 to 1,543 (3 of 3 runs) |
+
+**Trace** (run `aeb4803a2c7b`, 1 spine, 2,000 hosts at 1,500 moves/s, zebra
+`debug zebra kernel` and `debug zebra vxlan`; logs saved as
+`leaf1.zebra-debug.log` and `leaf2.zebra-debug.log` in the run directory),
+host `02:42:00:00:00:01`, whose last move was to leaf1:
+
+| Time | Router | zebra log |
+|---|---|---|
+| 03:03:44.92 | leaf1 | local learn on `inj0`, `Send MACIP Add ... seq 2` |
+| 03:03:47.48 | leaf2 | host moves to leaf2: local learn, `Send MACIP Add ... seq 3` |
+| (before 03:04:01) | leaf1 | host moves back to leaf1. Its bridge entry is still on `inj0`, so the kernel sends no event and zebra logs nothing: no new learn, no `seq 4` |
+| 03:04:01.51 | leaf1 | `Recv MACIP ADD ... seq 3 VTEP 10.0.0.2`, 14 s after leaf2 sent it; beats leaf1's `seq 2`: `Send MACIP Del`, kernel entry replaced by one towards leaf2 |
+| to 03:14:33 (teardown) | leaf2 | keeps its old local entry with `seq 3`; every leaf sends the host to leaf2 |
+
+**BGP lag opens the window.** The same log gives the delay from one leaf's
+`Send MACIP Add` to the other leaf's `Recv MACIP ADD` for all 9,432
+advertisements: median 0.6 s while hosts were first learned, then 3 to 12 s
+(up to 16 s) during the churn. None were lost. At 1,500 moves/s each of the
+2,000 hosts moves about every 1.3 s, so many return to a leaf long before it
+hears they left.
+
+**Duplicate-address detection is not involved.** With `no
+dup-addr-detection` the same runs left 588 (1 spine) and 589 (2 spines) hosts
+wrong, against 482 with it on.
+
+**Traffic repairs it.** Learning each wrong host once more on its real leaf,
+as its next frame would, fixed every one within 3.8 to 4.6 s (467, 572 and
+586 hosts in 3 runs, `CAPSTONE_INJECT_SPEAK_STUCK=1`): the new learn moves the
+bridge entry, zebra sends a higher sequence, and the old leaf gives the host
+up. Only a host that sends nothing stays lost.
+
+**Limits of the test.** The injected local entries carry zebra's
+`extern_learn` flag (see finding 4), so the old leaf's entry never ages out
+and the wrong state lasts for good. With bridge learning, the old entry would
+age out after 300 s; we expect the host then to have no route on any leaf
+until it sends, but this was not measured. The counts include a few hosts
+whose MAC was correct but whose old leaf kept our injected neighbor entry: in
+the three runs measured both ways, 97 to 99% were forwarded to the wrong
+leaf.
+
+**What would help.** Hosts that send something periodically (a gratuitous
+ARP every few seconds) recover in that interval plus about 4 s. Keeping BGP
+from falling behind (fewer route copies per move: see "UPDATE messages grow
+much faster than the number of spines") narrows the window. In FRR, a leaf
+that receives a higher sequence number for a MAC still on a local port could
+check the host (an ARP probe) before giving it up; FRR does not do this.
+Related upstream: FRR PR #23476 (a moved-back MAC's leftover VXLAN entry) and
+issue #10468; neither covers this race. Finding 2 may be another form of it.
+
+**Reproduce.** `campaigns/sustained.sh campaigns/lists/scaling/finding10.list`: the
+`-speak` and `-dadoff` lines (DAD off, robots speak once) and the `-trace` line (zebra
+debug).
+
 ## Where the control plane slows down
 
 Injected hosts, 4 mobile leaves, normal build, `zebra -s 90000000` so finding 6

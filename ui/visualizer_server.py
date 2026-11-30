@@ -8,7 +8,7 @@ browser clients in real time.
 # - request: reads incoming HTTP request payloads (JSON in this case)
 # flask_socketio adds WebSocket/event-style messaging on top of Flask.
 # standard library logging module used to configure Flask/Werkzeug log output
-from flask import Flask, render_template, request, send_file
+from flask import Flask, redirect, render_template, request, send_file
 from flask_socketio import SocketIO, emit
 import logging
 import os
@@ -1031,6 +1031,12 @@ def replay_history():
 
 # HTTP GET / serves the visualizer page.
 @app.route('/')
+def home():
+    # The project's headline result: route churn per leaf against the router limit.
+    return redirect('/bgp-faults')
+
+
+@app.route('/topology')
 def index():
     # render templates/index.html and return it as the HTTP response
     return render_template('index.html')

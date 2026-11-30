@@ -1,0 +1,15 @@
+# Two configuration changes that cut route churn per move, measured with BMP (campaigns/sweep.sh).
+# 4 spines, 8 leaves, 2,000 robots; every robot moves one leaf once. Results: docs/research/.
+#   CAPSTONE_OVERLAY_SPINES=2  leaves run EVPN with only 2 of the 4 spines (the underlay still uses all 4),
+#                              so each leaf receives 2 copies of every route instead of 4
+#   CAPSTONE_SHARED_RD=1       every leaf uses one route distinguisher for the VNI, so the new leaf's
+#                              MAC/IP route replaces the old one at each spine instead of being a new route
+#
+# label      planes spines leaves hosts waves profile [ENV=value ...]
+today        1      4      8      2000  1     bmp
+today-r2     1      4      8      2000  1     bmp
+evpn2        1      4      8      2000  1     bmp     CAPSTONE_OVERLAY_SPINES=2
+evpn2-r2     1      4      8      2000  1     bmp     CAPSTONE_OVERLAY_SPINES=2
+shared-rd    1      4      8      2000  1     bmp     CAPSTONE_SHARED_RD=1
+shared-rd-r2 1      4      8      2000  1     bmp     CAPSTONE_SHARED_RD=1
+both         1      4      8      2000  1     bmp     CAPSTONE_OVERLAY_SPINES=2 CAPSTONE_SHARED_RD=1

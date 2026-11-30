@@ -1,0 +1,111 @@
+{
+ "rows": [
+  {
+   "name": "Today",
+   "n": 2,
+   "runs": [
+    "774896859dde",
+    "5fa4dff9e913"
+   ],
+   "changes": 32000.0,
+   "updates": 71585.5,
+   "conv_s": 69.045,
+   "cpu_s": 96.33500000000001,
+   "changes_all": [
+    32000.0,
+    32000.0
+   ],
+   "updates_all": [
+    60979.0,
+    82192.0
+   ],
+   "conv_s_all": [
+    54.07,
+    84.02
+   ],
+   "cpu_s_all": [
+    82.41,
+    110.26
+   ]
+  },
+  {
+   "name": "EVPN to 2 spines (Dir 1)",
+   "n": 2,
+   "runs": [
+    "b134c7267201",
+    "7bc21e5917c5"
+   ],
+   "changes": 16000.0,
+   "updates": 11335.0,
+   "conv_s": 26.325,
+   "cpu_s": 32.815,
+   "changes_all": [
+    16000.0,
+    16000.0
+   ],
+   "updates_all": [
+    10601.0,
+    12069.0
+   ],
+   "conv_s_all": [
+    26.38,
+    26.27
+   ],
+   "cpu_s_all": [
+    33.09,
+    32.54
+   ]
+  },
+  {
+   "name": "Shared RD (Dir 2a)",
+   "n": 2,
+   "runs": [
+    "bc41c8364fbb",
+    "cfbaa23b3e11"
+   ],
+   "changes": 19502.0,
+   "updates": 49649.5,
+   "conv_s": 56.205,
+   "cpu_s": 78.30000000000001,
+   "changes_all": [
+    19003.0,
+    20001.0
+   ],
+   "updates_all": [
+    49880.0,
+    49419.0
+   ],
+   "conv_s_all": [
+    56.98,
+    55.43
+   ],
+   "cpu_s_all": [
+    81.67,
+    74.93
+   ]
+  },
+  {
+   "name": "Both",
+   "n": 1,
+   "runs": [
+    "0a3405385a33"
+   ],
+   "changes": 9173.0,
+   "updates": 9824.0,
+   "conv_s": 20.46,
+   "cpu_s": 27.66,
+   "changes_all": [
+    9173.0
+   ],
+   "updates_all": [
+    9824.0
+   ],
+   "conv_s_all": [
+    20.46
+   ],
+   "cpu_s_all": [
+    27.66
+   ]
+  }
+ ]
+}

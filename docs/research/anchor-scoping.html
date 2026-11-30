@@ -1,0 +1,238 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Anchor Scoping Explained</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&family=Inter:wght@400;600&display=swap">
+<style>
+/* Layout: a friendly single column of illustrated steps. */
+:root {
+  --bg: #f4f7fb; --surface: #ffffff; --fg: #1b2532; --muted: #5d6b7e; --line: #d8e0ea;
+  --robot: #2f6fde; --robot-soft: #e3ecfd; --anchor: #15805e; --anchor-soft: #e0f3ea;
+  --old: #c03a30; --old-soft: #fbe7e5; --ctrl: #7a4fc9; --ctrl-soft: #efe8fb; --faint: #c3ccd8; --sun: #b8650f; --sun-soft: #fcefe0;
+  --display: "Nunito", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10151c; --surface: #18202a; --fg: #e7ecf3; --muted: #9ba8b9; --line: #2b3645;
+  --robot: #7ba8ff; --robot-soft: #1f2d47; --anchor: #4fc89e; --anchor-soft: #173328;
+  --old: #ff8b80; --old-soft: #3a1f1d; --ctrl: #b39af0; --ctrl-soft: #2a2140; --faint: #3a4656; --sun: #f0a65a; --sun-soft: #3a2a17; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #10151c; --surface: #18202a; --fg: #e7ecf3; --muted: #9ba8b9; --line: #2b3645;
+  --robot: #7ba8ff; --robot-soft: #1f2d47; --anchor: #4fc89e; --anchor-soft: #173328;
+  --old: #ff8b80; --old-soft: #3a1f1d; --ctrl: #b39af0; --ctrl-soft: #2a2140; --faint: #3a4656; --sun: #f0a65a; --sun-soft: #3a2a17; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 17px/1.6 var(--body); }
+.wrap { max-width: 780px; margin: 0 auto; padding-block: 36px 60px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 20px; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.2; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(30px, 6vw, 44px); font-weight: 800; }
+h2 { font-size: 24px; font-weight: 800; }
+h3 { font-size: 18px; font-weight: 700; }
+p { margin: 0; }
+.sub { color: var(--muted); font-size: 18px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+.cast { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.who { background: var(--bg); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.who b { font-family: var(--display); font-size: 17px; }
+.who span { font-size: 15px; color: var(--muted); }
+.dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: -1px; }
+.step { display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: start; }
+.num { width: 40px; height: 40px; border-radius: 50%; background: var(--robot); color: var(--surface); font: 800 20px/40px var(--display); text-align: center; }
+.step > div { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+svg { display: block; width: 100%; height: auto; }
+svg text { font-family: var(--body); fill: var(--fg); }
+.box { border-radius: 12px; padding: 12px 14px; font-size: 16px; }
+.box.green { background: var(--anchor-soft); }
+.box.blue { background: var(--robot-soft); }
+.box.sun { background: var(--sun-soft); }
+.box.red { background: var(--old-soft); }
+ul { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { background: var(--bg); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+.verdict { font: 800 15px/1 var(--display); padding: 5px 10px; border-radius: 99px; display: inline-block; }
+.verdict.no { background: var(--old-soft); color: var(--old); }
+.verdict.maybe { background: var(--sun-soft); color: var(--sun); }
+.note { font-size: 14px; color: var(--muted); }
+a { color: var(--robot); }
+@media (max-width: 600px) { .cast { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 400px) { .cast { grid-template-columns: 1fr; } }
+</style>
+
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:10px">
+    <h1>Anchor scoping, explained simply</h1>
+    <p class="sub">How a warehouse network can keep track of 50,000 moving robots without telling every switch about every move.</p>
+  </header>
+
+  <section class="card">
+    <h2>Who's who</h2>
+    <div class="cast">
+      <div class="who"><b><i class="dot" style="background:var(--robot)"></i>Robot</b><span>Drives around the warehouse carrying shelves. Connects by Wi-Fi.</span></div>
+      <div class="who"><b><i class="dot" style="background:var(--faint)"></i>Access point</b><span>A Wi-Fi box on the ceiling. Robots connect to the nearest one.</span></div>
+      <div class="who"><b><i class="dot" style="background:var(--muted)"></i>Leaf switch</b><span>Each access point plugs into a leaf. 25 access points per leaf, 200 leaves.</span></div>
+      <div class="who"><b><i class="dot" style="background:var(--fg)"></i>Spine switch</b><span>Connects all the leaves together, like a post office between them.</span></div>
+      <div class="who"><b><i class="dot" style="background:var(--ctrl)"></i>Fleet controller</b><span>The warehouse's brain: a server that tells each robot where to go and hears back from it.</span></div>
+      <div class="who"><b><i class="dot" style="background:var(--anchor)"></i>Anchor</b><span>The leaf the fleet controller plugs into. In this design, the only switch that tracks where every robot is.</span></div>
+    </div>
+    <div class="box blue">Switches tell each other where robots are using <b>BGP EVPN</b>: short notes that say "robot 17 is with me now". Each note has a <b>label</b> saying who should get it.</div>
+  </section>
+
+  <section class="card">
+    <h2>The problem today</h2>
+    <p>When robot 17 moves, its new leaf sends the note "robot 17 is with me", and the spines deliver it to <b>all 200 leaves</b>. Most of them never talk to robot 17. Robots only talk to the fleet controller.</p>
+    <svg viewBox="0 0 640 210" role="img" aria-label="One note from the new leaf goes through the spine to all leaves">
+      <rect x="250" y="10" width="140" height="34" rx="8" style="fill:var(--surface);stroke:var(--fg)"/><text x="320" y="32" text-anchor="middle" font-size="14" font-weight="600">spines</text>
+      <g style="stroke:var(--old)" stroke-width="2">
+        <line x1="290" y1="44" x2="45" y2="138"/><line x1="296" y1="44" x2="125" y2="138"/><line x1="302" y1="44" x2="205" y2="138"/><line x1="338" y1="44" x2="435" y2="138"/><line x1="344" y1="44" x2="515" y2="138"/><line x1="350" y1="44" x2="595" y2="138"/>
+      </g>
+      <line x1="320" y1="138" x2="320" y2="48" style="stroke:var(--robot)" stroke-width="4"/><path d="M313 56 L320 44 L327 56 Z" style="fill:var(--robot)"/>
+      <g style="fill:var(--surface);stroke:var(--faint)">
+        <rect x="15" y="138" width="60" height="28" rx="6"/><rect x="95" y="138" width="60" height="28" rx="6"/><rect x="175" y="138" width="60" height="28" rx="6"/><rect x="405" y="138" width="60" height="28" rx="6"/><rect x="485" y="138" width="60" height="28" rx="6"/><rect x="565" y="138" width="60" height="28" rx="6"/>
+      </g>
+      <rect x="285" y="138" width="70" height="28" rx="6" style="fill:var(--robot-soft);stroke:var(--robot)"/>
+      <text x="320" y="157" text-anchor="middle" font-size="12" font-weight="600">new leaf</text>
+      <text x="320" y="195" text-anchor="middle" font-size="13" style="fill:var(--old)">every leaf gets the note, every time any robot moves</text>
+    </svg>
+    <div class="box red">With 50,000 robots each moving 3 times a minute, every leaf gets about <b>40,000 notes per second</b>. That's more than a real switch can handle as the warehouse grows.</div>
+  </section>
+
+  <section class="card">
+    <h2>The idea in one sentence</h2>
+    <div class="box green" style="font-size:18px">Only the fleet controller talks to robots, so <b>only the anchor next to it needs to know where robots are.</b> Send robot notes to the anchor and nobody else.</div>
+    <p>Think of a big office. Today, every time someone changes desks, the whole company gets an email. With anchor scoping, only the front desk is told, and anyone who wants to reach that person goes through the front desk.</p>
+  </section>
+
+  <section class="card">
+    <h2>Step by step: robot 17 moves</h2>
+
+    <div class="step"><span class="num">1</span><div>
+      <h3>The robot drives to a new spot and joins a new access point</h3>
+      <p>Its Wi-Fi switches from an access point on <b>leaf 3</b> (old) to one on <b>leaf 4</b> (new).</p>
+      <svg viewBox="0 0 600 120" role="img" aria-label="Robot drives from an access point on leaf 3 to one on leaf 4">
+        <rect x="60" y="12" width="110" height="32" rx="7" style="fill:var(--old-soft);stroke:var(--old)"/><text x="115" y="33" text-anchor="middle" font-size="13" font-weight="600">leaf 3 (old)</text>
+        <rect x="400" y="12" width="110" height="32" rx="7" style="fill:var(--robot-soft);stroke:var(--robot)"/><text x="455" y="33" text-anchor="middle" font-size="13" font-weight="600">leaf 4 (new)</text>
+        <circle cx="115" cy="70" r="9" style="fill:var(--faint)"/><circle cx="455" cy="70" r="9" style="fill:var(--faint)"/>
+        <text x="115" y="96" text-anchor="middle" font-size="12" style="fill:var(--muted)">access point</text><text x="455" y="96" text-anchor="middle" font-size="12" style="fill:var(--muted)">access point</text>
+        <rect x="150" y="62" width="26" height="18" rx="4" style="fill:var(--robot)" opacity=".35"/>
+        <rect x="380" y="62" width="26" height="18" rx="4" style="fill:var(--robot)"/>
+        <line x1="185" y1="71" x2="365" y2="71" style="stroke:var(--robot)" stroke-width="3" stroke-dasharray="8 6"/><path d="M365 64 L378 71 L365 78 Z" style="fill:var(--robot)"/>
+        <text x="275" y="62" text-anchor="middle" font-size="13" font-weight="600">robot 17 drives</text>
+      </svg>
+    </div></div>
+
+    <div class="step"><span class="num">2</span><div>
+      <h3>The new leaf writes a note: "robot 17 is with me"</h3>
+      <p>Leaf 4 notices the robot on one of its access points and sends a normal BGP EVPN note. The only difference is its label: <b>"for anchors only"</b>.</p>
+    </div></div>
+
+    <div class="step"><span class="num">3</span><div>
+      <h3>The spines read the label and deliver it only to the anchors</h3>
+      <svg viewBox="0 0 600 230" role="img" aria-label="Note goes from leaf 4 up to the spine, which passes it only to the two anchors; other leaves get nothing">
+        <rect x="170" y="10" width="110" height="32" rx="7" style="fill:var(--anchor-soft);stroke:var(--anchor)" stroke-width="2"/><text x="225" y="31" text-anchor="middle" font-size="13" font-weight="600">anchor A</text>
+        <rect x="320" y="10" width="110" height="32" rx="7" style="fill:var(--anchor-soft);stroke:var(--anchor)" stroke-width="2"/><text x="375" y="31" text-anchor="middle" font-size="13" font-weight="600">anchor B</text>
+        <rect x="245" y="92" width="110" height="30" rx="7" style="fill:var(--surface);stroke:var(--fg)"/><text x="300" y="112" text-anchor="middle" font-size="13" font-weight="600">spine</text>
+        <line x1="290" y1="92" x2="235" y2="48" style="stroke:var(--anchor)" stroke-width="3"/><path d="M231 56 L232 43 L243 50 Z" style="fill:var(--anchor)"/>
+        <line x1="310" y1="92" x2="365" y2="48" style="stroke:var(--anchor)" stroke-width="3"/><path d="M357 50 L368 43 L369 56 Z" style="fill:var(--anchor)"/>
+        <line x1="300" y1="168" x2="300" y2="126" style="stroke:var(--robot)" stroke-width="3"/><path d="M294 132 L300 122 L306 132 Z" style="fill:var(--robot)"/>
+        <rect x="255" y="168" width="90" height="30" rx="7" style="fill:var(--robot-soft);stroke:var(--robot)"/><text x="300" y="188" text-anchor="middle" font-size="13" font-weight="600">leaf 4</text>
+        <g style="fill:var(--surface);stroke:var(--faint)"><rect x="30" y="168" width="80" height="30" rx="7"/><rect x="130" y="168" width="80" height="30" rx="7"/><rect x="390" y="168" width="80" height="30" rx="7"/><rect x="490" y="168" width="80" height="30" rx="7"/></g>
+        <text x="70" y="188" text-anchor="middle" font-size="12" style="fill:var(--muted)">leaf</text><text x="170" y="188" text-anchor="middle" font-size="12" style="fill:var(--muted)">leaf</text><text x="430" y="188" text-anchor="middle" font-size="12" style="fill:var(--muted)">leaf</text><text x="530" y="188" text-anchor="middle" font-size="12" style="fill:var(--muted)">leaf</text>
+        <text x="300" y="222" text-anchor="middle" font-size="13" style="fill:var(--anchor)">other leaves get nothing: their work stays the same</text>
+        <text x="320" y="152" font-size="12" style="fill:var(--robot)">"robot 17 is with me" · for anchors only</text>
+      </svg>
+    </div></div>
+
+    <div class="step"><span class="num">4</span><div>
+      <h3>The old leaf cleans up on its own</h3>
+      <p>When robot 17 left leaf 3's access point, the access point said "robot 17 disconnected". Leaf 3 sends its own note, "robot 17 is not with me any more", also labelled for anchors only. Nobody had to tell leaf 3 about the move.</p>
+    </div></div>
+
+    <div class="step"><span class="num">5</span><div>
+      <h3>The fleet controller sends robot 17 its next task</h3>
+      <svg viewBox="0 0 600 120" role="img" aria-label="Message travels from the fleet controller to the anchor, through the spine, to leaf 4, to the access point, to the robot">
+        <rect x="5" y="40" width="105" height="40" rx="8" style="fill:var(--ctrl-soft);stroke:var(--ctrl)"/><text x="57" y="65" text-anchor="middle" font-size="12" font-weight="600">fleet controller</text>
+        <rect x="135" y="40" width="80" height="40" rx="8" style="fill:var(--anchor-soft);stroke:var(--anchor)"/><text x="175" y="65" text-anchor="middle" font-size="12" font-weight="600">anchor</text>
+        <rect x="240" y="40" width="80" height="40" rx="8" style="fill:var(--surface);stroke:var(--fg)"/><text x="280" y="65" text-anchor="middle" font-size="12" font-weight="600">spine</text>
+        <rect x="345" y="40" width="80" height="40" rx="8" style="fill:var(--robot-soft);stroke:var(--robot)"/><text x="385" y="65" text-anchor="middle" font-size="12" font-weight="600">leaf 4</text>
+        <rect x="450" y="40" width="70" height="40" rx="8" style="fill:var(--surface);stroke:var(--faint)"/><text x="485" y="65" text-anchor="middle" font-size="11">access pt</text>
+        <rect x="545" y="48" width="40" height="24" rx="5" style="fill:var(--robot)"/>
+        <g style="stroke:var(--ctrl)" stroke-width="2.5"><line x1="110" y1="60" x2="132" y2="60"/><line x1="215" y1="60" x2="237" y2="60"/><line x1="320" y1="60" x2="342" y2="60"/><line x1="425" y1="60" x2="447" y2="60"/><line x1="520" y1="60" x2="542" y2="60"/></g>
+        <text x="300" y="108" text-anchor="middle" font-size="13">the anchor knows robot 17 is on leaf 4, so it sends the message straight there</text>
+      </svg>
+    </div></div>
+
+    <div class="step"><span class="num">6</span><div>
+      <h3>Robot 17 replies</h3>
+      <p>Leaf 4 doesn't need to know where the controller is in detail: it has one simple rule from the anchor, "anything you don't know, send to me" (a <b>default route</b>). The reply goes to the anchor, and the anchor hands it to the fleet controller.</p>
+    </div></div>
+  </section>
+
+  <section class="card">
+    <h2>Do the other leaves need to know where robots are?</h2>
+    <p><b>No.</b> Each leaf only knows three things:</p>
+    <ul>
+      <li><b>Its own robots.</b> It sees them directly when they join its access points; no note needed.</li>
+      <li><b>One rule from the anchor:</b> "anything you don't know, send to me".</li>
+      <li><b>The normal fabric routes:</b> how to reach other leaves and the fleet controller.</li>
+    </ul>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Traffic</th><th>What happens</th></tr></thead>
+      <tbody>
+        <tr><td>Robot → fleet controller</td><td>The robot's leaf sends it toward the controller. No robot locations needed.</td></tr>
+        <tr><td>Fleet controller → robot</td><td>The anchor knows every robot's leaf and sends it straight there.</td></tr>
+        <tr><td>Robot → another robot (rare)</td><td>The leaf doesn't know the other robot, so it sends to the anchor, which forwards it. A small detour.</td></tr>
+      </tbody>
+    </table></div>
+    <div class="box green">Finding robots on other leaves is the anchor's job, so ordinary leaves can ignore every other robot's move.</div>
+  </section>
+
+  <section class="card">
+    <h2>Why it works</h2>
+    <ul>
+      <li><b>Robots only talk to the fleet controller.</b> So the only switch that needs every robot's location is the one next to the controller: the anchor.</li>
+      <li><b>Every other leaf only knows its own robots.</b> A robot moving across the warehouse doesn't create any work for them.</li>
+      <li><b>The old leaf cleans up by itself</b> when the access point says the robot left, so the note doesn't need to reach it.</li>
+      <li><b>If the anchor gets busy,</b> use two anchors (in case one breaks) and split robots into groups, each group with its own anchor pair.</li>
+    </ul>
+    <div class="rows" style="display:flex;flex-direction:column;gap:8px">
+      <div class="box red"><b>Today:</b> every leaf handles about 40,000 notes per second.</div>
+      <div class="box green"><b>Anchor scoping:</b> an ordinary leaf handles almost none; each anchor handles about 5,000 per second, which real switches manage easily.</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Why it's still BGP EVPN</h2>
+    <svg viewBox="0 0 600 150" role="img" aria-label="The same BGP EVPN note, with only the label changed from everyone to anchors only">
+      <rect x="20" y="20" width="250" height="100" rx="12" style="fill:var(--surface);stroke:var(--faint)" stroke-width="2"/>
+      <text x="145" y="50" text-anchor="middle" font-size="14" font-weight="600">Today's note</text>
+      <text x="145" y="78" text-anchor="middle" font-size="13">"robot 17 is with leaf 4"</text>
+      <text x="145" y="104" text-anchor="middle" font-size="13" style="fill:var(--old)">label: everyone</text>
+      <rect x="330" y="20" width="250" height="100" rx="12" style="fill:var(--surface);stroke:var(--anchor)" stroke-width="2"/>
+      <text x="455" y="50" text-anchor="middle" font-size="14" font-weight="600">Anchor scoping</text>
+      <text x="455" y="78" text-anchor="middle" font-size="13">"robot 17 is with leaf 4"</text>
+      <text x="455" y="104" text-anchor="middle" font-size="13" style="fill:var(--anchor)">label: anchors only</text>
+      <text x="300" y="143" text-anchor="middle" font-size="13" style="fill:var(--muted)">same note, same protocol: only the label changes</text>
+    </svg>
+    <ul>
+      <li>The note is a normal <b>EVPN route</b> (type 2), exactly as today.</li>
+      <li>The label is a normal <b>route target</b>, the tag EVPN already uses to decide who keeps a route.</li>
+      <li>Spines filter by route target with a normal <b>route-map</b> (or the standard route-target filter, RFC 4684).</li>
+      <li>The "send anything unknown to me" rule is a normal <b>EVPN type-5 default route</b>.</li>
+    </ul>
+    <div class="box blue">Nothing new is invented in the protocol. We only change <b>who receives</b> robot routes, using tools BGP EVPN already has.</div>
+  </section>
+
+
+  <section class="card">
+    <h2>What is new in this design</h2>
+    <div class="box sun"><b>1 · Robots switch to "anchors only" by themselves.</b> Switches already count how often a device moves, to catch duplicate addresses. Use that count: a device that moves more than a few times a minute is automatically switched to the "anchors only" label, and a device that parks for a long time goes back to "everyone". Robots and fixed machines are handled differently with no manual setup.</div>
+    <div class="box sun"><b>2 · Arrival time decides who has the robot.</b> Today a leaf must have heard the old note to number its new note correctly. With anchor scoping it never hears it. Instead, each note carries the time the robot arrived, from synchronized clocks, and the newest arrival wins. That fits in the existing number field.</div>
+    <div class="box sun"><b>3 · The Wi-Fi disconnect drives the cleanup.</b> The access point's "robot left" signal makes the old leaf withdraw its note. That's what lets notes skip the old leaf, unlike Cisco's patent, which sends the new note to the old switch.</div>
+    <p><b>The three together:</b> devices that move often are switched automatically to anchors-only notes, ordered by arrival time, with the old leaf cleaning up on Wi-Fi disconnect. We didn't find that combination in the patents we read.</p>
+  </section>
+</div>
+
+</body></html>
