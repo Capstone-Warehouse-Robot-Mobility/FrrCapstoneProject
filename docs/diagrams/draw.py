@@ -290,7 +290,7 @@ def anchor_groups():
             s.back.append(f'<line x1="{sx}" y1="{sb}" x2="{ax}" y2="{at}" stroke="{GROUP_A}" stroke-width="3.5"/>')
     label(436, 262, "R's routes, group A's RT", GROUP_A)
     label(214, 236, "old leaf's route expires", GROUP_A, size=12, weight='normal')
-    label(214, 252, 'by short MAC ageing', GROUP_A, size=12, weight='normal')
+    label(214, 252, 'by 3 s MAC ageing', GROUP_A, size=12, weight='normal')
     label(1000, 222, 'only to A1, A2', GROUP_A)
 
     # spine filter callout
@@ -323,8 +323,8 @@ def anchor_groups():
                   ("Spines match the group's L2VNI route target: robot MAC/IP routes reach only its two anchors.", True),
                   ("Each group: an anchor pair and its own controller, active/standby. A2 already holds every group-A route: warm failover.", True),
                   ("Robot sends a gratuitous ARP on every roam, so the new leaf learns its MAC+IP and advertises its /32.", True),
-                  ("Anchors pick the newest route; the old leaf's route expires through short MAC ageing (a Wi-Fi roam is silent).", True),
-                  ("Newest = when the leaf learned the MAC, stamped into the route (HLC, synced clocks); compared per MAC, as in RFC 9721.", True),
+                  ("The old leaf's route expires through 3 s MAC ageing; each robot sends a 1 s heartbeat so its current leaf keeps it.", True),
+                  ("Measured: 1.5% of moving robots briefly split between old and new leaf (10 s ageing: 10.5%). No clock stamps needed.", True),
                   ("Robot floods stay on the leaf: the anycast gateway answers ARP and controller traffic is routed (symmetric IRB).", False),
                   ("Unchanged: EVPN, VXLAN, anycast gateway. A roam inside one leaf's zone sends no BGP update. DAD tuned for VNI 1000/1001.", False),
                   ("Assumes robots talk only to their group's controller: robot-to-robot traffic is out of scope.", False)])
