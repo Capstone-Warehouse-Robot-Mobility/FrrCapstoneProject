@@ -115,3 +115,8 @@ exactly the formula above.
 - `figures/`: figures for the report and slides.
 - `build/`: scripts that rebuild them: `collect_results.py` (lab results to JSON),
   `make_figures.py` (Pillow), `make_docx.py` (standard library only) and `make_deck.js` (pptxgenjs).
+
+## Anchor groups on a zoned floor
+
+Lab results for anchor groups with zoned access points, floor-neighbour route targets and a
+comparison with multi-plane: [ANCHOR_FLOOR_RESULTS.md](ANCHOR_FLOOR_RESULTS.md).
