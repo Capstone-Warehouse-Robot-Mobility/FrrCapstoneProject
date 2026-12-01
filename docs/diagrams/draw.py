@@ -330,8 +330,8 @@ def anchor_groups():
                   ("Spines match the group's L2VNI route target: robot MAC/IP routes reach only its two anchors.", True),
                   ("Each group: an anchor pair and its own controller, active/standby. A2 already holds every group-A route: warm failover.", True),
                   ("Robot sends a gratuitous ARP on every roam, so the new leaf learns its MAC+IP and advertises its /32.", True),
-                  ("Floor-neighbour route targets: each leaf also tags robot routes VNI:leaf; a leaf gets its touching zones' routes.", True),
-                  ("So EVPN MAC mobility works: new leaf sends seq + 1, old leaf drops R at once. Measured: 0 wrong, no ageing.", True),
+                  ("Floor-neighbour route targets: each leaf also tags robot routes 9000:leaf; a leaf gets its touching zones' routes.", True),
+                  ("So EVPN MAC mobility works: new leaf sends seq + 1, old leaf drops R at once. 3 s ageing catches far reconnects.", True),
                   ("Robot floods stay on the leaf: the anycast gateway answers ARP and controller traffic is routed (symmetric IRB).", False),
                   ("Unchanged: EVPN, VXLAN, anycast gateway. A roam inside one leaf's zone sends no BGP update. DAD tuned for VNI 1000/1001.", False),
                   ("Assumes robots talk only to their group's controller: robot-to-robot traffic is out of scope.", False)])
@@ -349,7 +349,7 @@ def floor_plan(s, label, dot):
     s.text(60, 562, 'Floor plan from above · zoned cabling: each leaf owns one block of access points', size=15,
            color=GREY_TEXT, weight='bold')
     c, x0, y0 = 14, 70, 584  # 16 x 8 access points, 4 x 4 per zone, zones 4 across and 2 down
-    near = {2, 4, 7}
+    near = {2, 4, 6, 7, 8}  # edge and corner neighbours: robots can cut a corner
     for zy in range(2):
         for zx in range(4):
             leaf = zy * 4 + zx + 1
@@ -375,7 +375,7 @@ def floor_plan(s, label, dot):
     s.front.append(f'<polygon points="{l4x - 9},{ry - 5} {l4x - 1},{ry} {l4x - 9},{ry + 5}" fill="{GROUP_A}"/>')
     dot(l4x + 2, ry, GROUP_A, r=7)
     s.text(l4x + 2, ry + 4, 'R', size=9, anchor='middle', color='#ffffff', weight='bold')
-    s.text(70, 774, 'A robot that changes leaf always steps into a touching zone, so leaf3 needs only leaf2, leaf4 and leaf7\'s robot routes.',
+    s.text(70, 774, 'A robot that changes leaf steps into a zone touching an edge or corner, so leaf3 needs only these five leaves\' robot routes.',
            size=13, color=GREY_LINE)
     # zoned vs scattered, coloured by leaf
     def mini(xm, ym, owner, title, stat, good):
