@@ -244,7 +244,7 @@ GROUP_A, GROUP_B = '#1c6dd0', '#0b8a5f'
 def anchor_groups():
     """Anchor groups with an anchor pair per group, as built by benchmark_topology (CAPSTONE_ANCHOR_GROUPS=2,
     CAPSTONE_ANCHOR_PAIR=1), with the review's fixes in the notes."""
-    s = Svg(850)
+    s = Svg(880)
     s.header('7 · Proposed: anchor groups with anchor pairs',
              'One shared fabric · 2 spines + 8 robot leaves + 2 anchor pairs · robots split into groups by VNI and route target')
     halo = ' stroke="#ffffff" stroke-width="4" paint-order="stroke"'
@@ -322,8 +322,9 @@ def anchor_groups():
     s.notes(550, [("Robots are split into groups; each group is its own L2VNI and route target on every robot leaf.", True),
                   ("Spines match the group's L2VNI route target: robot MAC/IP routes reach only its two anchors.", True),
                   ("Each group: an anchor pair and its own controller, active/standby. A2 already holds every group-A route: warm failover.", True),
+                  ("Robot sends a gratuitous ARP on every roam, so the new leaf learns its MAC+IP and advertises its /32.", True),
                   ("Anchors pick the newest route; the old leaf's route expires through short MAC ageing (a Wi-Fi roam is silent).", True),
-                  ("Newest = when the leaf learned the MAC, stamped into the route, not when it arrived: needs synced clocks (HLC).", True),
+                  ("Newest = when the leaf learned the MAC, stamped into the route (HLC, synced clocks); compared per MAC, as in RFC 9721.", True),
                   ("Robot floods stay on the leaf: the anycast gateway answers ARP and controller traffic is routed (symmetric IRB).", False),
                   ("Unchanged: EVPN, VXLAN, anycast gateway. A roam inside one leaf's zone sends no BGP update. DAD tuned for VNI 1000/1001.", False),
                   ("Assumes robots talk only to their group's controller: robot-to-robot traffic is out of scope.", False)])
