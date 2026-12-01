@@ -1,5 +1,6 @@
 """Four fabric diagrams (4 spines, 16 leaves each): our fabric, 5-stage Clos, EVPN Multi-Site, MRC multi-plane.
 Grey = the same as our fabric, orange = new or different. Run: python3 draw.py (writes .svg and .png next to it)."""
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -55,6 +56,9 @@ class Svg:
         svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{self.h}" viewBox="0 0 {W} {self.h}">'
                f'<rect width="100%" height="100%" fill="#ffffff"/>' + ''.join(self.back) + ''.join(self.front) + '</svg>')
         (OUT / f'{name}.svg').write_text(svg)
+        if not shutil.which('rsvg-convert'):
+            print(f'{name}.svg written; rsvg-convert not installed, so no PNG')
+            return
         subprocess.run(['rsvg-convert', '-w', str(W * 2), '-o', str(OUT / f'{name}.png'), str(OUT / f'{name}.svg')], check=True)
 
 
@@ -234,6 +238,102 @@ def ten_planes():
     s.save('6-ten-planes-tested')
 
 
+GROUP_A, GROUP_B = '#1c6dd0', '#0b8a5f'
+
+
+def anchor_groups():
+    """Anchor groups with an anchor pair per group, as built by benchmark_topology (CAPSTONE_ANCHOR_GROUPS=2,
+    CAPSTONE_ANCHOR_PAIR=1), with the review's fixes in the notes."""
+    s = Svg(850)
+    s.header('7 · Proposed: anchor groups with anchor pairs',
+             'One shared fabric · 2 spines + 8 robot leaves + 2 anchor pairs · robots split into groups by VNI and route target')
+    halo = ' stroke="#ffffff" stroke-width="4" paint-order="stroke"'
+
+    def label(x, y, t, color, size=13, weight='bold', anchor='start'):
+        s.front.append(f'<text x="{x}" y="{y}" font-family="{FONT}" font-size="{size}" text-anchor="{anchor}" fill="{color}" '
+                       f'font-weight="{weight}"{halo}>{t}</text>')
+
+    def dot(x, y, color, r=6, hollow=False):
+        s.front.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{"#ffffff" if hollow else color}" stroke="{color}" '
+                       f'stroke-width="2"' + (' stroke-dasharray="2 2"' if hollow else '') + '/>')
+
+    # group legend under the colour legend
+    x = W - 400
+    dot(x + 13, 100, GROUP_A)
+    s.text(x + 26, 105, 'group A robots', size=13, color=GROUP_A, weight='bold')
+    dot(x + 213, 100, GROUP_B)
+    s.text(x + 226, 105, 'group B robots', size=13, color=GROUP_B, weight='bold')
+
+    spines = [s.box(x, 120, 150, 46, f'spine{i + 1}', size=15) for i, x in enumerate(row(2, 480, 920, 150))]
+    leaves = [s.box(x, 330, 90, 44, f'leaf{i + 1}', size=13) for i, x in enumerate(row(8, 50, 860, 90))]
+    anchors = []
+    for g, (x0, color) in enumerate(((905, GROUP_A), (1135, GROUP_B))):
+        ab = 'AB'[g]
+        s.area(x0, 296, 215, 204, f'Group {ab} anchor pair', hi=True, bottom=True)
+        pair = [s.box(x0 + 10 + 100 * i, 330, 95, 44, f'{ab}{i + 1}', hi=True, size=15) for i in range(2)]
+        ctl = s.box(x0 + 25, 420, 165, 38, f'controller {ab}', hi=True, size=14)
+        s.line(pair[0][0], ctl[1], pair[0][0], pair[0][2], hi=True, width=2.5)
+        s.line(pair[1][0], ctl[1], pair[1][0], pair[1][2], hi=True, width=2, dash='6 4')
+        s.text(pair[0][0] + 6, 402, 'active', size=11, color=HI_TEXT)
+        s.text(pair[1][0] + 6, 402, 'standby', size=11, color=HI_TEXT)
+        anchors += pair
+    for sx, _, sb in spines:
+        for lx, lt, _ in leaves + anchors:
+            s.line(sx, sb, lx, lt)
+
+    # one move: robot R (group A) roams from leaf3's zone into leaf4's
+    l3, l4 = leaves[2], leaves[3]
+    for sx, _, sb in spines:
+        s.back.append(f'<line x1="{l4[0]}" y1="{l4[1]}" x2="{sx}" y2="{sb}" stroke="{GROUP_A}" stroke-width="3.5"/>')
+        s.back.append(f'<line x1="{l3[0]}" y1="{l3[1]}" x2="{sx}" y2="{sb}" stroke="{GROUP_A}" stroke-width="2" stroke-dasharray="7 5"/>')
+        for ax, at, _ in anchors[:2]:
+            s.back.append(f'<line x1="{sx}" y1="{sb}" x2="{ax}" y2="{at}" stroke="{GROUP_A}" stroke-width="3.5"/>')
+    label(436, 262, "R's routes, group A's RT", GROUP_A)
+    label(214, 236, "old leaf's route expires", GROUP_A, size=12, weight='normal')
+    label(214, 252, 'by short MAC ageing', GROUP_A, size=12, weight='normal')
+    label(1000, 222, 'only to A1, A2', GROUP_A)
+
+    # spine filter callout
+    for i, t in enumerate(("Spine filter on the group's L2VNI route target:",
+                           'RT 1000 (group A) → A1, A2',
+                           'RT 1001 (group B) → B1, B2',
+                           'robot leaves: controller + gateway routes only')):
+        s.text(1000, 132 + 18 * i, t, size=13, color=HI_TEXT if i == 0 else GREY_TEXT, weight='bold' if i == 0 else 'normal')
+
+    # access-point zones with robots of both groups
+    pattern = 'ABAABB', 'BAABAB', 'AABBAB', 'AABAAB', 'ABBABA', 'BAABBA', 'AABABB', 'BBAAAB'
+    for k, (lx, _, lb) in enumerate(leaves):
+        s.front.append(f'<rect x="{lx - 45}" y="420" width="90" height="62" rx="8" fill="#f7f8fa" stroke="{LINK}" stroke-width="1.3"/>')
+        s.line(lx, lb, lx, 420)
+        for j, gch in enumerate(pattern[k]):
+            cx, cy = lx - 28 + 28 * (j % 3), 440 + 22 * (j // 3)
+            if k == 2 and j == 2:
+                dot(cx, cy, GROUP_A, hollow=True)  # R's old spot
+            else:
+                dot(cx, cy, GROUP_A if gch == 'A' else GROUP_B)
+    rx = l4[0] - 28
+    s.front.append(f'<line x1="{l3[0] + 36}" y1="440" x2="{rx - 10}" y2="440" stroke="{GROUP_A}" stroke-width="2.5"/>')
+    s.front.append(f'<polygon points="{rx - 9},435 {rx - 1},440 {rx - 9},445" fill="{GROUP_A}"/>')
+    dot(rx, 440, GROUP_A, r=7)  # R, group A
+    s.text(rx, 444, 'R', size=9, anchor='middle', color='#ffffff', weight='bold')
+    s.text(455, 510, "access-point zones · a robot joins its group's VLAN by SSID or 802.1X (A → VNI 1000, B → VNI 1001)",
+           size=13, anchor='middle', color=GREY_LINE)
+
+    s.notes(550, [("Robots are split into groups; each group is its own L2VNI and route target on every robot leaf.", True),
+                  ("Spines match the group's L2VNI route target: robot MAC/IP routes reach only its two anchors.", True),
+                  ("Each group: an anchor pair and its own controller, active/standby. A2 already holds every group-A route: warm failover.", True),
+                  ("Anchors pick the newest route; the old leaf's route expires through short MAC ageing (a Wi-Fi roam is silent).", True),
+                  ("Newest = when the leaf learned the MAC, stamped into the route, not when it arrived: needs synced clocks (HLC).", True),
+                  ("Robot floods stay on the leaf: the anycast gateway answers ARP and controller traffic is routed (symmetric IRB).", False),
+                  ("Unchanged: EVPN, VXLAN, anycast gateway. A roam inside one leaf's zone sends no BGP update. DAD tuned for VNI 1000/1001.", False),
+                  ("Assumes robots talk only to their group's controller: robot-to-robot traffic is out of scope.", False)])
+    s.save('7-anchor-groups')
+
+
 if __name__ == '__main__':
-    ours(); five_stage(); multisite(); mrc(); multiplane_evpn(); ten_planes()
+    import sys
+    if sys.argv[1:] == ['anchor-groups']:
+        anchor_groups()
+        raise SystemExit
+    ours(); five_stage(); multisite(); mrc(); multiplane_evpn(); ten_planes(); anchor_groups()
     print('\n'.join(sorted(p.name for p in OUT.glob('*.png'))))
