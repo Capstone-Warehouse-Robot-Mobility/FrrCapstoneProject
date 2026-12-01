@@ -63,7 +63,7 @@ class VisualizerTests(unittest.TestCase):
         base = dict(hosts=2000, waves=1, spines=4, leaves=8, planes=2, count_routes=False)
         for change in (dict(planes=3), dict(spines=3), dict(leaves=6), dict(hosts=2004),
                        dict(planes=1, scenarios=['plane-down']), dict(scenarios=['reset']),
-                       dict(scenarios=['plane-down'], waves=0), dict(anchor=True, scenarios=['plane-down']), dict(spines=8, leaves=8, planes=4, hosts=4000, scenarios=['flap'])):
+                       dict(scenarios=['plane-down'], waves=0), dict(anchor=True, scenarios=['plane-down']), dict(anchor_groups=2), dict(spines=8, leaves=8, planes=4, hosts=4000, scenarios=['flap'])):
             with patch.object(server.subprocess, 'Popen') as popen:
                 response = self.client.post('/injected/run', json=dict(base, **change))
             self.assertEqual(response.status_code, 400, change)

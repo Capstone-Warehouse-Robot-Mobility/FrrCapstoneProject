@@ -97,8 +97,11 @@ def _bgp_counters(router):
 
 
 def _dad_count(router):
-    out = router.vtysh_cmd('show evpn mac vni 1000 duplicate json', isjson=True) or {}
-    return out.get('numMacs', 0) if isinstance(out, dict) else 0
+    total = 0
+    for vni in range(1000, 1000 + _GROUPS[0]):
+        out = router.vtysh_cmd('show evpn mac vni {} duplicate json'.format(vni), isjson=True) or {}
+        total += out.get('numMacs', 0) if isinstance(out, dict) else 0
+    return total
 
 
 def _view(node, vteps):
@@ -160,8 +163,10 @@ def _anchor_wrong(tgen, vteps, placement):
     wrong = {}
     for plane, anchor in _ANCHORS.items():
         routes = _anchor_routes(tgen.gears[anchor], vteps)
+        # Anchor groups: the anchor of group g holds the robots of group g; with planes, its plane's.
+        mine = (lambda i, at: _group(i) == plane) if _GROUPS[0] > 1 else (lambda i, at: _PLANE.get(at, 0) == plane)
         bad = [(i, routes.get(host(i)[1])) for i, at in placement.items()
-               if _PLANE.get(at, 0) == plane and routes.get(host(i)[1]) != at]
+               if mine(i, at) and routes.get(host(i)[1]) != at]
         if bad:
             wrong[anchor] = bad
     return wrong
@@ -198,20 +203,59 @@ def _correct(tgen, leaves, vteps, placement, n):
     return good, 2 * sum(in_plane[leaf] - expected[leaf] for leaf in leaves)
 
 
-def _learn(node, hosts, workdir, tag):
+# Anchor groups (CAPSTONE_ANCHOR_GROUPS): host i is in group i % _GROUPS[0], on that group's VLAN/VNI
+# (VNI 1000+g, bridge br1000+g, injection port inj<g>) on whichever leaf it is. 1 means one group.
+_GROUPS = [1]
+
+
+def _group(i):
+    return i % _GROUPS[0]
+
+
+def _port(group):
+    return 'inj{}'.format(group)
+
+
+def _bridges():
+    return ['br{}'.format(1000 + g) for g in range(_GROUPS[0])]
+
+
+def _vxlans():
+    return ['vni{}'.format(1000 + g) for g in range(_GROUPS[0])]
+
+
+def _by_group(ids):
+    out = {}
+    for i in ids:
+        out.setdefault(_group(i), []).append(host(i))
+    return out
+
+
+def _learn_ids(node, ids, workdir, tag):
+    for g, hosts in sorted(_by_group(ids).items()):
+        _learn(node, hosts, workdir, tag if g == 0 else '{}-g{}'.format(tag, g), group=g)
+
+
+def _forget_ids(node, ids, workdir, tag):
+    for g, hosts in sorted(_by_group(ids).items()):
+        _forget(node, hosts, workdir, tag if g == 0 else '{}-g{}'.format(tag, g), group=g)
+
+
+def _learn(node, hosts, workdir, tag, group=0):
     fdb, neigh = workdir / (tag + '.fdb'), workdir / (tag + '.neigh')
-    fdb.write_text(''.join('fdb replace {} dev {} master dynamic\n'.format(mac, PORT) for mac, _ in hosts))
-    neigh.write_text(''.join('neigh replace {} lladdr {} dev br1000 nud reachable protocol boot\n'.format(ip, mac) for mac, ip in hosts))
+    port, bridge = _port(group), 'br{}'.format(1000 + group)
+    fdb.write_text(''.join('fdb replace {} dev {} master dynamic\n'.format(mac, port) for mac, _ in hosts))
+    neigh.write_text(''.join('neigh replace {} lladdr {} dev {} nud reachable protocol boot\n'.format(ip, mac, bridge) for mac, ip in hosts))
     node.cmd_raises('bridge -batch {}'.format(fdb))
     node.cmd_raises('ip -batch {}'.format(neigh))
 
 
-def _forget(node, hosts, workdir, tag):
+def _forget(node, hosts, workdir, tag, group=0):
     """The robot left this leaf's access point: remove its local MAC and neighbor, so zebra withdraws
     its routes (anchor scoping, where the old leaf never hears of the move)."""
     fdb, neigh = workdir / (tag + '.fdb-del'), workdir / (tag + '.neigh-del')
-    neigh.write_text(''.join('neigh del {} dev br1000\n'.format(ip) for _, ip in hosts))
-    fdb.write_text(''.join('fdb del {} dev {} master\n'.format(mac, PORT) for mac, _ in hosts))
+    neigh.write_text(''.join('neigh del {} dev br{}\n'.format(ip, 1000 + group) for _, ip in hosts))
+    fdb.write_text(''.join('fdb del {} dev {} master\n'.format(mac, _port(group)) for mac, _ in hosts))
     node.cmd('ip -force -batch {}'.format(neigh))
     node.cmd('bridge -force -batch {}'.format(fdb))
 
@@ -223,9 +267,9 @@ def _speak_stuck(tgen, leaves, vteps, placement, workdir, tag, timeout=120):
     wrong, _ = _identity(tgen, leaves, vteps, placement)
     ids = sorted({i for bad in wrong.values() for i, _ in bad})
     for leaf in leaves:
-        batch = [host(i) for i in ids if placement[i] == leaf]
+        batch = [i for i in ids if placement[i] == leaf]
         if batch:
-            _learn(tgen.gears[leaf], batch, workdir, 'speak-{}-{}'.format(tag, leaf))
+            _learn_ids(tgen.gears[leaf], batch, workdir, 'speak-{}-{}'.format(tag, leaf))
     t1, left, fixed = time.monotonic(), None, None
     while time.monotonic() - t1 < timeout:
         again, _ = _identity(tgen, leaves, vteps, placement)
@@ -322,7 +366,7 @@ def _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0, split=None):
 
 
 def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=None, out_dir=None,
-              fraction=1.0, period=0.0, seed=1, plane_of=None, anchors=None):
+              fraction=1.0, period=0.0, seed=1, plane_of=None, anchors=None, groups=0):
     """plane_of (leaf -> plane) enables multi-plane EVPN: host i starts on leaves[i % len(leaves)]
     as before, belongs to that leaf's plane, and only moves between leaves of that plane."""
     leaves = list(leaves)
@@ -330,6 +374,7 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     _PLANE.update(plane_of or {})
     _ANCHORS.clear()
     _ANCHORS.update(anchors or {})
+    _GROUPS[0] = max(1, groups or 1)
     workdir = Path(tgen.logdir) / 'injected'
     workdir.mkdir(parents=True, exist_ok=True)
     routers = {name: tgen.gears[name] for name in tgen.routers()}
@@ -360,15 +405,19 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
             node.cmd_raises('ip link add {p} type veth peer name {p}p && ip link set {p} master br1000 && ip link set {p} up && ip link set {p}p up'.format(p=PORT))
         else:
             node.cmd_raises('ip link add {p} type dummy && ip link set {p} master br1000 && ip link set {p} up'.format(p=PORT))
+        for g in range(1, _GROUPS[0]):
+            # Anchor groups: one injection port per group, on that group's bridge.
+            node.cmd_raises('ip link add {p} type dummy && ip link set {p} master br{b} && ip link set {p} up'.format(p=_port(g), b=1000 + g))
         # Injected hosts send no traffic, so the kernel would age their FDB
         # entries out after the default 300 s and zebra would correctly withdraw
         # them; that is not churn we injected. Model hosts that keep talking.
-        node.cmd_raises('ip link set br1000 type bridge ageing_time 8640000')
+        for bridge in _bridges():
+            node.cmd_raises('ip link set {} type bridge ageing_time 8640000'.format(bridge))
     placement = {i: leaves[i % len(leaves)] for i in range(n)}
     summary = dict(hosts=n, leaves=leaves, waves=[])
     # Research options that change how many route changes a leaf receives (lab/benchmark_topology.py).
     summary['options'] = dict(overlay_spines=int(os.environ.get('CAPSTONE_OVERLAY_SPINES') or 0),
-                              shared_rd=os.environ.get('CAPSTONE_SHARED_RD') == '1', anchor=bool(_ANCHORS))
+                              shared_rd=os.environ.get('CAPSTONE_SHARED_RD') == '1', anchor=bool(_ANCHORS), anchor_groups=_GROUPS[0] if _ANCHORS else 0)
     if _ANCHORS:
         summary['anchors'] = {str(p): a for p, a in _ANCHORS.items()}
     if _PLANE:
@@ -425,9 +474,9 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     def depart(index, departed):
         """Anchor scoping: the old leaf drops each robot that left (its Wi-Fi disconnect)."""
         for leaf in leaves:
-            leaving = [host(i) for i, at in (departed or {}).items() if at == leaf]
+            leaving = [i for i, at in (departed or {}).items() if at == leaf]
             if leaving:
-                _forget(tgen.gears[leaf], leaving, workdir, 'w{}-{}'.format(index, leaf))
+                _forget_ids(tgen.gears[leaf], leaving, workdir, 'w{}-{}'.format(index, leaf))
 
     def phase(index, moves, wait=True, departed=None):
         if light and not wait:
@@ -436,9 +485,9 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
             t0 = time.monotonic()
             depart(index, departed)
             for leaf in leaves:
-                arriving = [host(i) for i, at in placement.items() if at == leaf and i in moves]
+                arriving = [i for i, at in placement.items() if at == leaf and i in moves]
                 if arriving:
-                    _learn(tgen.gears[leaf], arriving, workdir, 'w{}-{}'.format(index, leaf))
+                    _learn_ids(tgen.gears[leaf], arriving, workdir, 'w{}-{}'.format(index, leaf))
             applied = time.monotonic() - t0
             time.sleep(max(0.0, period - applied))
             summary['waves'].append(dict(wave=index, moves=len(moves), apply_seconds=round(applied, 2),
@@ -458,9 +507,9 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         t0 = time.monotonic()
         depart(index, departed)
         for leaf in leaves:
-            arriving = [host(i) for i, at in placement.items() if at == leaf and (index < 0 or i in moves)]
+            arriving = [i for i, at in placement.items() if at == leaf and (index < 0 or i in moves)]
             if arriving:
-                _learn(tgen.gears[leaf], arriving, workdir, 'w{}-{}'.format(index, leaf))
+                _learn_ids(tgen.gears[leaf], arriving, workdir, 'w{}-{}'.format(index, leaf))
         applied = time.monotonic() - t0
         samples = []
         split_samples = [] if profile else None
@@ -581,14 +630,16 @@ def _fdb(node, macs):
     # Unfiltered output always names the device; `show dev X` leaves the
     # `dev` column out, which made remote entries look local.
     master, selfdst = {}, {}
-    for line in _big(node, 'bridge fdb show br br1000').splitlines():
+    lines = [line for bridge in _bridges() for line in _big(node, 'bridge fdb show br {}'.format(bridge)).splitlines()]
+    vxlans = set(_vxlans())
+    for line in lines:
         p = line.split()
         if not p or p[0] not in macs or 'dev' not in p:
             continue
         port = p[p.index('dev') + 1]
         if 'master' in p and 'vlan' not in p:
-            master[p[0]] = 'vxlan' if port == VXLAN else 'local'
-        elif 'self' in p and 'dst' in p and port == VXLAN:
+            master[p[0]] = 'vxlan' if port in vxlans else 'local'
+        elif 'self' in p and 'dst' in p and port in vxlans:
             selfdst[p[0]] = p[p.index('dst') + 1]
     return master, selfdst
 

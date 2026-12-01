@@ -14,17 +14,28 @@ def leaves_for(settings):
     interface on the controller per plane). With one plane the result is unchanged apart
     from the 'plane' key."""
     planes = getattr(settings, 'planes', 1)
+    groups = anchor_groups()
+    if groups > 1 and planes > 1:
+        raise RuntimeError('Anchor groups replace planes: use planes=1 with CAPSTONE_ANCHOR_GROUPS')
     per_plane = settings.leaves // planes
     leaves = {}
     for number in range(1, settings.leaves + 1):
         leaves[f'leaf{number}'] = dict(lo=f'10.0.0.{number}', l2vni=1000, l2br='br1000', svi='45.0.0.1/16',
                                        gw='45.0.0.1', hosts={}, plane=(number - 1) // per_plane)
+        if groups > 1:
+            # Anchor groups: every robot leaf carries one robot VLAN/VNI per group (group g: VNI 1000+g).
+            leaves[f'leaf{number}']['groups'] = groups
     for plane in range(planes):
         number = settings.leaves + 1 + plane
         leaves[f'leaf{number}'] = dict(lo=f'10.0.0.{number}', l2vni=2000, l2br='br2000', svi='20.0.0.1/24',
                                        gw='20.0.0.1', hosts={}, plane=plane)
         if plane:
             leaves[f'leaf{number}']['legs'] = ['controller']
+    for group in range(1, groups if groups > 1 else 0):
+        # One more anchor per group, each with its own controller-side VNI (2000+g).
+        number = settings.leaves + 1 + group
+        leaves[f'leaf{number}'] = dict(lo=f'10.0.0.{number}', l2vni=2000 + group, l2br=f'br{2000 + group}',
+                                       svi=f'20.0.{group}.1/24', gw=f'20.0.{group}.1', hosts={}, plane=0, group=group)
     for index in range(settings.robots):
         number = index + 1
         ip = str(IPv4Address(int(IPv4Address('45.0.1.0')) + number))
@@ -133,14 +144,25 @@ def isolation_errors(links, homes, leaf):
 MIRROR_BUFFER_BYTES = 64 * 1024 * 1024
 
 
+def anchor_groups():
+    """Research option CAPSTONE_ANCHOR_GROUPS=G: robots split into G groups, each with its own anchor."""
+    return int(os.environ.get('CAPSTONE_ANCHOR_GROUPS') or 0)
+
+
 def anchor_scoping():
-    """Research option CAPSTONE_ANCHOR=1: robot routes reach only the anchors (docs/research/anchor-scoping.html)."""
-    return os.environ.get('CAPSTONE_ANCHOR') == '1'
+    """Research option CAPSTONE_ANCHOR=1: robot routes reach only the anchors (docs/research/anchor-scoping.html).
+    Anchor groups imply it."""
+    return os.environ.get('CAPSTONE_ANCHOR') == '1' or anchor_groups() > 1
+
+
+def robot_vnis(spec):
+    """The robot VNIs a leaf carries: one, or one per anchor group."""
+    return [1000 + g for g in range(spec.get('groups', 1))] if spec['l2vni'] == 1000 else []
 
 
 def anchor_leaves(leaves):
-    """plane -> anchor: the controller leaf of each plane (the leaf in L2VNI 2000)."""
-    return {spec.get('plane', 0): name for name, spec in leaves.items() if spec['l2vni'] == 2000}
+    """group or plane -> anchor: the controller-side leaves (L2VNI 2000 and up)."""
+    return {spec.get('group', spec.get('plane', 0)): name for name, spec in leaves.items() if spec['l2vni'] >= 2000}
 
 
 def anchor_filter(name, leaves, spines):
@@ -153,14 +175,24 @@ def anchor_filter(name, leaves, spines):
     robot leaf no longer learns other robots, so robot <-> robot traffic is out of scope."""
     planes = plane_count(leaves)
     plane = spine_plane(name, len(spines), planes)
-    robots = '1000:1000' if planes == 1 else f'1000:{plane + 1}'
-    anchors = set(anchor_leaves(leaves).values())
+    anchors = anchor_leaves(leaves)
+    groups = max(spec.get('groups', 1) for spec in leaves.values())
+    rt = (lambda g: f'{1000 + g}:{1000 + g}') if planes == 1 else (lambda g: f'1000:{plane + 1}')
+    config = [f'bgp extcommunity-list standard ROBOTS seq {5 * (g + 1)} permit rt {rt(g)}' for g in range(groups)]
+    config += ['route-map ANCHORS-ONLY deny 10', ' match extcommunity ROBOTS', 'exit',
+               'route-map ANCHORS-ONLY permit 20', 'exit']
     out = [f'  neighbor eth-{peer} route-map ANCHORS-ONLY out' for peer in plane_peers(name, leaves, spines)
-           if peer not in anchors]
-    config = [f'bgp extcommunity-list standard ROBOTS seq 5 permit rt {robots}',
-              'route-map ANCHORS-ONLY deny 10', ' match extcommunity ROBOTS', 'exit',
-              'route-map ANCHORS-ONLY permit 20', 'exit', '!']
-    return config, out
+           if peer not in anchors.values()]
+    if groups > 1:
+        # Anchor groups: each anchor gets its own group's robot routes and no other group's.
+        for g, anchor in sorted(anchors.items()):
+            others = [o for o in range(groups) if o != g]
+            config += [f'bgp extcommunity-list standard NOT-GROUP{g} seq {5 * (i + 1)} permit rt {rt(o)}'
+                       for i, o in enumerate(others)]
+            config += [f'route-map GROUP{g}-ONLY deny 10', f' match extcommunity NOT-GROUP{g}', 'exit',
+                       f'route-map GROUP{g}-ONLY permit 20', 'exit']
+            out.append(f'  neighbor eth-{anchor} route-map GROUP{g}-ONLY out')
+    return config + ['!'], out
 
 
 def router_config(name, leaves, spines, bmp=False, mirror=False):
@@ -211,8 +243,11 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
         # Research option: one RD for the VNI on every leaf, so a host's MAC/IP route is the same
         # NLRI wherever it is: the new leaf's advertisement replaces the old one at each spine.
         rd = f'65000:{vni}' if os.environ.get('CAPSTONE_SHARED_RD') == '1' else f'{lo}:{vni}'
-        lines += ['  advertise-all-vni', f'  vni {vni}', f'   rd {rd}',
-                  f'   route-target import {tag(vni)}', f'   route-target export {tag(vni)}', '  exit-vni']
+        lines += ['  advertise-all-vni']
+        for vni in robot_vnis(leaves[name]) or [vni]:
+            rd = f'65000:{vni}' if os.environ.get('CAPSTONE_SHARED_RD') == '1' else f'{lo}:{vni}'
+            lines += [f'  vni {vni}', f'   rd {rd}',
+                      f'   route-target import {tag(vni)}', f'   route-target export {tag(vni)}', '  exit-vni']
         freeze = os.environ.get('CAPSTONE_DAD_FREEZE')
         if os.environ.get('CAPSTONE_DAD_OFF') == '1':
             # Duplicate-address detection off entirely (FRR enables it by default: 5 moves in 180 s).

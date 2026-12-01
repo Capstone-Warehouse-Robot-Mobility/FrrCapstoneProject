@@ -17,7 +17,7 @@
     <label>Spines (total) <select id="f-spines"><option>2</option><option>4</option><option>6</option><option>8</option></select></label>
     <label>Robot leaves (total) <select id="f-leaves"><option>4</option><option>8</option></select></label>
     <label>Planes <select id="f-planes"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label>
-    <label>Robot routes <select id="f-anchor"><option value="">To every leaf</option><option value="1">Anchors only</option></select></label>
+    <label>Robot routes <select id="f-anchor"><option value="0">To every leaf</option><option value="1">One anchor</option><option value="2">Anchors, 2 groups</option><option value="4">Anchors, 4 groups</option></select></label>
     <label class="buttons"><span>&nbsp;</span><span><button id="start" type="submit">Start</button> <button id="stop" type="button" disabled>Stop</button></span></label>
   </form>
   <p class="note">Spines and leaves are split evenly between planes. Timing and CPU describe this machine; route counts do not depend on hardware. The run stops itself below 400 MB of free memory.</p>
@@ -28,7 +28,7 @@
     <label class="picker">Run <select id="run-select" aria-label="Run"></select></label></div>
   <p class="takeaway" id="verdict"></p>
   <div class="table-wrap"><table id="waves"><thead><tr><th>Wave</th><th>Hosts moved</th><th>Formula per leaf</th><th>Measured per leaf (BMP)</th><th id="robot-leaves-col" hidden>Per robot leaf (BMP)</th><th>UPDATE messages per leaf</th><th>Converged</th><th>Leaf bgpd CPU</th></tr></thead><tbody></tbody></table></div>
-  <p class="note">Formula: a move is 4 route changes (MAC and MAC/IP, advertised and withdrawn) from every spine of the host's plane; the initial learn is 2, with nothing to withdraw. With anchor scoping the spines send robot routes only to each plane's anchor (the controller leaf), so the formula applies to the anchors and robot leaves should get almost none.</p>
+  <p class="note">Formula: a move is 4 route changes (MAC and MAC/IP, advertised and withdrawn) from every spine of the host's plane; the initial learn is 2, with nothing to withdraw. With anchors the spines send robot routes only to the anchor of each robot's group (or plane), so the formula applies to the anchors, divided by the number of groups, and robot leaves should get almost none.</p>
 </section>
 </main>
 <script src="{{ url_for('static', filename='injected.js') }}"></script>

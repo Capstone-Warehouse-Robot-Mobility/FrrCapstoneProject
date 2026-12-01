@@ -104,6 +104,7 @@ def injected_run():
         scenarios = [str(x) for x in body.get('scenarios', [])]
         counting = bool(body.get('count_routes', True))
         anchor = bool(body.get('anchor', False))
+        groups = int(body.get('anchor_groups', 1 if anchor else 0))
     except (TypeError, ValueError):
         return {'error': 'Hosts, waves, spines, leaves, planes and timeout must be numbers.'}, 400
     if not 100 <= hosts <= 16000 or hosts % leaves:
@@ -114,12 +115,15 @@ def injected_run():
         return {'error': 'Spines must be 1 to 8 and the wave timeout 30 to 1,800 s.'}, 400
     if leaves not in (4, 8) or planes not in (1, 2, 4):
         return {'error': 'Leaves must be 4 or 8 and planes 1, 2 or 4.'}, 400
-    if spines + leaves + planes > INJECT_MAX_ROUTERS:
-        return {'error': f'That is {spines + leaves + planes} routers; keep it to {INJECT_MAX_ROUTERS} or fewer here (campaigns/sustained.sh runs larger fabrics).'}, 400
+    if spines + leaves + max(planes, groups) > INJECT_MAX_ROUTERS:
+        return {'error': f'That is {spines + leaves + max(planes, groups)} routers; keep it to {INJECT_MAX_ROUTERS} or fewer here (campaigns/sustained.sh runs larger fabrics).'}, 400
     if any(x not in INJECT_SCENARIOS for x in scenarios):
         return {'error': 'Unknown scenario. Choose from: ' + ', '.join(INJECT_SCENARIOS)}, 400
     if 'flap' in scenarios and hosts < 200:
         return {'error': 'The flap scenario needs at least 200 hosts.'}, 400
+    if groups not in (0, 1, 2, 4) or groups > 1 and planes > 1:
+        return {'error': 'Anchor groups are 1, 2 or 4, on one fabric (planes 1): groups replace planes.'}, 400
+    anchor = anchor or groups >= 1
     if anchor and scenarios:
         return {'error': 'Anchor scoping runs take no scenarios: they assume every leaf learns every robot.'}, 400
     if 'plane-down' in scenarios and waves < 1:
@@ -140,7 +144,7 @@ def injected_run():
                    ENABLE_LIVE_ROUTE_GRAPH='false', EVPN_MONITOR_OUTPUT=str(INJECT_ROOT),
                    CAPSTONE_INJECT_HOSTS=str(hosts), CAPSTONE_INJECT_WAVES=str(waves),
                    CAPSTONE_INJECT_SCENARIOS=','.join(scenarios), CAPSTONE_INJECT_TIMEOUT=str(timeout),
-                   CAPSTONE_ANCHOR='1' if anchor else '0')
+                   CAPSTONE_ANCHOR='1' if anchor else '0', CAPSTONE_ANCHOR_GROUPS=str(groups if groups > 1 else 0))
         if counting:
             # Route counts come from the raw captures afterwards; the full decode would be several GB.
             env.update(CAPSTONE_DEFER_BMP='1', CAPSTONE_SKIP_BMP_DECODE='1')
@@ -151,7 +155,7 @@ def injected_run():
             stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
         experiment_started_utc = time.time()
         experiment_settings = dict(kind='injected', hosts=hosts, waves=waves, spines=spines, leaves=leaves, planes=planes,
-                                   scenarios=scenarios, count_routes=counting, anchor=anchor)
+                                   scenarios=scenarios, count_routes=counting, anchor=anchor, anchor_groups=groups)
         experiment_stopping = False
         (INJECT_CACHE / 'last_stop.txt').unlink(missing_ok=True)
         threading.Thread(target=_guard_memory, args=(experiment_process,), daemon=True).start()

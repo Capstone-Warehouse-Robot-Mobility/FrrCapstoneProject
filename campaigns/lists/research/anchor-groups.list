@@ -1,0 +1,15 @@
+# Anchors and anchor groups on one fabric (campaigns/sweep.sh). Design: docs/research/README.md, "Anchors".
+# Same hardware in every row: 2 spines shared by all leaves, 8 robot leaves; 1,000 robots move one leaf per wave.
+#   CAPSTONE_ANCHOR=1          spines send robot routes (the robot VNI's route target) only to the anchor,
+#                              the controller's leaf; a move also removes the robot from its old leaf, as
+#                              the access point's disconnect would
+#   CAPSTONE_ANCHOR_GROUPS=G   robots split into G groups, one VLAN/VNI per group on every leaf, one anchor
+#                              per group; spines send each group's routes only to its own anchor
+#   CAPSTONE_VERIFY_FINAL=1    checks every anchor route and every robot leaf once the moves stop
+# Expected per wave: today 8,000 per robot leaf; anchors 0 per robot leaf and 8,000 / G per anchor.
+#
+# label        planes spines leaves hosts waves profile [ENV=value ...]
+today          1      2      8      1000  2     bmp     CAPSTONE_VERIFY_FINAL=1
+anchor         1      2      8      1000  2     bmp     CAPSTONE_ANCHOR=1 CAPSTONE_VERIFY_FINAL=1
+groups-2       1      2      8      1000  2     bmp     CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_VERIFY_FINAL=1
+groups-4       1      2      8      1000  2     bmp     CAPSTONE_ANCHOR_GROUPS=4 CAPSTONE_VERIFY_FINAL=1

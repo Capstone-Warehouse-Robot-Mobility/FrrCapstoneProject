@@ -647,6 +647,42 @@ class ExperimentTests(unittest.TestCase):
         self.assertNotIn('eth-leaf1 ', config)
         self.assertNotIn('ANCHORS-ONLY', leaf_config)  # leaves are configured as without anchors
 
+    def test_anchor_groups_share_every_spine(self):
+        from benchmark_topology import anchor_leaves, robot_vnis
+        os.environ['CAPSTONE_ANCHOR_GROUPS'] = '2'
+        try:
+            settings = Experiment.parse(dict(robots=4, active=4, leaves=4, spines=2))
+            leaves = leaves_for(settings)
+            spines = {'spine1': '10.0.0.101', 'spine2': '10.0.0.102'}
+            spine = router_config('spine2', leaves, spines)
+            leaf = router_config('leaf1', leaves, spines)
+            with self.assertRaises(RuntimeError):
+                leaves_for(Experiment.parse(dict(robots=4, active=4, leaves=4, spines=2, planes=2)))
+        finally:
+            del os.environ['CAPSTONE_ANCHOR_GROUPS']
+        self.assertEqual(anchor_leaves(leaves), {0: 'leaf5', 1: 'leaf6'})
+        self.assertEqual(robot_vnis(leaves['leaf3']), [1000, 1001])
+        self.assertEqual((leaves['leaf6']['l2vni'], leaves['leaf6']['svi']), (2001, '20.0.1.1/24'))
+        # one fabric: every spine peers with every leaf
+        for name in ('leaf1', 'leaf4', 'leaf5', 'leaf6'):
+            self.assertIn(f'neighbor eth-{name} interface', spine)
+        self.assertIn('neighbor eth-leaf2 route-map ANCHORS-ONLY out', spine)
+        self.assertIn('neighbor eth-leaf5 route-map GROUP0-ONLY out', spine)
+        self.assertIn('neighbor eth-leaf6 route-map GROUP1-ONLY out', spine)
+        self.assertIn('NOT-GROUP0 seq 5 permit rt 1001:1001', spine)
+        self.assertIn('NOT-GROUP1 seq 5 permit rt 1000:1000', spine)
+        self.assertIn('route-target export 1001:1001', leaf)
+
+    def test_anchor_groups_expectations(self):
+        import injected_churn as ic
+        ic._ANCHORS.clear(); ic._ANCHORS.update({0: 'leaf5', 1: 'leaf6'}); ic._GROUPS[0] = 2
+        try:
+            self.assertEqual([ic._group(i) for i in range(4)], [0, 1, 0, 1])
+            self.assertEqual(ic._bridges(), ['br1000', 'br1001'])
+            self.assertEqual(sorted(ic._by_group([0, 1, 2])), [0, 1])
+        finally:
+            ic._ANCHORS.clear(); ic._GROUPS[0] = 1
+
     def test_anchor_expectations(self):
         import injected_churn as ic
         ic._PLANE.clear(); ic._ANCHORS.clear()

@@ -7,7 +7,9 @@
 
   // Per robot leaf, averaged over the robot leaves: what the formula expects and what BMP counted.
   function waveRows(run) {
-    const exp = run.experiment || {}, P = exp.planes || 1, opt = run.churn.options || {};
+    const exp = run.experiment || {}, opt = run.churn.options || {};
+    // Anchor groups split the robots like planes do, on one fabric: each anchor hears 1/G of the moves.
+    const P = exp.planes || 1, G = opt.anchor_groups > 1 ? opt.anchor_groups : P;
     // EVPN to N spines only: each leaf gets N copies instead of one per spine of its plane.
     const spinesPerPlane = opt.overlay_spines ? Math.min(opt.overlay_spines, (exp.spines || 2) / P) : (exp.spines || 2) / P;
     const leaves = run.churn.leaves || [], counts = Object.fromEntries((run.counts || []).map((c) => [c.wave, c]));
@@ -20,7 +22,7 @@
       const c = counts[w.wave], perRoute = w.wave < 0 ? 2 : 4;  // the initial learn has nothing to withdraw
       return {
         wave: w.wave < 0 ? 'Initial learn' : `Wave ${w.wave + 1}`, moved: w.moves,
-        formula: perRoute * spinesPerPlane * w.moves / P,
+        formula: perRoute * spinesPerPlane * w.moves / G,
         measured: c ? mean(changes(c), observed) : null,
         robotLeaves: c && anchors.length ? mean(changes(c)) : null,
         updates: w.updates_by_router ? mean((l) => w.updates_by_router[l]) : null,
@@ -36,7 +38,7 @@
     const e = run.experiment || {}, opt = run.churn.options;
     $('run-description').textContent = `${run.run_id} · ${fmt(run.churn.hosts)} hosts · ${e.spines} spines · ${e.leaves} robot leaves`
       + ((e.planes || 1) > 1 ? ` · ${e.planes} planes` : '') + (opt && opt.overlay_spines ? ` · EVPN to ${opt.overlay_spines} spines` : '')
-      + (opt && opt.shared_rd ? ' · shared RD' : '') + (opt && opt.anchor ? ' · anchor scoping' : '') + (run.in_progress ? ' · running' : '');
+      + (opt && opt.shared_rd ? ' · shared RD' : '') + (opt && opt.anchor ? (opt.anchor_groups > 1 ? ` · ${opt.anchor_groups} anchor groups` : ' · anchor') : '') + (run.in_progress ? ' · running' : '');
     const rows = waveRows(run), anchored = !!(opt && opt.anchor);
     const head = $('waves').tHead.rows[0].cells, per = anchored ? 'per anchor' : 'per leaf';
     head[2].textContent = `Formula ${per}`; head[3].textContent = `Measured ${per} (BMP)`;
@@ -80,7 +82,7 @@
   $('settings').addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = {hosts: +$('f-hosts').value, waves: +$('f-waves').value, spines: +$('f-spines').value,
-                  leaves: +$('f-leaves').value, planes: +$('f-planes').value, anchor: !!$('f-anchor').value, count_routes: true, scenarios: []};
+                  leaves: +$('f-leaves').value, planes: +$('f-planes').value, anchor_groups: +$('f-anchor').value, count_routes: true, scenarios: []};
     const res = await fetch('/injected/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     const out = await res.json().catch(() => ({}));
     $('status').textContent = res.ok ? 'Starting: building the fabric and learning the hosts…' : out.error || 'Could not start the run.';

@@ -69,7 +69,7 @@ from evpn_monitor import EvpnMonitor
 from experiment import BMP_PROFILES, Experiment, bmp_mirror_enabled, run_schedule
 from mobility_io import MobilityIO
 from announce import announce
-from benchmark_topology import (anchor_leaves, anchor_scoping, check_scenarios_for_planes, isolation_errors, leaves_for, mobile_homes,
+from benchmark_topology import (anchor_groups, anchor_leaves, anchor_scoping, robot_vnis, check_scenarios_for_planes, isolation_errors, leaves_for, mobile_homes,
                                 neighbor_stale_seconds, park_port_disable_commands, park_port_up_commands, plane_count,
                                 plane_peers, ports_not_enabled, router_config, spine_plane)
 from bgp_capture import Capture, analyze_captures
@@ -385,12 +385,23 @@ ip link set vni{l2vni} up
         )
     )
 
-    if EXPERIMENT:
-        node.cmd_raises(f'sysctl -w net.ipv4.neigh.{l2br}.gc_stale_time={neighbor_stale_seconds(EXPERIMENT)}')
-    if os.environ.get('CAPSTONE_NEIGH_SUPPRESS') == '1':
-        # ARP/ND suppression, as most EVPN deployments run it: the leaf answers
-        # ARP for remote hosts from its neighbor table instead of flooding.
-        node.cmd_raises(f'bridge link set dev vni{l2vni} neigh_suppress on')
+    # Anchor groups: one more robot VLAN/VNI per group (group g: VNI 1000+g, bridge br1000+g).
+    for vni in robot_vnis(spec)[1:]:
+        group = vni - 1000
+        node.cmd_raises('\n'.join([
+            f'ip link add br{vni} type bridge stp_state 0', f'ip link set br{vni} address {ANYCAST_MAC}',
+            f'ip link set br{vni} master {TENANT_VRF}', f'ip address add {45 + group}.0.0.1/16 dev br{vni}',
+            f'ip link set br{vni} up',
+            f'ip link add vni{vni} type vxlan id {vni} dstport 4789 local {lo} nolearning',
+            f'ip link set vni{vni} master br{vni}', f'ip link set vni{vni} up']))
+    for vni in robot_vnis(spec) or [l2vni]:
+        bridge = l2br if vni == l2vni else f'br{vni}'
+        if EXPERIMENT:
+            node.cmd_raises(f'sysctl -w net.ipv4.neigh.{bridge}.gc_stale_time={neighbor_stale_seconds(EXPERIMENT)}')
+        if os.environ.get('CAPSTONE_NEIGH_SUPPRESS') == '1':
+            # ARP/ND suppression, as most EVPN deployments run it: the leaf answers
+            # ARP for remote hosts from its neighbor table instead of flooding.
+            node.cmd_raises(f'bridge link set dev vni{vni} neigh_suppress on')
 
     homes = mobile_homes(LEAVES)
     prewired = EXPERIMENT and EXPERIMENT.mobility == 'prewired' and spec['l2vni'] == 1000
@@ -615,7 +626,7 @@ def test_evpn_vnis_present():
 
     for leaf, spec in LEAVES.items():
         router = tgen.gears[leaf]
-        wanted = {str(L3VNI), str(spec["l2vni"])}
+        wanted = {str(L3VNI), str(spec["l2vni"])} | {str(v) for v in robot_vnis(spec)}
 
         def _check(router=router, wanted=wanted):
             output = router.vtysh_cmd("show evpn vni json", isjson=True)
@@ -811,12 +822,13 @@ def test_evpn_type2_routes_imported():
 
     _prime_host_adjacencies(tgen)
 
-    # One controller leaf per plane; each imports its own plane's robots.
+    # One controller leaf per plane (or per anchor group); each imports its own plane's robots.
+    # The prewired robots are all in anchor group 0, so the other groups' anchors expect none.
     for name, spec in LEAVES.items():
-        if spec['l2vni'] != 2000:
+        if spec['l2vni'] < 2000:
             continue
         leaf5 = tgen.gears[name]
-        for ip in _l2vni_host_ips(1000, spec.get('plane', 0)):
+        for ip in (_l2vni_host_ips(1000, spec.get('plane', 0)) if not spec.get('group') else ()):
             prefix = "{}/32".format(ip)
             _, result = topotest.run_and_expect(
                 lambda p=prefix, r=leaf5: _vrf_has_bgp_route(r, p),
@@ -1170,7 +1182,7 @@ def test_injected_churn():
                         period=float(os.environ.get("CAPSTONE_INJECT_PERIOD", "0")),
                         seed=int(os.environ.get("CAPSTONE_INJECT_SEED", "1")),
                         plane_of={leaf: LEAVES[leaf].get("plane", 0) for leaf in leaves} if PLANES > 1 else None,
-                        anchors=anchor_leaves(LEAVES) if anchor_scoping() else None)
+                        anchors=anchor_leaves(LEAVES) if anchor_scoping() else None, groups=anchor_groups())
     scenarios = [s for s in os.environ.get("CAPSTONE_INJECT_SCENARIOS", "").split(",") if s]
     check_scenarios_for_planes(scenarios, PLANES)
     if anchor_scoping() and scenarios:
