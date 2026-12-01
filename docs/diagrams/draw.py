@@ -289,15 +289,20 @@ def anchor_groups():
         for ax, at, _ in anchors[:2]:
             s.back.append(f'<line x1="{sx}" y1="{sb}" x2="{ax}" y2="{at}" stroke="{GROUP_A}" stroke-width="3.5"/>')
     label(436, 262, "R's routes, group A's RT", GROUP_A)
-    label(214, 236, "old leaf's route expires", GROUP_A, size=12, weight='normal')
-    label(214, 252, 'by 3 s MAC ageing', GROUP_A, size=12, weight='normal')
+    label(196, 236, 'leaf3 sees seq + 1 from its', GROUP_A, size=12, weight='normal')
+    label(196, 252, 'floor neighbour: drops R at once', GROUP_A, size=12, weight='normal')
+    # floor neighbours: leaf3 and leaf4 own touching access-point zones, so they swap robot routes (via the spines)
+    mx = (l3[0] + l4[0]) / 2
+    s.front.append(f'<path d="M {l3[0] + 20} {l3[1]} Q {mx} {l3[1] - 34} {l4[0] - 20} {l4[1]}" fill="none" '
+                   f'stroke="{HI_LINE}" stroke-width="2.5" stroke-dasharray="5 4"/>')
+    label(mx, l3[1] - 24, 'floor neighbours', HI_TEXT, size=12, anchor='middle')
     label(1000, 222, 'only to A1, A2', GROUP_A)
 
     # spine filter callout
     for i, t in enumerate(("Spine filter on the group's L2VNI route target:",
                            'RT 1000 (group A) → A1, A2',
                            'RT 1001 (group B) → B1, B2',
-                           'robot leaves: controller + gateway routes only')):
+                           "robot leaves: floor neighbours' robots only")):
         s.text(1000, 132 + 18 * i, t, size=13, color=HI_TEXT if i == 0 else GREY_TEXT, weight='bold' if i == 0 else 'normal')
 
     # access-point zones with robots of both groups
@@ -323,8 +328,8 @@ def anchor_groups():
                   ("Spines match the group's L2VNI route target: robot MAC/IP routes reach only its two anchors.", True),
                   ("Each group: an anchor pair and its own controller, active/standby. A2 already holds every group-A route: warm failover.", True),
                   ("Robot sends a gratuitous ARP on every roam, so the new leaf learns its MAC+IP and advertises its /32.", True),
-                  ("The old leaf's route expires through 3 s MAC ageing; each robot sends a 1 s heartbeat so its current leaf keeps it.", True),
-                  ("Measured: 1.5% of moving robots briefly split between old and new leaf (10 s ageing: 10.5%). No clock stamps needed.", True),
+                  ("Floor-neighbour route targets: each leaf also tags robot routes VNI:leaf; a leaf gets its touching zones' routes.", True),
+                  ("So EVPN MAC mobility works: new leaf sends seq + 1, old leaf drops R at once. Measured: 0 wrong, no ageing.", True),
                   ("Robot floods stay on the leaf: the anycast gateway answers ARP and controller traffic is routed (symmetric IRB).", False),
                   ("Unchanged: EVPN, VXLAN, anycast gateway. A roam inside one leaf's zone sends no BGP update. DAD tuned for VNI 1000/1001.", False),
                   ("Assumes robots talk only to their group's controller: robot-to-robot traffic is out of scope.", False)])
