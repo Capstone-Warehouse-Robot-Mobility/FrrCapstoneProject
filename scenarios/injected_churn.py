@@ -22,6 +22,8 @@ import random
 import time
 
 PORT = 'inj0'
+# Access-point mobility (scenarios/ap_grid.py): the bridge port each robot's MAC is learned on, by MAC.
+_AP_PORT = {}
 VXLAN = 'vni1000'
 MAC_PREFIX = '02:42:00:'
 
@@ -135,6 +137,25 @@ def _same_plane(a, b):
 # Anchor scoping (CAPSTONE_ANCHOR=1): plane -> anchor leaf, set by run_waves. Robot leaves then know
 # only their own robots, and each anchor holds a host route for every robot of its plane.
 _ANCHORS = {}
+# Every anchor of each group or plane: group -> [anchors] (two with CAPSTONE_ANCHOR_PAIR=1).
+_ANCHOR_SETS = {}
+# Access-point mobility with anchors: the port a departing robot was on at its old leaf, by MAC.
+_DEPART_PORT = {}
+# Silent roams without a gratuitous ARP (CAPSTONE_ROAM_SILENT): MACs whose current leaf learned only the MAC.
+_MAC_ONLY = set()
+
+
+def _all_anchors():
+    return {a for names in _ANCHOR_SETS.values() for a in names}
+
+
+# Floor neighbours (CAPSTONE_FLOOR_NEIGHBOURS=1): robot leaf -> leaves whose access-point zones touch its own.
+# Their robots are expected on it as remote entries, so they are neither required nor counted as foreign.
+_NEAR = {}
+
+
+def _near(leaf, at):
+    return at in _NEAR.get(leaf, ())
 
 
 def _knows(leaf, at):
@@ -161,7 +182,7 @@ def _anchor_routes(node, vteps):
 def _anchor_wrong(tgen, vteps, placement):
     """Per anchor: (host, where its route points) for robots of its plane routed to the wrong leaf."""
     wrong = {}
-    for plane, anchor in _ANCHORS.items():
+    for plane, anchor in sorted((p, a) for p, names in _ANCHOR_SETS.items() for a in names):
         routes = _anchor_routes(tgen.gears[anchor], vteps)
         # Anchor groups: the anchor of group g holds the robots of group g; with planes, its plane's.
         mine = (lambda i, at: _group(i) == plane) if _GROUPS[0] > 1 else (lambda i, at: _PLANE.get(at, 0) == plane)
@@ -183,7 +204,7 @@ def _correct_anchored(tgen, leaves, vteps, placement):
         here = {host(i)[0] for i, at in placement.items() if at == leaf}
         local = sum(1 for m in here if master.get(m) == 'local')
         total += len(here)
-        good += max(0, local - sum(1 for m in master if m not in here))
+        good += max(0, local - sum(1 for m in master if m not in here and not _near(leaf, placement[macs[m]])))
     return good, total
 
 
@@ -231,32 +252,42 @@ def _by_group(ids):
     return out
 
 
+def _ap_port(grid, cell, i):
+    """The bridge port for robot i at an access point: one per access point and group bridge."""
+    g = _group(i)
+    return grid.port(cell) + ('g{}'.format(g) if g else '')
+
+
 def _learn_ids(node, ids, workdir, tag):
     for g, hosts in sorted(_by_group(ids).items()):
         _learn(node, hosts, workdir, tag if g == 0 else '{}-g{}'.format(tag, g), group=g)
 
 
-def _forget_ids(node, ids, workdir, tag):
+def _forget_ids(node, ids, workdir, tag, fdb_only=False):
     for g, hosts in sorted(_by_group(ids).items()):
-        _forget(node, hosts, workdir, tag if g == 0 else '{}-g{}'.format(tag, g), group=g)
+        _forget(node, hosts, workdir, tag if g == 0 else '{}-g{}'.format(tag, g), group=g, fdb_only=fdb_only)
 
 
 def _learn(node, hosts, workdir, tag, group=0):
     fdb, neigh = workdir / (tag + '.fdb'), workdir / (tag + '.neigh')
     port, bridge = _port(group), 'br{}'.format(1000 + group)
-    fdb.write_text(''.join('fdb replace {} dev {} master dynamic\n'.format(mac, port) for mac, _ in hosts))
-    neigh.write_text(''.join('neigh replace {} lladdr {} dev {} nud reachable protocol boot\n'.format(ip, mac, bridge) for mac, ip in hosts))
-    node.cmd_raises('bridge -batch {}'.format(fdb))
-    node.cmd_raises('ip -batch {}'.format(neigh))
+    fdb.write_text(''.join('fdb replace {} dev {} master dynamic\n'.format(mac, _AP_PORT.get(mac, port)) for mac, _ in hosts))
+    # A robot that roamed without a gratuitous ARP is seen only by its MAC: no neighbor entry, no MAC+IP route.
+    neigh.write_text(''.join('neigh replace {} lladdr {} dev {} nud reachable protocol boot\n'.format(ip, mac, bridge)
+                             for mac, ip in hosts if mac not in _MAC_ONLY))
+    # One shell round trip per leaf: at sustained move rates the command overhead, not FRR, set the pace.
+    node.cmd_raises('bridge -batch {}'.format(fdb) + (' && ip -batch {}'.format(neigh) if neigh.read_text() else ''))
 
 
-def _forget(node, hosts, workdir, tag, group=0):
+def _forget(node, hosts, workdir, tag, group=0, fdb_only=False):
     """The robot left this leaf's access point: remove its local MAC and neighbor, so zebra withdraws
-    its routes (anchor scoping, where the old leaf never hears of the move)."""
+    its routes (anchor scoping, where the old leaf never hears of the move). fdb_only: only the bridge's
+    MAC entry goes, as when it ages out; the kernel's ARP entry for the robot stays."""
     fdb, neigh = workdir / (tag + '.fdb-del'), workdir / (tag + '.neigh-del')
     neigh.write_text(''.join('neigh del {} dev br{}\n'.format(ip, 1000 + group) for _, ip in hosts))
-    fdb.write_text(''.join('fdb del {} dev {} master\n'.format(mac, _port(group)) for mac, _ in hosts))
-    node.cmd('ip -force -batch {}'.format(neigh))
+    fdb.write_text(''.join('fdb del {} dev {} master\n'.format(mac, _DEPART_PORT.pop(mac, _port(group))) for mac, _ in hosts))
+    if not fdb_only:
+        node.cmd('ip -force -batch {}'.format(neigh))
     node.cmd('bridge -force -batch {}'.format(fdb))
 
 
@@ -320,7 +351,7 @@ def _stuck_dump(tgen, leaves, vteps, placement, path, limit=12):
     for leaf, i, at, _, _ in bad[:limit]:
         mac, ip = host(i)
         for name in sorted({leaf, at}):
-            if leaf in _ANCHORS.values() and name == leaf:
+            if leaf in _all_anchors() and name == leaf:
                 out.append('---- {} (anchor) routes for host {} {}'.format(leaf, i, ip))
                 out.append(tgen.gears[leaf].cmd('ip -4 route show vrf VRF500 {}'.format(ip)))
                 out.append(tgen.gears[leaf].vtysh_cmd('show bgp l2vpn evpn route mac {}'.format(mac)))
@@ -372,9 +403,38 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     leaves = list(leaves)
     _PLANE.clear()
     _PLANE.update(plane_of or {})
+    # anchors: group -> anchor, or group -> [anchors] for anchor pairs; _ANCHORS keeps the first.
     _ANCHORS.clear()
-    _ANCHORS.update(anchors or {})
+    _ANCHOR_SETS.clear()
+    for g, a in (anchors or {}).items():
+        _ANCHOR_SETS[g] = list(a) if isinstance(a, (list, tuple)) else [a]
+        _ANCHORS[g] = _ANCHOR_SETS[g][0]
+    _DEPART_PORT.clear()
     _GROUPS[0] = max(1, groups or 1)
+    _AP_PORT.clear()
+    try:
+        from ap_grid import from_env as _ap_from_env
+    except ImportError:
+        from scenarios.ap_grid import from_env as _ap_from_env
+    grid = _ap_from_env(leaves, seed)
+    _NEAR.clear()
+    if grid and os.environ.get('CAPSTONE_FLOOR_NEIGHBOURS') == '1':
+        _NEAR.update(grid.leaf_neighbours(diagonal=os.environ.get('CAPSTONE_FLOOR_DIAGONAL') == '1'))
+    # CAPSTONE_AP_JUMP=f: that share of roams lands on a random access point of a leaf that is neither the
+    # robot's leaf nor a floor neighbour of it (Wi-Fi dead spot, reboot, robot carried across the floor).
+    jump = float(os.environ.get('CAPSTONE_AP_JUMP') or 0)
+    jump_rng = random.Random(seed + 17)
+    if grid:
+        near_all = grid.leaf_neighbours(diagonal=True)
+    # Multi-plane with access points: each plane's leaves cover the whole floor with their own zones (every
+    # access point is cabled to one leaf per plane), and a robot uses only its plane's leaves.
+    grids = {0: grid}
+    if grid and _PLANE:
+        grids = {p: _ap_from_env([l for l in leaves if _PLANE.get(l, 0) == p], seed)
+                 for p in sorted(set(_PLANE.get(l, 0) for l in leaves))}
+
+    def leaf_at(i, cell):
+        return grids[_PLANE.get(leaves[i % len(leaves)], 0)].leaf(cell)
     workdir = Path(tgen.logdir) / 'injected'
     workdir.mkdir(parents=True, exist_ok=True)
     routers = {name: tgen.gears[name] for name in tgen.routers()}
@@ -405,6 +465,12 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
             node.cmd_raises('ip link add {p} type veth peer name {p}p && ip link set {p} master br1000 && ip link set {p} up && ip link set {p}p up'.format(p=PORT))
         else:
             node.cmd_raises('ip link add {p} type dummy && ip link set {p} master br1000 && ip link set {p} up'.format(p=PORT))
+        if grid:
+            # One bridge port per access point cabled to this leaf.
+            # One bridge port per access point cabled to this leaf, per group bridge (anchor groups).
+            node.cmd_raises(' && '.join('ip link add {p} type dummy && ip link set {p} master br{b} && ip link set {p} up'.format(
+                                            p=p + ('g{}'.format(g) if g else ''), b=1000 + g)
+                                        for g in range(_GROUPS[0]) for p in grids[_PLANE.get(leaf, 0)].ports_of(leaf)))
         for g in range(1, _GROUPS[0]):
             # Anchor groups: one injection port per group, on that group's bridge.
             node.cmd_raises('ip link add {p} type dummy && ip link set {p} master br{b} && ip link set {p} up'.format(p=_port(g), b=1000 + g))
@@ -415,11 +481,26 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
             node.cmd_raises('ip link set {} type bridge ageing_time 8640000'.format(bridge))
     placement = {i: leaves[i % len(leaves)] for i in range(n)}
     summary = dict(hosts=n, leaves=leaves, waves=[])
+    flutter = {}
+    if grid:
+        cell_of = grid.place(n)
+        # Boundary flutter: the first CAPSTONE_AP_FLUTTER robots sit on a leaf boundary and cross it every wave.
+        pairs = grid.boundary_pairs()
+        for k in range(min(n, int(os.environ.get('CAPSTONE_AP_FLUTTER') or 0))):
+            flutter[k] = pairs[(k * 37) % len(pairs)]
+            cell_of[k] = flutter[k][0]
+        for i, cell in cell_of.items():
+            placement[i] = leaf_at(i, cell)
+            _AP_PORT[host(i)[0]] = _ap_port(grid, cell, i)
+        summary['ap'] = dict(grid=[grid.width, grid.height], layout=grid.layout, aisle_bias=grid.aisle_bias,
+                             flutter=len(flutter), crossing_fraction_model=round(grid.crossing_fraction(), 4),
+                             waves=[])
     # Research options that change how many route changes a leaf receives (lab/benchmark_topology.py).
     summary['options'] = dict(overlay_spines=int(os.environ.get('CAPSTONE_OVERLAY_SPINES') or 0),
                               shared_rd=os.environ.get('CAPSTONE_SHARED_RD') == '1', anchor=bool(_ANCHORS), anchor_groups=_GROUPS[0] if _ANCHORS else 0)
     if _ANCHORS:
         summary['anchors'] = {str(p): a for p, a in _ANCHORS.items()}
+        summary['anchor_sets'] = {str(p): names for p, names in _ANCHOR_SETS.items()}
     if _PLANE:
         summary['planes'] = {leaf: _PLANE.get(leaf, 0) for leaf in leaves}
 
@@ -471,23 +552,91 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     # (summary['churn']).
     light = bool(period) and os.environ.get('CAPSTONE_INJECT_LIGHT') == '1'
 
+    # Anchor research knobs. CAPSTONE_ANCHOR_ORDER=make: the robot joins its new access point before the old
+    # one reports the disconnect (802.11r-style fast roaming), CAPSTONE_ANCHOR_DISCONNECT_DELAY seconds later.
+    # CAPSTONE_ANCHOR_MISS=f: that fraction of disconnects is never reported (seeded), so the old leaf keeps
+    # the robot as local.
+    order = os.environ.get('CAPSTONE_ANCHOR_ORDER', 'break')
+    disconnect_delay = float(os.environ.get('CAPSTONE_ANCHOR_DISCONNECT_DELAY', '0'))
+    miss = float(os.environ.get('CAPSTONE_ANCHOR_MISS', '0'))
+    miss_rng = random.Random(seed + 7)
+    summary['missed_disconnects'] = []
+
+    # Silent roams (CAPSTONE_ANCHOR_AGEING=s): no disconnect is reported, as when access points are bridged
+    # into the leaf. The old leaf keeps the robot as local until its MAC entry ages out, s seconds after the
+    # robot's last frame there; a robot that comes back first keeps it alive. (robot, leaf) -> (due, port).
+    ageing = float(os.environ.get('CAPSTONE_ANCHOR_AGEING') or 0)
+    # CAPSTONE_AGEING_FDB_ONLY=1: ageing removes only the bridge's MAC entry, as Linux does; the ARP entry stays.
+    fdb_only_ageing = os.environ.get('CAPSTONE_AGEING_FDB_ONLY') == '1'
+    # CAPSTONE_ROAM_SILENT=f: that fraction of leaf-changing roams sends no gratuitous ARP, so the new leaf
+    # learns only the robot's MAC until a later roam with one.
+    silent = float(os.environ.get('CAPSTONE_ROAM_SILENT') or 0)
+    silent_rng = random.Random(seed + 13)
+    _MAC_ONLY.clear()
+    summary['silent_roams'] = 0
+    pending = {}
+    summary['ageing_s'] = ageing
+
+    def expire(index, now=None):
+        now = time.monotonic() if now is None else now
+        by_leaf = {}
+        for key, (due, port) in sorted(pending.items()):
+            if due <= now:
+                del pending[key]
+                i, leaf = key
+                if placement[i] != leaf:
+                    by_leaf.setdefault(leaf, []).append((i, port))
+        for leaf, items in by_leaf.items():
+            for i, port in items:
+                _DEPART_PORT[host(i)[0]] = port
+            _forget_ids(tgen.gears[leaf], [i for i, _ in items], workdir, 'age{}-{}'.format(index, leaf), fdb_only=fdb_only_ageing)
+
     def depart(index, departed):
-        """Anchor scoping: the old leaf drops each robot that left (its Wi-Fi disconnect)."""
+        """Anchor scoping: the old leaf drops each robot that left (its Wi-Fi disconnect), or, with silent
+        roams, once its MAC entry ages out."""
+        departed = dict(departed or {})
+        if ageing:
+            now = time.monotonic()
+            for i, at in departed.items():
+                pending[(i, at)] = (now + ageing, _DEPART_PORT.pop(host(i)[0], _port(_group(i))))
+            return
+        if miss and departed:
+            skipped = set(miss_rng.sample(sorted(departed), int(len(departed) * miss)))
+            summary['missed_disconnects'].append(dict(wave=index, hosts=sorted(skipped)))
+            departed = {i: at for i, at in departed.items() if i not in skipped}
         for leaf in leaves:
-            leaving = [i for i, at in (departed or {}).items() if at == leaf]
+            leaving = [i for i, at in departed.items() if at == leaf]
             if leaving:
                 _forget_ids(tgen.gears[leaf], leaving, workdir, 'w{}-{}'.format(index, leaf))
+
+    def move_hosts(index, moves, departed):
+        if order != 'make':
+            depart(index, departed)
+        if ageing:
+            for key in [k for k in pending if placement[k[0]] == k[1] and k[0] in moves]:
+                del pending[key]  # back on that leaf before its entry aged out: the entry stays fresh
+            expire(index)
+        batches = [(leaf, [i for i, at in placement.items() if at == leaf and (index < 0 or i in moves)]) for leaf in leaves]
+        batches = [(leaf, ids) for leaf, ids in batches if ids]
+        if os.environ.get('CAPSTONE_PARALLEL_LEARN') == '1' and len(batches) > 1:
+            # Every leaf at once, as robots arriving at different leaves would be.
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(len(batches)) as pool:
+                for f in [pool.submit(_learn_ids, tgen.gears[leaf], ids, workdir, 'w{}-{}'.format(index, leaf)) for leaf, ids in batches]:
+                    f.result()
+        else:
+            for leaf, ids in batches:
+                _learn_ids(tgen.gears[leaf], ids, workdir, 'w{}-{}'.format(index, leaf))
+        if order == 'make':
+            time.sleep(disconnect_delay)
+            depart(index, departed)
 
     def phase(index, moves, wait=True, departed=None):
         if light and not wait:
             if record:  # one journal line per wave, so inject_count.py can count routes per wave (per second)
                 record('inject', phase='wave_start', wave=index, hosts=n)
             t0 = time.monotonic()
-            depart(index, departed)
-            for leaf in leaves:
-                arriving = [i for i, at in placement.items() if at == leaf and i in moves]
-                if arriving:
-                    _learn_ids(tgen.gears[leaf], arriving, workdir, 'w{}-{}'.format(index, leaf))
+            move_hosts(index, moves, departed)
             applied = time.monotonic() - t0
             time.sleep(max(0.0, period - applied))
             summary['waves'].append(dict(wave=index, moves=len(moves), apply_seconds=round(applied, 2),
@@ -505,11 +654,7 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         if record:
             record('inject', phase='wave_start', wave=index, hosts=n)
         t0 = time.monotonic()
-        depart(index, departed)
-        for leaf in leaves:
-            arriving = [i for i, at in placement.items() if at == leaf and (index < 0 or i in moves)]
-            if arriving:
-                _learn_ids(tgen.gears[leaf], arriving, workdir, 'w{}-{}'.format(index, leaf))
+        move_hosts(index, moves, departed)
         applied = time.monotonic() - t0
         samples = []
         split_samples = [] if profile else None
@@ -556,13 +701,104 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
             (Path(out_dir) / 'injected_churn.json').write_text(json.dumps(summary, indent=2))
         return result
 
+    # CAPSTONE_ANCHOR_SAMPLE=k: every k waves, read every anchor's host routes and classify each robot of its
+    # group that last changed leaf 3 or more waves ago: right leaf, stale leaf, split (two next hops), missing.
+    sample_every = int(os.environ.get('CAPSTONE_ANCHOR_SAMPLE') or 0) if _ANCHORS else 0
+    last_move = {i: -10 for i in range(n)}
+    summary['anchor_samples'] = []
+
+    def sample(index):
+        for g, names in sorted(_ANCHOR_SETS.items()):
+            mine = [i for i in placement if _GROUPS[0] == 1 or _group(i) == g]
+            settled = [i for i in mine if index - last_move[i] >= 3]
+            for a in names:
+                routes = _anchor_routes(tgen.gears[a], vteps)
+                c = dict(right=0, stale=0, split=0, missing=0)
+                for i in settled:
+                    r = routes.get(host(i)[1])
+                    c['right' if r == placement[i] else 'missing' if r is None else 'split' if isinstance(r, tuple) else 'stale'] += 1
+                summary['anchor_samples'].append(dict(wave=index, anchor=a, group=g, settled=len(settled),
+                                                      pending_ageing=len(pending), **c))
+
+    # Anchor failover (CAPSTONE_ANCHOR_FAIL_AT / _RESTORE_AT = wave): group 0's first anchor shuts all its BGP
+    # sessions, then reopens them; its pair partner keeps serving. Re-sync = time until it again holds a
+    # host route for every robot of its group.
+    fail_at = int(os.environ.get('CAPSTONE_ANCHOR_FAIL_AT') or -1) if _ANCHORS else -1
+    restore_at = int(os.environ.get('CAPSTONE_ANCHOR_RESTORE_AT') or -1)
+    failed = _ANCHOR_SETS.get(0, [None])[0]
+    summary['failover'] = None
+
+    def bgp_shut(name, shut):
+        out = tgen.gears[name].cmd('vtysh -c "conf t" -c "router bgp {}" -c "{}neighbor fabric shutdown" -c "end"'.format(
+            65010 + int(name[4:]), '' if shut else 'no '))
+        if '%' in out:
+            raise RuntimeError('anchor failover command failed on {}: {}'.format(name, out.strip()))
+
+    def resync(t0, record_to):
+        group = [i for i in placement if _GROUPS[0] == 1 or _group(i) == 0]
+        while time.monotonic() - t0 < 120:
+            have = sum(1 for i in group if host(i)[1] in _anchor_routes(tgen.gears[failed], vteps))
+            record_to['routes_seen'] = have
+            if have >= len(group):
+                record_to['resync_s'] = round(time.monotonic() - t0, 2)
+                return
+            time.sleep(0.5)
+
     phase(-1, set(range(n)))  # Initial learn: every host appears on its first leaf.
     summary['placement'] = placement
     rng = random.Random(seed)
     if light:
         churn0, churn_t0 = snapshot(), time.monotonic()
+    resync_thread = None
     for wave in range(waves):
+        if wave == fail_at and failed:
+            bgp_shut(failed, True)
+            summary['failover'] = dict(anchor=failed, fail_wave=wave, restore_wave=restore_at, resync_s=None)
+        if wave == restore_at and summary['failover']:
+            import threading
+            bgp_shut(failed, False)
+            resync_thread = threading.Thread(target=resync, args=(time.monotonic(), summary['failover']), daemon=True)
+            resync_thread.start()
+        if sample_every and wave and wave % sample_every == 0:
+            sample(wave)
         # fraction < 1 moves a random subset each wave, each to a random other leaf.
+        if grid:
+            # Access-point roams: fraction of the roaming robots step to a neighbouring access point,
+            # and every flutter robot crosses its boundary. Only leaf changes are EVPN moves.
+            roamers = [i for i in range(n) if i not in flutter]
+            moved = set(rng.sample(roamers, max(1, int(len(roamers) * fraction)))) | set(flutter)
+            inter = intra = 0
+            departed = {} if _ANCHORS else None
+            for i in moved:
+                old = cell_of[i]
+                new = (flutter[i][1] if old == flutter[i][0] else flutter[i][0]) if i in flutter else grid.step(old)
+                if jump and i not in flutter and jump_rng.random() < jump:
+                    here = leaf_at(i, old)
+                    far = [c for c in sorted(grid.owner) if leaf_at(i, c) != here and leaf_at(i, c) not in near_all[here]]
+                    if far:
+                        new = jump_rng.choice(far)
+                        summary['jumps'] = summary.get('jumps', 0) + 1
+                cell_of[i] = new
+                mac = host(i)[0]
+                if leaf_at(i, new) != leaf_at(i, old):
+                    inter += 1
+                    last_move[i] = wave
+                    if silent and silent_rng.random() < silent:
+                        _MAC_ONLY.add(mac)
+                        summary['silent_roams'] += 1
+                    else:
+                        _MAC_ONLY.discard(mac)
+                    if departed is not None:
+                        # Anchors: the old leaf drops the robot when its access point reports the disconnect.
+                        departed[i] = placement[i]
+                        _DEPART_PORT[mac] = _AP_PORT[mac]
+                    placement[i] = leaf_at(i, new)
+                else:
+                    intra += 1
+                _AP_PORT[mac] = _ap_port(grid, new, i)
+            summary['ap']['waves'].append(dict(wave=wave, inter_leaf=inter, same_leaf=intra))
+            phase(wave, moved, wait=not period, departed=departed)
+            continue
         moved = set(range(n)) if fraction >= 1 else set(rng.sample(range(n), max(1, int(n * fraction))))
         departed = {i: placement[i] for i in moved} if _ANCHORS else None
         for i in moved:
@@ -582,6 +818,17 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
             session_drops=sum(bgp1[name][1] - bgp0[name][1] for name in routers), rss_kb=rss)
         if out_dir:
             (Path(out_dir) / 'injected_churn.json').write_text(json.dumps(summary, indent=2))
+    if resync_thread:
+        resync_thread.join(timeout=120)
+    if ageing and pending:
+        # Let every stale entry age out before the final wait, as the leaves' timers would.
+        t0 = time.monotonic()
+        while pending:
+            time.sleep(max(0.0, min(v[0] for v in pending.values()) - time.monotonic()))
+            expire(waves)
+        summary['ageing_flush_s'] = round(time.monotonic() - t0, 2)
+    if sample_every:
+        sample(waves)
     if period:
         # Final wait: does the fabric reach the last placement after overlapping churn?
         phase(waves, set(), wait=True)
@@ -604,7 +851,8 @@ def _verify_final(tgen, leaves, vteps, placement, out_dir):
         home_wrong += [(leaf, i) for i, at in placement.items() if at == leaf and master.get(host(i)[0]) != 'local']
         # Multi-plane: a leaf must hold nothing for another plane's hosts.
         # Anchor scoping: nothing for any robot of another leaf.
-        foreign += sum(1 for i, at in placement.items() if not _knows(leaf, at) and host(i)[0] in master)
+        foreign += sum(1 for i, at in placement.items() if not _knows(leaf, at) and not _near(leaf, at)
+                       and host(i)[0] in master)
     dad = {}
     for leaf in leaves:
         z = tgen.gears[leaf].vtysh_cmd('show evpn json', isjson=True) or {}
@@ -615,6 +863,8 @@ def _verify_final(tgen, leaves, vteps, placement, out_dir):
                  for at in placement.values())
     result = dict(robots=len(placement), leaves=len(leaves), planes=1 + max(_PLANE.values(), default=0), checks=checks,
                   anchors=dict(_ANCHORS) or None,
+                  # MACs that duplicate-address detection flagged, per leaf, once moves stop.
+                  dad_macs={leaf: _dad_count(tgen.gears[leaf]) for leaf in leaves},
                   remote_wrong=remote_wrong, home_wrong=len(home_wrong), home_wrong_sample=home_wrong[:10],
                   foreign_entries=foreign, dad_enabled=dad,
                   all_correct=remote_wrong == 0 and not home_wrong and not foreign)

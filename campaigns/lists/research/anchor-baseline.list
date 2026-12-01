@@ -1,0 +1,4 @@
+# Baseline for total RT-2: today's single-plane fabric, no anchors, same robots, grid and rates as anchor-design.list.
+# Robot leaves import every robot route, so EVPN MAC mobility works as standard.
+# label                planes spines leaves hosts rate period waves seed [ENV]
+b41-plain              1 2 8 400 40 1 120 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned

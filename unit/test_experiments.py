@@ -673,6 +673,28 @@ class ExperimentTests(unittest.TestCase):
         self.assertIn('NOT-GROUP1 seq 5 permit rt 1000:1000', spine)
         self.assertIn('route-target export 1001:1001', leaf)
 
+    def test_anchor_route_server_and_mac_only_drop(self):
+        env = dict(CAPSTONE_ANCHOR_GROUPS='2', CAPSTONE_ANCHOR_RS='1', CAPSTONE_DROP_MAC_ONLY='1')
+        os.environ.update(env)
+        try:
+            leaves = leaves_for(Experiment.parse(dict(robots=4, active=4, leaves=8, spines=2)))
+            spines = {'spine1': '10.0.0.101', 'spine2': '10.0.0.102'}
+            leaf, anchor, spine = (router_config(n, leaves, spines) for n in ('leaf1', 'leaf10', 'spine1'))
+        finally:
+            for k in env:
+                del os.environ[k]
+        evpn = lambda c: c[c.index('address-family l2vpn evpn'):]
+        # spines carry no EVPN; robot leaves peer with both anchors by loopback, one route-map each
+        self.assertNotIn('activate', evpn(spine).split('exit-address-family')[0])
+        self.assertIn('neighbor 10.0.0.9 ebgp-multihop', leaf)
+        self.assertIn('neighbor 10.0.0.10 route-map OUT1 out', leaf)
+        self.assertIn('NOT-GROUP1 seq 5 permit rt 1000:1000', leaf)
+        self.assertIn(' match ip address prefix-list ANY-HOST', leaf)
+        self.assertIn('route-map OUT1 deny 20', leaf)
+        self.assertNotIn('neighbor fabric activate', evpn(leaf).split('exit-address-family')[0])
+        # the anchor peers with all 8 robot leaves and sends them no robot routes
+        self.assertEqual(sum(f'neighbor 10.0.0.{n} route-map ANCHORS-ONLY out' in anchor for n in range(1, 9)), 8)
+
     def test_anchor_groups_expectations(self):
         import injected_churn as ic
         ic._ANCHORS.clear(); ic._ANCHORS.update({0: 'leaf5', 1: 'leaf6'}); ic._GROUPS[0] = 2

@@ -1,0 +1,6 @@
+# Zero-code mitigation for the stale-route tie at the anchors: very short MAC ageing on robot ports, which needs
+# robots to send a frame at least every second or two (a telemetry heartbeat). Same design and load as
+# anchor-design.list; compare anchor_wrong_pct with d41-age10 and d41-age30 there.
+# label             planes spines leaves hosts rate period waves seed [ENV]
+d41-age3            1 2 8 400 40 1 120 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_ANCHOR_SAMPLE=5 CAPSTONE_ANCHOR_AGEING=3
+d41-age3-fdbonly    1 2 8 400 40 1 120 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_ANCHOR_SAMPLE=5 CAPSTONE_ANCHOR_AGEING=3 CAPSTONE_AGEING_FDB_ONLY=1

@@ -18,7 +18,7 @@ import time
 import urllib.request
 import uuid
 
-from benchmark_topology import anchor_leaves, anchor_scoping
+from benchmark_topology import anchor_sets, anchor_scoping
 from bgp_decode import route_key
 from experiment import BMP_PROFILES, FDB_PROFILES, bmp_mirror_enabled
 from experiment_results import Assessment, CsvOutputs, save_results
@@ -111,7 +111,7 @@ class EvpnMonitor:
         self.path = Path(os.environ.get("EVPN_MONITOR_OUTPUT", "/tmp/capstone-monitor")) / self.run_id
         self.path.mkdir(parents=True)
         # Anchor scoping: the anchors are where robot routes go, so their BMP feed is the one that counts.
-        anchors = [a for a in anchor_leaves(leaves).values() if a not in self.observers] if anchor_scoping() else []
+        anchors = [a for names in anchor_sets(leaves).values() for a in names if a not in self.observers] if anchor_scoping() else []
         self.bmp_observers = self.observers + anchors + list(spines or {})
         # Mirrored UPDATEs name their sender by BGP router-id, which is each router's loopback.
         self.router_ids = {**{s['lo']: n for n, s in leaves.items()}, **{lo: n for n, lo in (spines or {}).items()}}
@@ -426,7 +426,10 @@ class EvpnMonitor:
             if self.collect_bmp:
                 for leaf in self.bmp_observers:
                     self._start_bmp_capture(leaf)
-            for leaf in self.bmp_observers:
+            # Sustained-move runs (CAPSTONE_INJECT_LIGHT=1) count routes with BMP and read daemon CPU from /proc
+            # before and after; the per-router observers (vtysh and /proc polling) would only add load.
+            light = os.environ.get('CAPSTONE_INJECT_LIGHT') == '1' and os.environ.get('CAPSTONE_OBSERVERS') != '1'
+            for leaf in [] if light else self.bmp_observers:
                 self._start_extra(leaf, 'router_observer.py', ['--log', str(Path(self.tgen.gears[leaf].gearlogdir) / 'zebra.log')])
             while not self.stop_event.is_set():
                 self._control()

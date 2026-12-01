@@ -69,7 +69,7 @@ from evpn_monitor import EvpnMonitor
 from experiment import BMP_PROFILES, Experiment, bmp_mirror_enabled, run_schedule
 from mobility_io import MobilityIO
 from announce import announce
-from benchmark_topology import (anchor_groups, anchor_leaves, anchor_scoping, robot_vnis, check_scenarios_for_planes, isolation_errors, leaves_for, mobile_homes,
+from benchmark_topology import (anchor_groups, floor_neighbours, anchor_leaves, anchor_route_server, anchor_sets, anchor_scoping, robot_vnis, check_scenarios_for_planes, isolation_errors, leaves_for, mobile_homes,
                                 neighbor_stale_seconds, park_port_disable_commands, park_port_up_commands, plane_count,
                                 plane_peers, ports_not_enabled, router_config, spine_plane)
 from bgp_capture import Capture, analyze_captures
@@ -601,7 +601,17 @@ def test_evpn_sessions_established():
         pytest.skip(tgen.errors)
 
     overlay = int(os.environ.get("CAPSTONE_OVERLAY_SPINES") or 0)
-    for rname, peers in _expected_peers().items():
+    expected = _expected_peers()
+    if anchor_route_server():
+        # Research option: EVPN runs only between robot leaves and anchors (by loopback); spines carry none.
+        anchors = {a for names in anchor_sets(LEAVES).values() for a in names}
+        robots = [l for l, spec in LEAVES.items() if spec["l2vni"] == 1000]
+        expected = {name: [] for name in expected}
+        for leaf in robots:
+            expected[leaf] = [LEAVES[a]["lo"] for a in sorted(anchors)]
+        for anchor in anchors:
+            expected[anchor] = [LEAVES[l]["lo"] for l in robots]
+    for rname, peers in expected.items():
         if overlay:
             # Research option (benchmark_topology.router_config): EVPN to the first N spines only.
             keep = {"eth-spine{}".format(i) for i in range(1, overlay + 1)}
@@ -702,6 +712,9 @@ def test_evpn_type2_host_adjacencies():
         wanted_macs = ({mac for _, mac in LEAVES[leaf]["hosts"].values()} if anchor_scoping()
                        else _l2vni_host_macs(l2vni, plane))
         foreign_macs = _l2vni_host_macs(l2vni) - wanted_macs
+        # Floor neighbours (research option): a robot leaf also holds the robots of leaves whose zones touch its own.
+        for near in floor_neighbours(LEAVES).get(leaf, []):
+            foreign_macs -= {mac for _, mac in LEAVES[near]["hosts"].values()}
 
         def _check_macs(router=router, wanted_macs=wanted_macs, foreign_macs=foreign_macs, l2vni=l2vni):
             output = router.vtysh_cmd(
@@ -1182,7 +1195,7 @@ def test_injected_churn():
                         period=float(os.environ.get("CAPSTONE_INJECT_PERIOD", "0")),
                         seed=int(os.environ.get("CAPSTONE_INJECT_SEED", "1")),
                         plane_of={leaf: LEAVES[leaf].get("plane", 0) for leaf in leaves} if PLANES > 1 else None,
-                        anchors=anchor_leaves(LEAVES) if anchor_scoping() else None, groups=anchor_groups())
+                        anchors=anchor_sets(LEAVES) if anchor_scoping() else None, groups=anchor_groups())
     scenarios = [s for s in os.environ.get("CAPSTONE_INJECT_SCENARIOS", "").split(",") if s]
     check_scenarios_for_planes(scenarios, PLANES)
     if anchor_scoping() and scenarios:

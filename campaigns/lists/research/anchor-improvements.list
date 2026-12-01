@@ -1,0 +1,26 @@
+# Anchor groups with anchor pairs, and improvements to them (campaigns/sustained.sh, PROFILE=bmp).
+# Local research only: do not publish. Every row is the team's design: robots split into groups by route
+# target, each group paired with its own two anchors (CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1);
+# spines send each group's robot routes only to that group's anchors; robot leaves get none; the old leaf
+# drops a robot when its access point reports the disconnect.
+# 400 robots roam between neighbouring Wi-Fi access points on a 16x8 floor (scenarios/ap_grid.py), 6 times a
+# minute asked, for 90 s, DAD on. 8 robot leaves + 4 anchors, at 4:1 (2 spines) and 8:1 (1 spine).
+#   AP_LAYOUT=random    access points cabled to leaves with no regard to the floor: nearly every roam is a leaf move
+#   AP_LAYOUT=zoned     each robot leaf owns one block of the floor: roams inside it never reach an anchor
+#   SENDER_LOOP=1       anchors and leaves do not echo one spine's routes back to the spines
+#   SHARED_RD=1         one RD per robot VNI: at the spine the new leaf's route replaces the old leaf's
+#   ANCHOR_RS=1         robot leaves run EVPN straight to the anchors; spines carry no EVPN
+#   ANCHOR_ORDER=make   the robot joins the new access point before the old one reports the disconnect (0.5 s later)
+#   ANCHOR_MISS=0.05    5% of disconnects are never reported
+# label            planes spines leaves hosts rate period waves seed [ENV]
+a41-random         1 2 8 400 40 1 90 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=random
+a41-zoned          1 2 8 400 40 1 90 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned
+a41-zoned-slp      1 2 8 400 40 1 90 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SENDER_LOOP=1
+a41-zoned-srd      1 2 8 400 40 1 90 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SHARED_RD=1
+a41-zoned-rs       1 2 8 400 40 1 90 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_ANCHOR_RS=1
+a41-best           1 2 8 400 40 1 90 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SHARED_RD=1 CAPSTONE_SENDER_LOOP=1
+a41-best-make      1 2 8 400 40 1 90 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SHARED_RD=1 CAPSTONE_SENDER_LOOP=1 CAPSTONE_ANCHOR_ORDER=make CAPSTONE_ANCHOR_DISCONNECT_DELAY=0.5
+a41-best-miss5     1 2 8 400 40 1 90 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SHARED_RD=1 CAPSTONE_SENDER_LOOP=1 CAPSTONE_ANCHOR_MISS=0.05
+a81-random         1 1 8 400 40 1 90 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=random
+a81-best           1 1 8 400 40 1 90 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SHARED_RD=1 CAPSTONE_SENDER_LOOP=1
+a41-g4-best        1 2 8 400 40 1 90 1 CAPSTONE_ANCHOR_GROUPS=4 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SHARED_RD=1 CAPSTONE_SENDER_LOOP=1

@@ -1,0 +1,7 @@
+# What MRAI costs: time until every leaf forwards a moved robot correctly (campaigns/sweep.sh).
+# 400 robots on the zoned 16x8 access-point floor, 8 leaves, 2 spines (4:1). Each wave 10% of robots
+# roam one access point (about 7 leaf changes) and the test waits until every leaf is right.
+# label         planes spines leaves hosts waves profile [ENV]
+lat-m0          1 2 8 400 6 bmp CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_INJECT_FRACTION=0.1 CAPSTONE_VERIFY_FINAL=1
+lat-m1          1 2 8 400 6 bmp CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_INJECT_FRACTION=0.1 CAPSTONE_VERIFY_FINAL=1 CAPSTONE_MRAI=1
+lat-m3          1 2 8 400 6 bmp CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_INJECT_FRACTION=0.1 CAPSTONE_VERIFY_FINAL=1 CAPSTONE_MRAI=3

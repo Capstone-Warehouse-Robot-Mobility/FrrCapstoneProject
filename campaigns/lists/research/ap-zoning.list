@@ -1,0 +1,28 @@
+# Access-point zoning: how robots' Wi-Fi roams map onto leaves (campaigns/sustained.sh, PROFILE=bmp).
+# Robots roam between neighbouring access points on a 16x8 floor of 128 access points, 16 per leaf
+# (scenarios/ap_grid.py). Only a roam to an access point on another leaf is an EVPN move; a roam
+# between two access points of one leaf costs BGP nothing (zebra only changes the bridge port).
+#   CAPSTONE_AP_LAYOUT=random  access points cabled to leaves with no regard to the floor (baseline)
+#   CAPSTONE_AP_LAYOUT=zoned   each leaf owns one 4x4 block of the floor
+#   CAPSTONE_AP_LAYOUT=rows    each leaf owns whole aisles; CAPSTONE_AP_AISLE_BIAS=0.8 robots mostly drive along them
+#   CAPSTONE_AP_FLUTTER=N      N robots sit on a leaf boundary and cross it every second (sticky Wi-Fi client)
+#   CAPSTONE_MRAI=s            leaves and spines hold updates s seconds and merge changes to the same route
+#   CAPSTONE_SHARED_RD=1       one RD per VNI on every leaf: the new leaf's route replaces the old one
+#   CAPSTONE_SENDER_LOOP=1     leaves do not echo one spine's routes to the other spines (same-AS spines drop them anyway)
+# CAPSTONE_PARALLEL_LEARN=1 (set by the runner) applies each wave on all leaves at once.
+# 400 robots roaming 6 times a minute (40 roams/s) for 90 s, duplicate-address detection on (FRR default),
+# at 4:1 (8 leaves, 2 spines) and 8:1 (8 leaves, 1 spine).
+# label                planes spines leaves hosts rate period waves seed [ENV]
+z41-random             1 2 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=random
+z41-zoned              1 2 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned
+z41-rows-aisle         1 2 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=rows CAPSTONE_AP_AISLE_BIAS=0.8
+z41-zoned-srd          1 2 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SHARED_RD=1
+z41-zoned-slp          1 2 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SENDER_LOOP=1
+z41-zoned-flutter      1 2 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_AP_FLUTTER=20
+z41-zoned-flutter-m1   1 2 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_AP_FLUTTER=20 CAPSTONE_MRAI=1
+z41-zoned-flutter-m3   1 2 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_AP_FLUTTER=20 CAPSTONE_MRAI=3
+z81-random             1 1 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=random
+z81-zoned              1 1 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned
+z81-zoned-srd          1 1 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SHARED_RD=1
+z41-best               1 2 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SHARED_RD=1 CAPSTONE_SENDER_LOOP=1
+z81-best               1 1 8 400 40 1 90 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SHARED_RD=1 CAPSTONE_SENDER_LOOP=1

@@ -1,0 +1,9 @@
+# Head-to-head: multi-plane vs anchor groups + floor neighbours (f41-full in anchor-floor2.list), same 400 robots,
+# 16x8 zoned access-point floor, rate 40, 120 one-second waves, sender-side loop detection, DAD 30 moves / 180 s.
+# Multi-plane: each plane's leaves cover the whole floor with their own zones (every access point cabled to one
+# leaf per plane); a robot uses only its plane's leaves. Totals are across planes (8 robot leaves in all).
+# label                planes spines leaves hosts rate period waves seed [ENV]
+b41-full               1 2 8 400 40 1 120 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SENDER_LOOP=1 CAPSTONE_DAD_MOVES=30
+m2-full                2 2 8 400 40 1 120 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SENDER_LOOP=1 CAPSTONE_DAD_MOVES=30
+m2s4-full              2 4 8 400 40 1 120 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SENDER_LOOP=1 CAPSTONE_DAD_MOVES=30
+m4-full                4 4 8 400 40 1 120 1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_SENDER_LOOP=1 CAPSTONE_DAD_MOVES=30
