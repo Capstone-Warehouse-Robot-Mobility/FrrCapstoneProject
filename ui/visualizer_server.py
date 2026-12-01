@@ -103,6 +103,7 @@ def injected_run():
         timeout = float(body.get('timeout', 600))
         scenarios = [str(x) for x in body.get('scenarios', [])]
         counting = bool(body.get('count_routes', True))
+        anchor = bool(body.get('anchor', False))
     except (TypeError, ValueError):
         return {'error': 'Hosts, waves, spines, leaves, planes and timeout must be numbers.'}, 400
     if not 100 <= hosts <= 16000 or hosts % leaves:
@@ -119,6 +120,8 @@ def injected_run():
         return {'error': 'Unknown scenario. Choose from: ' + ', '.join(INJECT_SCENARIOS)}, 400
     if 'flap' in scenarios and hosts < 200:
         return {'error': 'The flap scenario needs at least 200 hosts.'}, 400
+    if anchor and scenarios:
+        return {'error': 'Anchor scoping runs take no scenarios: they assume every leaf learns every robot.'}, 400
     if 'plane-down' in scenarios and waves < 1:
         return {'error': 'Stopping a plane needs at least one wave first.'}, 400
     try:
@@ -136,7 +139,8 @@ def injected_run():
         env = dict(os.environ, CAPSTONE_EXPERIMENT=json.dumps(settings.as_dict()), MOBILITY_HOLD_SECONDS='0',
                    ENABLE_LIVE_ROUTE_GRAPH='false', EVPN_MONITOR_OUTPUT=str(INJECT_ROOT),
                    CAPSTONE_INJECT_HOSTS=str(hosts), CAPSTONE_INJECT_WAVES=str(waves),
-                   CAPSTONE_INJECT_SCENARIOS=','.join(scenarios), CAPSTONE_INJECT_TIMEOUT=str(timeout))
+                   CAPSTONE_INJECT_SCENARIOS=','.join(scenarios), CAPSTONE_INJECT_TIMEOUT=str(timeout),
+                   CAPSTONE_ANCHOR='1' if anchor else '0')
         if counting:
             # Route counts come from the raw captures afterwards; the full decode would be several GB.
             env.update(CAPSTONE_DEFER_BMP='1', CAPSTONE_SKIP_BMP_DECODE='1')
@@ -147,7 +151,7 @@ def injected_run():
             stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
         experiment_started_utc = time.time()
         experiment_settings = dict(kind='injected', hosts=hosts, waves=waves, spines=spines, leaves=leaves, planes=planes,
-                                   scenarios=scenarios, count_routes=counting)
+                                   scenarios=scenarios, count_routes=counting, anchor=anchor)
         experiment_stopping = False
         (INJECT_CACHE / 'last_stop.txt').unlink(missing_ok=True)
         threading.Thread(target=_guard_memory, args=(experiment_process,), daemon=True).start()

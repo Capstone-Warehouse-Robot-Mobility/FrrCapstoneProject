@@ -129,7 +129,62 @@ def _same_plane(a, b):
     return _PLANE.get(a, 0) == _PLANE.get(b, 0)
 
 
+# Anchor scoping (CAPSTONE_ANCHOR=1): plane -> anchor leaf, set by run_waves. Robot leaves then know
+# only their own robots, and each anchor holds a host route for every robot of its plane.
+_ANCHORS = {}
+
+
+def _knows(leaf, at):
+    """Whether `leaf` should hold an entry for a host that is on leaf `at`."""
+    return at == leaf or (not _ANCHORS and _same_plane(leaf, at))
+
+
+def _anchor_routes(node, vteps):
+    """Host routes for robots in the anchor's tenant VRF: IP -> leaf, or a tuple while a route
+    still points at more than one VTEP (old and new leaf both advertising)."""
+    leaf_of = {ip: leaf for leaf, ip in vteps.items()}
+    routes, prefix, hops = {}, None, set()
+    for line in _big(node, 'ip -4 route show vrf VRF500').splitlines() + ['end']:
+        if not line.startswith(('\t', ' ')):
+            if prefix:
+                routes[prefix] = hops.pop() if len(hops) == 1 else tuple(sorted(hops))
+            prefix, hops = (line.split()[0], set()) if line.startswith('45.') and '/' not in line.split()[0] else (None, set())
+        if prefix and ' via ' in line:
+            hop = line.split(' via ')[1].split()[0]
+            hops.add(leaf_of.get(hop, hop))
+    return routes
+
+
+def _anchor_wrong(tgen, vteps, placement):
+    """Per anchor: (host, where its route points) for robots of its plane routed to the wrong leaf."""
+    wrong = {}
+    for plane, anchor in _ANCHORS.items():
+        routes = _anchor_routes(tgen.gears[anchor], vteps)
+        bad = [(i, routes.get(host(i)[1])) for i, at in placement.items()
+               if _PLANE.get(at, 0) == plane and routes.get(host(i)[1]) != at]
+        if bad:
+            wrong[anchor] = bad
+    return wrong
+
+
+def _correct_anchored(tgen, leaves, vteps, placement):
+    """Anchor scoping: each anchor routes every robot of its plane to the right leaf, and each robot
+    leaf holds its own robots as local and nothing for anyone else."""
+    total = len(placement)
+    good = total - sum(len(b) for b in _anchor_wrong(tgen, vteps, placement).values())
+    macs = {host(i)[0]: i for i in placement}
+    for leaf in leaves:
+        master, _ = _fdb(tgen.gears[leaf], macs)
+        here = {host(i)[0] for i, at in placement.items() if at == leaf}
+        local = sum(1 for m in here if master.get(m) == 'local')
+        total += len(here)
+        good += max(0, local - sum(1 for m in master if m not in here))
+    return good, total
+
+
 def _correct(tgen, leaves, vteps, placement, n):
+    if _ANCHORS:
+        return _correct_anchored(tgen, leaves, vteps, placement)
     expected = {leaf: sum(1 for v in placement.values() if v == leaf) for leaf in leaves}
     # Hosts each leaf should know: those of its plane (all n with one plane).
     in_plane = {leaf: sum(expected[o] for o in leaves if _same_plane(o, leaf)) for leaf in leaves}
@@ -149,6 +204,16 @@ def _learn(node, hosts, workdir, tag):
     neigh.write_text(''.join('neigh replace {} lladdr {} dev br1000 nud reachable protocol boot\n'.format(ip, mac) for mac, ip in hosts))
     node.cmd_raises('bridge -batch {}'.format(fdb))
     node.cmd_raises('ip -batch {}'.format(neigh))
+
+
+def _forget(node, hosts, workdir, tag):
+    """The robot left this leaf's access point: remove its local MAC and neighbor, so zebra withdraws
+    its routes (anchor scoping, where the old leaf never hears of the move)."""
+    fdb, neigh = workdir / (tag + '.fdb-del'), workdir / (tag + '.neigh-del')
+    neigh.write_text(''.join('neigh del {} dev br1000\n'.format(ip) for _, ip in hosts))
+    fdb.write_text(''.join('fdb del {} dev {} master\n'.format(mac, PORT) for mac, _ in hosts))
+    node.cmd('ip -force -batch {}'.format(neigh))
+    node.cmd('bridge -force -batch {}'.format(fdb))
 
 
 def _speak_stuck(tgen, leaves, vteps, placement, workdir, tag, timeout=120):
@@ -190,7 +255,7 @@ def _stuck_dump(tgen, leaves, vteps, placement, path, limit=12):
             if parts and 'lladdr' in parts:
                 neigh[parts[0]] = (parts[parts.index('lladdr') + 1], 'extern_learn' in line, parts[-1])
         for i, at in placement.items():
-            if at == leaf or not _same_plane(at, leaf):
+            if at == leaf or not _knows(leaf, at):
                 continue
             mac, ip = host(i)
             n_ = neigh.get(ip)
@@ -202,10 +267,20 @@ def _stuck_dump(tgen, leaves, vteps, placement, path, limit=12):
     # the true one) is what makes the robot unreachable:
     wrong, _ = _identity(tgen, leaves, vteps, placement)
     out.append('forwarding wrong: {} hosts'.format(len({i for b in wrong.values() for i, _ in b})))
+    if _ANCHORS:
+        # Anchor scoping: the anchors' routes are the remote view; robot leaves hold only their own.
+        anchor_bad = _anchor_wrong(tgen, vteps, placement)
+        bad += [(anchor, i, placement[i], seen, None) for anchor, b in anchor_bad.items() for i, seen in b]
+        out[0] = '{} wrong (observer, host, expected leaf, fdb or anchor route says, neigh)'.format(len(bad))
     out += [repr(b) for b in bad]
     for leaf, i, at, _, _ in bad[:limit]:
         mac, ip = host(i)
         for name in sorted({leaf, at}):
+            if leaf in _ANCHORS.values() and name == leaf:
+                out.append('---- {} (anchor) routes for host {} {}'.format(leaf, i, ip))
+                out.append(tgen.gears[leaf].cmd('ip -4 route show vrf VRF500 {}'.format(ip)))
+                out.append(tgen.gears[leaf].vtysh_cmd('show bgp l2vpn evpn route mac {}'.format(mac)))
+                continue
             node = tgen.gears[name]
             out.append('---- {} view of host {} {} {} (expected on {})'.format(name, i, mac, ip, at))
             out.append(node.vtysh_cmd('show evpn mac vni 1000 mac {}'.format(mac)))
@@ -247,12 +322,14 @@ def _wait(tgen, leaves, vteps, placement, n, timeout, samples, t0, split=None):
 
 
 def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=None, out_dir=None,
-              fraction=1.0, period=0.0, seed=1, plane_of=None):
+              fraction=1.0, period=0.0, seed=1, plane_of=None, anchors=None):
     """plane_of (leaf -> plane) enables multi-plane EVPN: host i starts on leaves[i % len(leaves)]
     as before, belongs to that leaf's plane, and only moves between leaves of that plane."""
     leaves = list(leaves)
     _PLANE.clear()
     _PLANE.update(plane_of or {})
+    _ANCHORS.clear()
+    _ANCHORS.update(anchors or {})
     workdir = Path(tgen.logdir) / 'injected'
     workdir.mkdir(parents=True, exist_ok=True)
     routers = {name: tgen.gears[name] for name in tgen.routers()}
@@ -291,7 +368,9 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     summary = dict(hosts=n, leaves=leaves, waves=[])
     # Research options that change how many route changes a leaf receives (lab/benchmark_topology.py).
     summary['options'] = dict(overlay_spines=int(os.environ.get('CAPSTONE_OVERLAY_SPINES') or 0),
-                              shared_rd=os.environ.get('CAPSTONE_SHARED_RD') == '1')
+                              shared_rd=os.environ.get('CAPSTONE_SHARED_RD') == '1', anchor=bool(_ANCHORS))
+    if _ANCHORS:
+        summary['anchors'] = {str(p): a for p, a in _ANCHORS.items()}
     if _PLANE:
         summary['planes'] = {leaf: _PLANE.get(leaf, 0) for leaf in leaves}
 
@@ -343,11 +422,19 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     # (summary['churn']).
     light = bool(period) and os.environ.get('CAPSTONE_INJECT_LIGHT') == '1'
 
-    def phase(index, moves, wait=True):
+    def depart(index, departed):
+        """Anchor scoping: the old leaf drops each robot that left (its Wi-Fi disconnect)."""
+        for leaf in leaves:
+            leaving = [host(i) for i, at in (departed or {}).items() if at == leaf]
+            if leaving:
+                _forget(tgen.gears[leaf], leaving, workdir, 'w{}-{}'.format(index, leaf))
+
+    def phase(index, moves, wait=True, departed=None):
         if light and not wait:
             if record:  # one journal line per wave, so inject_count.py can count routes per wave (per second)
                 record('inject', phase='wave_start', wave=index, hosts=n)
             t0 = time.monotonic()
+            depart(index, departed)
             for leaf in leaves:
                 arriving = [host(i) for i, at in placement.items() if at == leaf and i in moves]
                 if arriving:
@@ -369,6 +456,7 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         if record:
             record('inject', phase='wave_start', wave=index, hosts=n)
         t0 = time.monotonic()
+        depart(index, departed)
         for leaf in leaves:
             arriving = [host(i) for i, at in placement.items() if at == leaf and (index < 0 or i in moves)]
             if arriving:
@@ -427,13 +515,14 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     for wave in range(waves):
         # fraction < 1 moves a random subset each wave, each to a random other leaf.
         moved = set(range(n)) if fraction >= 1 else set(rng.sample(range(n), max(1, int(n * fraction))))
+        departed = {i: placement[i] for i in moved} if _ANCHORS else None
         for i in moved:
             ring = [leaf for leaf in leaves if _same_plane(leaf, placement[i])]  # all leaves with one plane
             if fraction >= 1:
                 placement[i] = ring[(ring.index(placement[i]) + 1) % len(ring)]
             else:
                 placement[i] = rng.choice([leaf for leaf in ring if leaf != placement[i]])
-        phase(wave, moved, wait=not period)
+        phase(wave, moved, wait=not period, departed=departed)
     if light:
         (cpu0, bgp0, _), (cpu1, bgp1, rss) = churn0, snapshot()
         summary['churn'] = dict(
@@ -465,14 +554,18 @@ def _verify_final(tgen, leaves, vteps, placement, out_dir):
         master, _ = _fdb(tgen.gears[leaf], macs)
         home_wrong += [(leaf, i) for i, at in placement.items() if at == leaf and master.get(host(i)[0]) != 'local']
         # Multi-plane: a leaf must hold nothing for another plane's hosts.
-        foreign += sum(1 for i, at in placement.items() if not _same_plane(at, leaf) and host(i)[0] in master)
+        # Anchor scoping: nothing for any robot of another leaf.
+        foreign += sum(1 for i, at in placement.items() if not _knows(leaf, at) and host(i)[0] in master)
     dad = {}
     for leaf in leaves:
         z = tgen.gears[leaf].vtysh_cmd('show evpn json', isjson=True) or {}
         dad[leaf] = z.get('isDuplicateAddrDetection')
     # Remote MAC + MAC+IP on the other leaves of the host's plane, local MAC on its own leaf.
-    checks = sum(2 * sum(1 for leaf in leaves if leaf != at and _same_plane(leaf, at)) + 1 for at in placement.values())
+    # Anchor scoping: a host route on the plane's anchor and a local MAC on its own leaf.
+    checks = sum(2 * sum(1 for leaf in leaves if leaf != at and _knows(leaf, at)) + 1 + bool(_ANCHORS)
+                 for at in placement.values())
     result = dict(robots=len(placement), leaves=len(leaves), planes=1 + max(_PLANE.values(), default=0), checks=checks,
+                  anchors=dict(_ANCHORS) or None,
                   remote_wrong=remote_wrong, home_wrong=len(home_wrong), home_wrong_sample=home_wrong[:10],
                   foreign_entries=foreign, dad_enabled=dad,
                   all_correct=remote_wrong == 0 and not home_wrong and not foreign)
@@ -509,10 +602,13 @@ def _identity(tgen, leaves, vteps, placement):
         master, selfdst = _fdb(tgen.gears[leaf], index)
         for mac, i in index.items():
             where = leaf if master.get(mac) == 'local' else leaf_of.get(selfdst.get(mac)) if master.get(mac) == 'vxlan' else None
-            if where != placement[i]:
+            # No entry is right for a host this leaf should not know (another plane, or anchor scoping).
+            if where != (placement[i] if _knows(leaf, placement[i]) else None):
                 wrong.setdefault(leaf, []).append((i, where))
             elif master.get(mac) == 'local' and mac in selfdst:
                 stale.setdefault(leaf, []).append((i, leaf_of.get(selfdst[mac], selfdst[mac])))
+    for anchor, bad in _anchor_wrong(tgen, vteps, placement).items():
+        wrong[anchor] = bad
     return wrong, stale
 
 

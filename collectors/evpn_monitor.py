@@ -18,6 +18,7 @@ import time
 import urllib.request
 import uuid
 
+from benchmark_topology import anchor_leaves, anchor_scoping
 from bgp_decode import route_key
 from experiment import BMP_PROFILES, FDB_PROFILES, bmp_mirror_enabled
 from experiment_results import Assessment, CsvOutputs, save_results
@@ -109,7 +110,9 @@ class EvpnMonitor:
         self.started_utc = time.time()
         self.path = Path(os.environ.get("EVPN_MONITOR_OUTPUT", "/tmp/capstone-monitor")) / self.run_id
         self.path.mkdir(parents=True)
-        self.bmp_observers = self.observers + list(spines or {})
+        # Anchor scoping: the anchors are where robot routes go, so their BMP feed is the one that counts.
+        anchors = [a for a in anchor_leaves(leaves).values() if a not in self.observers] if anchor_scoping() else []
+        self.bmp_observers = self.observers + anchors + list(spines or {})
         # Mirrored UPDATEs name their sender by BGP router-id, which is each router's loopback.
         self.router_ids = {**{s['lo']: n for n, s in leaves.items()}, **{lo: n for n, lo in (spines or {}).items()}}
         self.bmp_mirror = self.collect_bmp and bmp_mirror_enabled()

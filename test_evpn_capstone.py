@@ -69,7 +69,7 @@ from evpn_monitor import EvpnMonitor
 from experiment import BMP_PROFILES, Experiment, bmp_mirror_enabled, run_schedule
 from mobility_io import MobilityIO
 from announce import announce
-from benchmark_topology import (check_scenarios_for_planes, isolation_errors, leaves_for, mobile_homes,
+from benchmark_topology import (anchor_leaves, anchor_scoping, check_scenarios_for_planes, isolation_errors, leaves_for, mobile_homes,
                                 neighbor_stale_seconds, park_port_disable_commands, park_port_up_commands, plane_count,
                                 plane_peers, ports_not_enabled, router_config, spine_plane)
 from bgp_capture import Capture, analyze_captures
@@ -683,11 +683,13 @@ def test_evpn_type2_host_adjacencies():
     leaves = [name for name, spec in LEAVES.items() if spec["l2vni"] == l2vni]
 
     # Every leaf in the L2VNI must know all host MACs of its plane (local + remote via
-    # RT-2), and, with several planes, none of another plane's.
+    # RT-2), and, with several planes, none of another plane's. With anchor scoping a
+    # robot leaf knows only its own hosts; the anchors' host routes are checked below.
     for leaf in leaves:
         router = tgen.gears[leaf]
         plane = LEAVES[leaf].get("plane", 0)
-        wanted_macs = _l2vni_host_macs(l2vni, plane)
+        wanted_macs = ({mac for _, mac in LEAVES[leaf]["hosts"].values()} if anchor_scoping()
+                       else _l2vni_host_macs(l2vni, plane))
         foreign_macs = _l2vni_host_macs(l2vni) - wanted_macs
 
         def _check_macs(router=router, wanted_macs=wanted_macs, foreign_macs=foreign_macs, l2vni=l2vni):
@@ -711,7 +713,8 @@ def test_evpn_type2_host_adjacencies():
     # The RT-2 (MAC/IP) routes themselves must be present in the EVPN table.
     for leaf in leaves:
         router = tgen.gears[leaf]
-        wanted_ips = _l2vni_host_ips(l2vni, LEAVES[leaf].get("plane", 0))
+        wanted_ips = ({ip.split("/")[0] for ip, _ in LEAVES[leaf]["hosts"].values()} if anchor_scoping()
+                      else _l2vni_host_ips(l2vni, LEAVES[leaf].get("plane", 0)))
 
         def _check_type2(router=router, wanted_ips=wanted_ips):
             output = router.vtysh_cmd(
@@ -1166,9 +1169,12 @@ def test_injected_churn():
                         fraction=float(os.environ.get("CAPSTONE_INJECT_FRACTION", "1")),
                         period=float(os.environ.get("CAPSTONE_INJECT_PERIOD", "0")),
                         seed=int(os.environ.get("CAPSTONE_INJECT_SEED", "1")),
-                        plane_of={leaf: LEAVES[leaf].get("plane", 0) for leaf in leaves} if PLANES > 1 else None)
+                        plane_of={leaf: LEAVES[leaf].get("plane", 0) for leaf in leaves} if PLANES > 1 else None,
+                        anchors=anchor_leaves(LEAVES) if anchor_scoping() else None)
     scenarios = [s for s in os.environ.get("CAPSTONE_INJECT_SCENARIOS", "").split(",") if s]
     check_scenarios_for_planes(scenarios, PLANES)
+    if anchor_scoping() and scenarios:
+        raise RuntimeError("Anchor scoping takes no scenarios: they assume every leaf learns every robot")
     if "plane-down" in scenarios:
         # Stop every spine of the last plane mid-move; the other planes should not notice.
         import json as _json

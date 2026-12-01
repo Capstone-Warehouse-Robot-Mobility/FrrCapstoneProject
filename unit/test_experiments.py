@@ -625,6 +625,41 @@ class ExperimentTests(unittest.TestCase):
         self.assertIn('route-target export 500:2', config)
         self.assertNotIn('1000:1000', config)
 
+    def test_anchor_scoping_filters_robot_routes_at_spines(self):
+        from benchmark_topology import anchor_leaves
+        settings = Experiment.parse(dict(robots=8, active=8, leaves=8, spines=4, planes=2))
+        leaves = leaves_for(settings)
+        spines = {f'spine{i}': f'10.0.0.{100 + i}' for i in range(1, 5)}
+        self.assertEqual(anchor_leaves(leaves), {0: 'leaf9', 1: 'leaf10'})
+        self.assertNotIn('ANCHORS-ONLY', router_config('spine3', leaves, spines))
+        os.environ['CAPSTONE_ANCHOR'] = '1'
+        try:
+            config = router_config('spine3', leaves, spines)
+            leaf_config = router_config('leaf6', leaves, spines)
+        finally:
+            del os.environ['CAPSTONE_ANCHOR']
+        # spine3 is plane 1: its robot leaves export 1000:2, which only that plane's anchor gets.
+        self.assertIn('permit rt 1000:2', config)
+        self.assertTrue(config.startswith('frr defaults datacenter'))
+        for leaf in ('leaf5', 'leaf6', 'leaf7', 'leaf8'):
+            self.assertIn(f'neighbor eth-{leaf} route-map ANCHORS-ONLY out', config)
+        self.assertNotIn('eth-leaf10 route-map', config)
+        self.assertNotIn('eth-leaf1 ', config)
+        self.assertNotIn('ANCHORS-ONLY', leaf_config)  # leaves are configured as without anchors
+
+    def test_anchor_expectations(self):
+        import injected_churn as ic
+        ic._PLANE.clear(); ic._ANCHORS.clear()
+        ic._PLANE.update({'leaf1': 0, 'leaf2': 0, 'leaf3': 1, 'leaf4': 1})
+        try:
+            self.assertTrue(ic._knows('leaf2', 'leaf1'))
+            self.assertFalse(ic._knows('leaf3', 'leaf1'))
+            ic._ANCHORS.update({0: 'leaf5', 1: 'leaf6'})
+            self.assertTrue(ic._knows('leaf1', 'leaf1'))
+            self.assertFalse(ic._knows('leaf2', 'leaf1'))
+        finally:
+            ic._PLANE.clear(); ic._ANCHORS.clear()
+
     def test_injected_moves_stay_in_plane(self):
         import random
         import injected_churn as ic

@@ -42,7 +42,7 @@ Each factor in the formula can be reduced:
 | | **EVPN to 2 spines**: leaves run EVPN with only 2 spines, the underlay still uses all | Measured: −50% route changes, −84% UPDATEs |
 | Routes and updates per move | **Shared route distinguisher**: the new leaf's route replaces the old one at each spine | Measured: −39% route changes |
 | | **One update per move** ([one-update-per-move.html](one-update-per-move.html)): one MAC/IP route that replaces the old one, ordered by arrival time | Design |
-| Leaves that hear each move | **Anchor scoping** ([anchor-scoping.html](anchor-scoping.html)): only the fleet controller's leaves track robots | Design |
+| Leaves that hear each move | **Anchor scoping** ([anchor-scoping.html](anchor-scoping.html)): only the fleet controller's leaves track robots | In the lab, with and without planes (below) |
 | | **Tracking zones** ([tracking-zones.html](tracking-zones.html)): a move is told only to its own zone | Design: about 10× fewer changes per leaf |
 | Ordering when leaves miss updates | **Clock-stamped MAC mobility** ([CLOCK_STAMPED_MOBILITY.md](CLOCK_STAMPED_MOBILITY.md), [mac-mobility-race.html](mac-mobility-race.html)): order moves by the time each leaf saw the robot | Design |
 
@@ -67,6 +67,39 @@ results: `results/research/churn_reduction_measured.json`.
 
 The shared RD's time and CPU savings are within run-to-run noise, because each leaf still receives
 a copy of every advertisement from each spine.
+
+## Anchor scoping on multi-plane EVPN
+
+Anchor scoping on its own takes the robot churn off the robot leaves but puts all of it on the
+anchor, which then receives 4 route changes per move from every spine it peers with. Planes split
+that load: each plane's controller leaf is the anchor for that plane's robots only, and hears them
+from that plane's spines only.
+
+```
+route changes per second, robot leaf = about 0
+route changes per second, anchor     = 4 x spines per plane x robot moves per second / planes
+```
+
+For 50,000 robots moving 6 times a minute (5,000 moves per second), with EVPN to 2 spines per
+plane: 40,000 per second on a single anchor, 10,000 per anchor with 4 planes.
+
+How the lab builds it (`CAPSTONE_ANCHOR=1`, `lab/benchmark_topology.py`), with standard BGP EVPN only:
+
+- The label is the robot leaves' L2VNI route target, which only robot leaves export. Each spine
+  has an outbound route-map to its robot leaves that drops routes carrying it, so robot MAC,
+  MAC/IP and VNI 1000 IMET routes reach the anchors only.
+- The anchor imports robot routes through the tenant VRF's route target, as /32 host routes, and
+  sends controller traffic straight to the robot's leaf.
+- Robot leaves still receive the controller's routes, so robot ↔ controller traffic works.
+  Robot ↔ robot traffic is out of scope: a robot leaf no longer knows other robots.
+- The old leaf never hears of a move, so it has to remove the robot itself. The test does this
+  when the robot leaves, as an access point's disconnect would, and zebra withdraws the routes.
+  Until that withdrawal arrives, both leaves advertise the same sequence number for the robot;
+  clock-stamped MAC mobility is the fix for that window.
+
+Runs: `campaigns/sweep.sh campaigns/lists/research/anchor-planes.list`. In small lab runs, with
+and without planes, every anchor route and every robot leaf ended correct, robot leaves received
+no robot route changes, and each anchor received exactly the formula above.
 
 ## Files
 

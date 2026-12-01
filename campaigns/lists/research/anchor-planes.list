@@ -1,0 +1,13 @@
+# Anchor scoping, alone and on multi-plane EVPN (campaigns/sweep.sh). Design: docs/research/anchor-scoping.html.
+#   CAPSTONE_ANCHOR=1        spines send robot routes (those with the robot leaves' L2VNI route target) only to
+#                            each plane's anchor, the controller leaf; a move also removes the robot from its old
+#                            leaf, as the access point's disconnect would. Robot leaves should receive none of the
+#                            robot churn, and each anchor 4 x spines per plane x moves in its plane.
+#   CAPSTONE_VERIFY_FINAL=1  checks every anchor route and every robot leaf once the moves stop.
+# 1 spine per 4 robot leaves in every design.
+#
+# label        planes spines leaves hosts waves profile [ENV=value ...]
+today-1p       1      2      8      2000  2     bmp     CAPSTONE_VERIFY_FINAL=1
+anchor-1p      1      2      8      2000  2     bmp     CAPSTONE_ANCHOR=1 CAPSTONE_VERIFY_FINAL=1
+planes-2p      2      2      8      2000  2     bmp     CAPSTONE_VERIFY_FINAL=1
+anchor-2p      2      2      8      2000  2     bmp     CAPSTONE_ANCHOR=1 CAPSTONE_VERIFY_FINAL=1

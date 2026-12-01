@@ -133,6 +133,36 @@ def isolation_errors(links, homes, leaf):
 MIRROR_BUFFER_BYTES = 64 * 1024 * 1024
 
 
+def anchor_scoping():
+    """Research option CAPSTONE_ANCHOR=1: robot routes reach only the anchors (docs/research/anchor-scoping.html)."""
+    return os.environ.get('CAPSTONE_ANCHOR') == '1'
+
+
+def anchor_leaves(leaves):
+    """plane -> anchor: the controller leaf of each plane (the leaf in L2VNI 2000)."""
+    return {spec.get('plane', 0): name for name, spec in leaves.items() if spec['l2vni'] == 2000}
+
+
+def anchor_filter(name, leaves, spines):
+    """Spine config for anchor scoping: routes carrying the robot route target go to the anchors only.
+
+    The robot leaves' L2VNI route target is the "anchors only" label: only robot leaves export it,
+    so their MAC and MAC/IP routes (and their VNI 1000 IMET routes) are held back from every other
+    leaf. The anchors import robots through the tenant VRF's route target, as the controller leaf
+    always has. Robot leaves still get the controller's routes, so robot <-> controller works; a
+    robot leaf no longer learns other robots, so robot <-> robot traffic is out of scope."""
+    planes = plane_count(leaves)
+    plane = spine_plane(name, len(spines), planes)
+    robots = '1000:1000' if planes == 1 else f'1000:{plane + 1}'
+    anchors = set(anchor_leaves(leaves).values())
+    out = [f'  neighbor eth-{peer} route-map ANCHORS-ONLY out' for peer in plane_peers(name, leaves, spines)
+           if peer not in anchors]
+    config = [f'bgp extcommunity-list standard ROBOTS seq 5 permit rt {robots}',
+              'route-map ANCHORS-ONLY deny 10', ' match extcommunity ROBOTS', 'exit',
+              'route-map ANCHORS-ONLY permit 20', 'exit', '!']
+    return config, out
+
+
 def router_config(name, leaves, spines, bmp=False, mirror=False):
     leaf = name in leaves
     lo = leaves[name]['lo'] if leaf else spines[name]
@@ -147,6 +177,8 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
                              'debug zebra vxlan', 'debug zebra kernel', 'debug bgp zebra'] + lines[4:]
     if leaf:
         lines += ['vrf VRF500', ' vni 500', 'exit-vrf']
+    filter_config, filter_out = anchor_filter(name, leaves, spines) if anchor_scoping() and not leaf else ([], [])
+    lines += filter_config
     lines += [f'router bgp {asn}', f' bgp router-id {lo}', ' no bgp default ipv4-unicast',
               ' neighbor fabric peer-group', ' neighbor fabric remote-as external',
               ' neighbor fabric capability extended-nexthop']
@@ -165,6 +197,7 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
             lines.append(f' bmp mirror buffer-limit {MIRROR_BUFFER_BYTES}')
     lines += [' address-family ipv4 unicast', f'  network {lo}/32', '  neighbor fabric activate',
               ' exit-address-family', ' address-family l2vpn evpn']
+
     overlay = int(os.environ.get('CAPSTONE_OVERLAY_SPINES') or 0)
     if leaf and overlay:
         # Research option: EVPN sessions to the first N spines only (route-server style); the
@@ -172,6 +205,7 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
         lines += [f'  neighbor eth-{peer} activate' for peer in sorted(spines, key=lambda s: int(s[5:]))[:overlay]]
     else:
         lines += ['  neighbor fabric activate']
+    lines += filter_out
     if leaf:
         vni = leaves[name]['l2vni']
         # Research option: one RD for the VNI on every leaf, so a host's MAC/IP route is the same
