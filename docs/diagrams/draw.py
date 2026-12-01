@@ -244,7 +244,7 @@ GROUP_A, GROUP_B = '#1c6dd0', '#0b8a5f'
 def anchor_groups():
     """Anchor groups with an anchor pair per group, as built by benchmark_topology (CAPSTONE_ANCHOR_GROUPS=2,
     CAPSTONE_ANCHOR_PAIR=1), with the review's fixes in the notes."""
-    s = Svg(880)
+    s = Svg(1110)
     s.header('7 · Proposed: anchor groups with anchor pairs',
              'One shared fabric · 2 spines + 8 robot leaves + 2 anchor pairs · robots split into groups by VNI and route target')
     halo = ' stroke="#ffffff" stroke-width="4" paint-order="stroke"'
@@ -324,7 +324,9 @@ def anchor_groups():
     s.text(455, 510, "access-point zones · a robot joins its group's VLAN by SSID or 802.1X (A → VNI 1000, B → VNI 1001)",
            size=13, anchor='middle', color=GREY_LINE)
 
-    s.notes(550, [("Robots are split into groups; each group is its own L2VNI and route target on every robot leaf.", True),
+    floor_plan(s, label, dot)
+
+    s.notes(800, [("Robots are split into groups; each group is its own L2VNI and route target on every robot leaf.", True),
                   ("Spines match the group's L2VNI route target: robot MAC/IP routes reach only its two anchors.", True),
                   ("Each group: an anchor pair and its own controller, active/standby. A2 already holds every group-A route: warm failover.", True),
                   ("Robot sends a gratuitous ARP on every roam, so the new leaf learns its MAC+IP and advertises its /32.", True),
@@ -334,6 +336,62 @@ def anchor_groups():
                   ("Unchanged: EVPN, VXLAN, anycast gateway. A roam inside one leaf's zone sends no BGP update. DAD tuned for VNI 1000/1001.", False),
                   ("Assumes robots talk only to their group's controller: robot-to-robot traffic is out of scope.", False)])
     s.save('7-anchor-groups')
+
+
+ZONE_TINTS = ('#dbe7f7', '#f3e3d3', '#dcefe4', '#ece0f2', '#f6efcc', '#d9eef0', '#f2dbe0', '#e4e7ea')
+
+
+def floor_plan(s, label, dot):
+    """Diagram 7's floor panel: the access-point grid seen from above (16 x 8, as in the lab), zoned into one block
+    per leaf, with leaf3's floor neighbours and R's crossing; and zoned vs scattered cabling side by side."""
+    import random
+    s.front.append(f'<rect x="40" y="536" width="{W - 80}" height="250" rx="10" fill="none" stroke="#d5dae1"/>')
+    s.text(60, 562, 'Floor plan from above · zoned cabling: each leaf owns one block of access points', size=15,
+           color=GREY_TEXT, weight='bold')
+    c, x0, y0 = 14, 70, 584  # 16 x 8 access points, 4 x 4 per zone, zones 4 across and 2 down
+    near = {2, 4, 7}
+    for zy in range(2):
+        for zx in range(4):
+            leaf = zy * 4 + zx + 1
+            fill = HI_FILL if leaf == 3 else '#fff7f0' if leaf in near else '#f7f8fa'
+            stroke = HI_LINE if leaf == 3 or leaf in near else LINK
+            zx0, zy0 = x0 + zx * 168, y0 + zy * 86
+            s.front.append(f'<rect x="{zx0}" y="{zy0}" width="160" height="78" rx="6" fill="{fill}" stroke="{stroke}" '
+                           f'stroke-width="{2 if stroke == HI_LINE else 1.2}"' + (' stroke-dasharray="5 4"' if leaf in near else '') + '/>')
+            for ay in range(4):
+                for ax in range(4):
+                    s.front.append(f'<rect x="{zx0 + 8 + ax * 16}" y="{zy0 + 8 + ay * 15}" width="9" height="9" rx="2" fill="{LINK}"/>')
+            s.text(zx0 + 115, zy0 + 36, f'leaf{leaf}', size=13, anchor='middle',
+                   color=HI_TEXT if stroke == HI_LINE else GREY_TEXT, weight='bold' if leaf == 3 else 'normal')
+            if leaf == 3:
+                s.text(zx0 + 115, zy0 + 54, 'R was here', size=11, anchor='middle', color=GROUP_A)
+            elif leaf in near:
+                s.text(zx0 + 115, zy0 + 54, 'neighbour', size=11, anchor='middle', color=HI_TEXT)
+    # R crosses from leaf3's zone into leaf4's
+    l3x = x0 + 2 * 168 + 8 + 3 * 16 + 4
+    l4x = x0 + 3 * 168 + 8 + 4
+    ry = y0 + 8 + 2 * 15 + 4
+    s.front.append(f'<line x1="{l3x}" y1="{ry}" x2="{l4x - 8}" y2="{ry}" stroke="{GROUP_A}" stroke-width="2.5"/>')
+    s.front.append(f'<polygon points="{l4x - 9},{ry - 5} {l4x - 1},{ry} {l4x - 9},{ry + 5}" fill="{GROUP_A}"/>')
+    dot(l4x + 2, ry, GROUP_A, r=7)
+    s.text(l4x + 2, ry + 4, 'R', size=9, anchor='middle', color='#ffffff', weight='bold')
+    s.text(70, 774, 'A robot that changes leaf always steps into a touching zone, so leaf3 needs only leaf2, leaf4 and leaf7\'s robot routes.',
+           size=13, color=GREY_LINE)
+    # zoned vs scattered, coloured by leaf
+    def mini(xm, ym, owner, title, stat, good):
+        s.text(xm, ym - 10, title, size=13, color=GREY_TEXT, weight='bold')
+        for (x, y), leaf in owner.items():
+            s.front.append(f'<rect x="{xm + x * 9}" y="{ym + y * 9}" width="9" height="9" fill="{ZONE_TINTS[leaf]}"/>')
+        s.front.append(f'<rect x="{xm}" y="{ym}" width="144" height="72" fill="none" stroke="{GREY_LINE}"/>')
+        s.text(xm + 72, ym + 94, stat, size=13, anchor='middle', color=HI_TEXT if good else GREY_TEXT, weight='bold')
+    zoned = {(x, y): (y // 4) * 4 + x // 4 for y in range(8) for x in range(16)}
+    order = [i % 8 for i in range(128)]
+    random.Random(102).shuffle(order)
+    scattered = {(x, y): order[y * 16 + x] for y in range(8) for x in range(16)}
+    mini(1000, 600, zoned, 'Zoned', '16% of roams change leaf', True)
+    mini(1190, 600, scattered, 'Scattered', '88% change leaf', False)
+    s.text(1000, 724, 'One colour = one leaf. A roam inside a', size=13, color=GREY_LINE)
+    s.text(1000, 742, "leaf's zone sends no BGP update.", size=13, color=GREY_LINE)
 
 
 if __name__ == '__main__':
