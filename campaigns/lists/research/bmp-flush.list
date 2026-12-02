@@ -1,0 +1,13 @@
+# BMP flush (CAPSTONE_BMP_FLUSH, scenarios/bmp_flush.py), run with campaigns/sustained.sh and PROFILE=bmp.
+# A controller outside FRR follows the anchors' BMP route mirrors; when a robot's route arrives from a new
+# leaf while another leaf still holds it, it tells the old leaf to drop the robot (newest arrival wins).
+# Standard FRR, no ageing. Every run records, per move, how long the anchor held the robot from two leaves
+# and whether the anchor kept the old leaf as best meanwhile (bmp_flush.json in the run directory).
+#   r41-observe  r41-final as it is (floor neighbours, 3 s ageing), the controller only measures
+#   r41-flush    floor neighbours, the controller replaces ageing (far jumps)
+#   s41-flush    no floor neighbours: the controller alone tells the old leaf
+# label                planes spines leaves hosts rate period waves seed [ENV]
+r41-flush-smoke        1 2 8 400 40 1 20 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_ANCHOR_SAMPLE=5 CAPSTONE_SENDER_LOOP=1 CAPSTONE_DAD_MOVES=30 CAPSTONE_AP_DIAGONAL=0.2 CAPSTONE_AP_JUMP=0.01 CAPSTONE_ANCHOR_RS=1 CAPSTONE_FLOOR_NEIGHBOURS=1 CAPSTONE_FLOOR_DIAGONAL=1 CAPSTONE_BMP_FLUSH=1
+r41-observe            1 2 8 400 40 1 120 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_ANCHOR_SAMPLE=5 CAPSTONE_SENDER_LOOP=1 CAPSTONE_DAD_MOVES=30 CAPSTONE_AP_DIAGONAL=0.2 CAPSTONE_AP_JUMP=0.01 CAPSTONE_ANCHOR_RS=1 CAPSTONE_FLOOR_NEIGHBOURS=1 CAPSTONE_FLOOR_DIAGONAL=1 CAPSTONE_AGEING_FDB_ONLY=1 CAPSTONE_ANCHOR_AGEING=3 CAPSTONE_BMP_FLUSH=observe
+r41-flush              1 2 8 400 40 1 120 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_ANCHOR_SAMPLE=5 CAPSTONE_SENDER_LOOP=1 CAPSTONE_DAD_MOVES=30 CAPSTONE_AP_DIAGONAL=0.2 CAPSTONE_AP_JUMP=0.01 CAPSTONE_ANCHOR_RS=1 CAPSTONE_FLOOR_NEIGHBOURS=1 CAPSTONE_FLOOR_DIAGONAL=1 CAPSTONE_BMP_FLUSH=1
+s41-flush              1 2 8 400 40 1 120 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_ANCHOR_SAMPLE=5 CAPSTONE_SENDER_LOOP=1 CAPSTONE_DAD_MOVES=30 CAPSTONE_AP_DIAGONAL=0.2 CAPSTONE_AP_JUMP=0.01 CAPSTONE_ANCHOR_RS=1 CAPSTONE_BMP_FLUSH=1

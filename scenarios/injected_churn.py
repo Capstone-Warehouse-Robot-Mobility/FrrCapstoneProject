@@ -143,6 +143,14 @@ _ANCHOR_SETS = {}
 _DEPART_PORT = {}
 # Silent roams without a gratuitous ARP (CAPSTONE_ROAM_SILENT): MACs whose current leaf learned only the MAC.
 _MAC_ONLY = set()
+# BMP flush (CAPSTONE_BMP_FLUSH, scenarios/bmp_flush.py): (leaf node, MAC) -> the port the leaf learned it on,
+# and MAC -> robot index, so the flush can remove exactly what the leaf learned.
+_LEARN_PORT = {}
+_MAC_INDEX = {}
+# Ground truth for counting wrong drops: when each robot was last assigned a new leaf, and when each leaf
+# last applied a learn of it. The test assigns first and applies a moment later.
+_ASSIGNED_AT = {}
+_LEARN_AT = {}
 
 
 def _all_anchors():
@@ -301,11 +309,16 @@ def _learn(node, hosts, workdir, tag, group=0):
     fdb, neigh = workdir / (tag + '.fdb'), workdir / (tag + '.neigh')
     port, bridge = _port(group), 'br{}'.format(1000 + group)
     fdb.write_text(''.join('fdb replace {} dev {} master dynamic\n'.format(mac, _AP_PORT.get(mac, port)) for mac, _ in hosts))
+    for mac, _ in hosts:
+        _LEARN_PORT[(node, mac)] = _AP_PORT.get(mac, port)
     # A robot that roamed without a gratuitous ARP is seen only by its MAC: no neighbor entry, no MAC+IP route.
     neigh.write_text(''.join('neigh replace {} lladdr {} dev {} nud reachable protocol boot\n'.format(ip, mac, bridge)
                              for mac, ip in hosts if mac not in _MAC_ONLY and not _BRIDGED))
     # One shell round trip per leaf: at sustained move rates the command overhead, not FRR, set the pace.
     node.cmd_raises('bridge -batch {}'.format(fdb) + (' && ip -batch {}'.format(neigh) if neigh.read_text() else ''))
+    learned = time.monotonic()
+    for mac, _ in hosts:
+        _LEARN_AT[(node, mac)] = learned
     if _L2U[0]:
         # The robot is local again: clear the VXLAN device's own entry learned from an earlier update frame.
         # The kernel reports a tunnel-learned MAC to zebra only when that entry is created or changes leaf,
@@ -313,6 +326,56 @@ def _learn(node, hosts, workdir, tag, group=0):
         clear = workdir / (tag + '.vx-del')
         clear.write_text(''.join('fdb del {} dev vni{} self\n'.format(mac, 1000 + group) for mac, _ in hosts))
         node.cmd('bridge -force -batch {} 2>/dev/null'.format(clear))
+
+
+_LEAF_AGENT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'leaf_agent.py')
+
+
+class _LeafAgents:
+    """BMP flush: one long-lived agent per leaf (scenarios/leaf_agent.py), the lab's stand-in for a
+    persistent management session to each switch. Used only by the flush's own thread."""
+
+    def __init__(self, tgen):
+        self.tgen, self.procs = tgen, {}
+
+    def _ask(self, leaf, request):
+        import subprocess
+        import sys
+        proc = self.procs.get(leaf)
+        if proc is None or proc.poll() is not None:
+            proc = self.procs[leaf] = self.tgen.net[leaf].popen(
+                [sys.executable, '-u', _LEAF_AGENT], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, text=True)
+        proc.stdin.write(json.dumps(request) + '\n')
+        proc.stdin.flush()
+        reply = json.loads(proc.stdout.readline() or '{"error": "agent exited"}')
+        if 'error' in reply:
+            raise RuntimeError('leaf agent on {}: {}'.format(leaf, reply['error']))
+        self.last_ms = reply.get('ms')   # time spent inside the agent, without the round trip
+        return reply
+
+    def _port(self, leaf, mac):
+        return _LEARN_PORT.get((self.tgen.gears[leaf], mac), _port(_group(_MAC_INDEX[mac])))
+
+    def ages(self, leaf, macs):
+        """Seconds since the leaf last saw each robot on the port it learned it on; None if no local entry."""
+        macs = [mac for mac in macs if mac in _MAC_INDEX]
+        return self._ask(leaf, dict(op='ages', items=[[mac, self._port(leaf, mac)] for mac in macs]))['ages']
+
+    def drop(self, leaf, macs):
+        """The robots left this leaf: remove their local MAC and neighbor entries, so zebra withdraws
+        their routes. Same effect as a Wi-Fi disconnect report."""
+        rows = [(mac, _MAC_INDEX[mac]) for mac in macs if mac in _MAC_INDEX]
+        self._ask(leaf, dict(
+            op='drop',
+            neigh=''.join('neigh del {} dev br{}\n'.format(host(i)[1], 1000 + _group(i)) for _, i in rows),
+            fdb=''.join('fdb del {} dev {} master\n'.format(mac, self._port(leaf, mac)) for mac, _ in rows)))
+
+    def close(self):
+        for proc in self.procs.values():
+            if proc.poll() is None:
+                proc.stdin.close()
+                proc.terminate()
 
 
 def _forget(node, hosts, workdir, tag, group=0, fdb_only=False):
@@ -624,6 +687,36 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     # into the leaf. The old leaf keeps the robot as local until its MAC entry ages out, s seconds after the
     # robot's last frame there; a robot that comes back first keeps it alive. (robot, leaf) -> (due, port).
     ageing = float(os.environ.get('CAPSTONE_ANCHOR_AGEING') or 0)
+    # CAPSTONE_BMP_FLUSH=1|observe (scenarios/bmp_flush.py): a controller following the anchors' BMP
+    # mirrors tells the old leaf to drop a robot (1: no disconnect reports, and ageing only as a slow
+    # backstop, CAPSTONE_BMP_FLUSH_BACKSTOP seconds, default 60, 0 for none), or only measures how long
+    # two leaves held each robot at the anchor (observe).
+    flush_mode = os.environ.get('CAPSTONE_BMP_FLUSH') or ''
+    if flush_mode == '1':
+        ageing = float(os.environ.get('CAPSTONE_BMP_FLUSH_BACKSTOP') or 60)
+    watcher = agents = None
+    summary['backstop_used'] = 0
+    _LEARN_PORT.clear()
+    _MAC_INDEX.clear()
+    _MAC_INDEX.update({host(i)[0]: i for i in range(n)})
+    if flush_mode:
+        if flush_mode not in ('1', 'observe'):
+            raise RuntimeError('CAPSTONE_BMP_FLUSH is 1 or observe')
+        if not _ANCHORS or os.environ.get('CAPSTONE_ANCHOR_RS') != '1' or not out_dir:
+            raise RuntimeError('CAPSTONE_BMP_FLUSH needs route-server anchors (CAPSTONE_ANCHOR_RS=1) and a run directory')
+        try:
+            from bmp_flush import Watcher
+        except ImportError:
+            from scenarios.bmp_flush import Watcher
+        agents = _LeafAgents(tgen)
+
+        def still_there(mac, leaf):
+            # Really on that leaf: assigned to it, and the leaf has applied that arrival.
+            return (placement.get(_MAC_INDEX.get(mac)) == leaf
+                    and _LEARN_AT.get((tgen.gears[leaf], mac), -1) >= _ASSIGNED_AT.get(mac, 0))
+        watcher = Watcher(
+            out_dir, _ANCHOR_SETS, vteps, MAC_PREFIX, act=flush_mode == '1', leaf_io=agents,
+            still_there=still_there, near=_NEAR)
     # CAPSTONE_AGEING_FDB_ONLY=1: ageing removes only the bridge's MAC entry, as Linux does; the ARP entry stays.
     fdb_only_ageing = os.environ.get('CAPSTONE_AGEING_FDB_ONLY') == '1'
     # CAPSTONE_ROAM_SILENT=f: that fraction of leaf-changing roams sends no gratuitous ARP, so the new leaf
@@ -645,6 +738,12 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
                 if placement[i] != leaf:
                     by_leaf.setdefault(leaf, []).append((i, port))
         for leaf, items in by_leaf.items():
+            if flush_mode == '1':
+                # The backstop: count the robots the flush had not already removed from this leaf. Its own
+                # agent is not used here; the flush thread owns it.
+                fdb = ''.join(tgen.gears[leaf].cmd('bridge fdb show br {} 2>/dev/null'.format(b)) for b in _bridges())
+                local = {line.split()[0] for line in fdb.splitlines() if ' master ' in line and ' dev vni' not in line}
+                summary['backstop_used'] += sum(1 for i, _ in items if host(i)[0] in local)
             for i, port in items:
                 _DEPART_PORT[host(i)[0]] = port
             _forget_ids(tgen.gears[leaf], [i for i, _ in items], workdir, 'age{}-{}'.format(index, leaf), fdb_only=fdb_only_ageing)
@@ -655,6 +754,8 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         departed = dict(departed or {})
         if l2u:
             return  # nobody tells the old leaf: it finds out from the flooded update frame
+        if flush_mode == '1' and not ageing:
+            return  # nobody tells the old leaf: the BMP flush does, once the new leaf's route reaches an anchor
         if ageing:
             now = time.monotonic()
             for i, at in departed.items():
@@ -809,6 +910,8 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
                 return
             time.sleep(0.5)
 
+    if watcher:
+        watcher.start()  # before the initial learn, so it knows every robot's first leaf
     phase(-1, set(range(n)))  # Initial learn: every host appears on its first leaf.
     summary['placement'] = placement
     rng = random.Random(seed)
@@ -858,6 +961,7 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
                         departed[i] = placement[i]
                         _DEPART_PORT[mac] = _AP_PORT[mac]
                     placement[i] = leaf_at(i, new)
+                    _ASSIGNED_AT[mac] = time.monotonic()
                 else:
                     intra += 1
                 _AP_PORT[mac] = _ap_port(grid, new, i)
@@ -885,7 +989,7 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
             (Path(out_dir) / 'injected_churn.json').write_text(json.dumps(summary, indent=2))
     if resync_thread:
         resync_thread.join(timeout=120)
-    if ageing and pending:
+    if ageing and pending and flush_mode != '1':  # the backstop is not a timer to wait out
         # Let every stale entry age out before the final wait, as the leaves' timers would.
         t0 = time.monotonic()
         while pending:
@@ -897,6 +1001,15 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     if period:
         # Final wait: does the fabric reach the last placement after overlapping churn?
         phase(waves, set(), wait=True)
+    if watcher:
+        watcher.stop()
+        agents.close()
+        summary['bmp_flush'] = watcher.summary()
+        summary['bmp_flush']['backstop_used'] = summary['backstop_used']
+        (Path(out_dir) / 'bmp_flush.json').write_text(json.dumps(
+            dict(summary=summary['bmp_flush'], windows=watcher.windows()), indent=1))
+        if not summary['bmp_flush']['saw_frames']:
+            raise RuntimeError('CAPSTONE_BMP_FLUSH read no BMP frames: run with PROFILE=bmp (route mirroring)')
     if os.environ.get('CAPSTONE_VERIFY_FINAL') == '1':
         summary['final_verify'] = _verify_final(tgen, leaves, vteps, placement, Path(out_dir or workdir))
         if out_dir:
