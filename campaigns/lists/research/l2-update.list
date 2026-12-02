@@ -1,0 +1,5 @@
+# Layer-2 update flush (CAPSTONE_L2_UPDATE=1) on route-reflector anchors: robot leaves hear no robot routes,
+# no bgpd patch, no ageing, no floor-plan filters. The old leaf learns of a departure from the access point's
+# flooded layer-2 update frame (tunnel learning on the robot VNI) and withdraws the stale route itself.
+# label                planes spines leaves hosts rate period waves seed [ENV]
+x41-smoke              1 2 8 400 40 1 20 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_ANCHOR_SAMPLE=5 CAPSTONE_SENDER_LOOP=1 CAPSTONE_DAD_MOVES=30 CAPSTONE_AP_DIAGONAL=0.2 CAPSTONE_AP_JUMP=0.01 CAPSTONE_ANCHOR_RS=1 CAPSTONE_L2_UPDATE=1 CAPSTONE_ANCHOR_BRIDGED=1

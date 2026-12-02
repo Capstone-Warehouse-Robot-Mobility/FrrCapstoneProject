@@ -69,7 +69,7 @@ from evpn_monitor import EvpnMonitor
 from experiment import BMP_PROFILES, Experiment, bmp_mirror_enabled, run_schedule
 from mobility_io import MobilityIO
 from announce import announce
-from benchmark_topology import (anchor_groups, floor_neighbours, anchor_leaves, anchor_route_server, anchor_sets, anchor_scoping, robot_vnis, check_scenarios_for_planes, isolation_errors, leaves_for, mobile_homes,
+from benchmark_topology import (anchor_groups, floor_neighbours, pod_planes, bridged_vnis, dataplane_learn, anchor_leaves, anchor_route_server, anchor_sets, anchor_scoping, robot_vnis, check_scenarios_for_planes, isolation_errors, leaves_for, mobile_homes,
                                 neighbor_stale_seconds, park_port_disable_commands, park_port_up_commands, plane_count,
                                 plane_peers, ports_not_enabled, router_config, spine_plane)
 from bgp_capture import Capture, analyze_captures
@@ -394,6 +394,13 @@ ip link set vni{l2vni} up
             f'ip link set br{vni} up',
             f'ip link add vni{vni} type vxlan id {vni} dstport 4789 local {lo} nolearning',
             f'ip link set vni{vni} master br{vni}', f'ip link set vni{vni} up']))
+    for vni in bridged_vnis(spec):
+        # Bridged controller: the anchor carries its group's robot VNI as plain layer 2 (no SVI, no VRF).
+        node.cmd_raises('\n'.join([
+            f'ip link add br{vni} type bridge stp_state 0', f'ip link set br{vni} up',
+            f'ip link add vni{vni} type vxlan id {vni} dstport 4789 local {lo} '
+            + ('learning' if dataplane_learn() else 'nolearning'),
+            f'ip link set vni{vni} master br{vni}', f'ip link set vni{vni} up']))
     for vni in robot_vnis(spec) or [l2vni]:
         bridge = l2br if vni == l2vni else f'br{vni}'
         if EXPERIMENT:
@@ -636,7 +643,7 @@ def test_evpn_vnis_present():
 
     for leaf, spec in LEAVES.items():
         router = tgen.gears[leaf]
-        wanted = {str(L3VNI), str(spec["l2vni"])} | {str(v) for v in robot_vnis(spec)}
+        wanted = {str(L3VNI), str(spec["l2vni"])} | {str(v) for v in robot_vnis(spec)} | {str(v) for v in bridged_vnis(spec)}
 
         def _check(router=router, wanted=wanted):
             output = router.vtysh_cmd("show evpn vni json", isjson=True)
@@ -715,6 +722,8 @@ def test_evpn_type2_host_adjacencies():
         # Floor neighbours (research option): a robot leaf also holds the robots of leaves whose zones touch its own.
         for near in floor_neighbours(LEAVES).get(leaf, []):
             foreign_macs -= {mac for _, mac in LEAVES[near]["hosts"].values()}
+        if pod_planes():
+            foreign_macs = set()  # pod planes: every robot leaf holds every robot of each plane
 
         def _check_macs(router=router, wanted_macs=wanted_macs, foreign_macs=foreign_macs, l2vni=l2vni):
             output = router.vtysh_cmd(
@@ -838,8 +847,8 @@ def test_evpn_type2_routes_imported():
     # One controller leaf per plane (or per anchor group); each imports its own plane's robots.
     # The prewired robots are all in anchor group 0, so the other groups' anchors expect none.
     for name, spec in LEAVES.items():
-        if spec['l2vni'] < 2000:
-            continue
+        if spec['l2vni'] < 2000 or dataplane_learn():
+            continue  # data-plane learning: robots never become routes, the anchor learns them from frames
         leaf5 = tgen.gears[name]
         for ip in (_l2vni_host_ips(1000, spec.get('plane', 0)) if not spec.get('group') else ()):
             prefix = "{}/32".format(ip)

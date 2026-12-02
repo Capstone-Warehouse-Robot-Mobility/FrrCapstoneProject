@@ -151,6 +151,28 @@ class FloorNeighbourConfigTest(unittest.TestCase):
         self.assertEqual(sorted(grid.leaf_neighbours(diagonal=True)['leaf3']), ['leaf2', 'leaf4', 'leaf6', 'leaf7', 'leaf8'])
 
 
+class ReflectorAnchorConfigTest(unittest.TestCase):
+    def test_anchors_reflect_floor_neighbours_and_spines_carry_no_evpn(self):
+        from benchmark_topology import leaves_for, router_asn, router_config
+        from experiment import Experiment
+        env = dict(CAPSTONE_ANCHOR_GROUPS='2', CAPSTONE_ANCHOR_PAIR='1', CAPSTONE_AP_GRID='16x8',
+                   CAPSTONE_FLOOR_NEIGHBOURS='1', CAPSTONE_ANCHOR_RS='1', CAPSTONE_SENDER_LOOP='1')
+        os.environ.update(env)
+        try:
+            leaves = leaves_for(Experiment.parse(dict(robots=4, active=4, leaves=8, spines=2)))
+            spines = {'spine1': '10.0.0.101', 'spine2': '10.0.0.102'}
+            anchor, leaf, spine = (router_config(n, leaves, spines) for n in ('leaf9', 'leaf2', 'spine1'))
+            asns = {n: router_asn(n, leaves) for n in ('leaf9', 'leaf11', 'leaf10')}
+        finally:
+            for k in env:
+                del os.environ[k]
+        self.assertEqual(asns, {'leaf9': 65100, 'leaf11': 65100, 'leaf10': 65101})  # one AS per anchor pair
+        self.assertIn('  neighbor 10.0.0.2 route-map NEAR-leaf2 out', anchor)
+        self.assertIn('  neighbor 10.0.0.2 attribute-unchanged next-hop', anchor)
+        self.assertIn(' neighbor 10.0.0.9 sender-as-path-loop-detection', leaf)
+        self.assertNotIn('activate', spine.split(' address-family l2vpn evpn')[1])
+
+
 class SilentRoamTest(unittest.TestCase):
     class Node:
         def __init__(self):

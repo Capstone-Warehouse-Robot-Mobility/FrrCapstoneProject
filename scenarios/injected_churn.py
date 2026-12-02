@@ -163,10 +163,27 @@ def _knows(leaf, at):
     return at == leaf or (not _ANCHORS and _same_plane(leaf, at))
 
 
+# CAPSTONE_ANCHOR_BRIDGED=1: the robot VNIs anchors are bridged into, and robot MAC -> IP. Robots are then
+# known by MAC only (no neighbor entry, no MAC/IP route). CAPSTONE_L2_UPDATE=1: update frames on each learn.
+_BRIDGED = []
+_BRIDGED_IP = {}
+_L2U = [False]
+
+
 def _anchor_routes(node, vteps):
     """Host routes for robots in the anchor's tenant VRF: IP -> leaf, or a tuple while a route
     still points at more than one VTEP (old and new leaf both advertising)."""
     leaf_of = {ip: leaf for leaf, ip in vteps.items()}
+    if _BRIDGED:
+        # Bridged controller: where the anchor's bridge forwards each robot's MAC, keyed by the robot's IP.
+        found = {}
+        for vni in _BRIDGED:
+            for line in _big(node, 'bridge fdb show dev vni{}'.format(vni)).splitlines():
+                p = line.split()
+                if p and p[0] in _BRIDGED_IP and 'dst' in p:
+                    hop = p[p.index('dst') + 1]
+                    found.setdefault(_BRIDGED_IP[p[0]], set()).add(leaf_of.get(hop, hop))
+        return {ip: hops.pop() if len(hops) == 1 else tuple(sorted(hops)) for ip, hops in found.items()}
     routes, prefix, hops = {}, None, set()
     for line in _big(node, 'ip -4 route show vrf VRF500').splitlines() + ['end']:
         if not line.startswith(('\t', ' ')):
@@ -258,9 +275,21 @@ def _ap_port(grid, cell, i):
     return grid.port(cell) + ('g{}'.format(g) if g else '')
 
 
+_L2U_SENDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'l2_update.py')
+
+
 def _learn_ids(node, ids, workdir, tag):
+    pairs = []
     for g, hosts in sorted(_by_group(ids).items()):
         _learn(node, hosts, workdir, tag if g == 0 else '{}-g{}'.format(tag, g), group=g)
+        if _L2U[0]:
+            macs = workdir / '{}-g{}.macs'.format(tag, g)
+            macs.write_text('\n'.join(mac for mac, _ in hosts))
+            pairs += ['l2u{}p'.format(g), str(macs)]
+    if pairs:
+        # The access point's layer-2 update frame for each robot, once the leaf has learned it: one sender
+        # per leaf for every group, so the frames do not slow the move loop.
+        node.cmd_raises('python3 {} {}'.format(_L2U_SENDER, ' '.join(pairs)))
 
 
 def _forget_ids(node, ids, workdir, tag, fdb_only=False):
@@ -274,9 +303,16 @@ def _learn(node, hosts, workdir, tag, group=0):
     fdb.write_text(''.join('fdb replace {} dev {} master dynamic\n'.format(mac, _AP_PORT.get(mac, port)) for mac, _ in hosts))
     # A robot that roamed without a gratuitous ARP is seen only by its MAC: no neighbor entry, no MAC+IP route.
     neigh.write_text(''.join('neigh replace {} lladdr {} dev {} nud reachable protocol boot\n'.format(ip, mac, bridge)
-                             for mac, ip in hosts if mac not in _MAC_ONLY))
+                             for mac, ip in hosts if mac not in _MAC_ONLY and not _BRIDGED))
     # One shell round trip per leaf: at sustained move rates the command overhead, not FRR, set the pace.
     node.cmd_raises('bridge -batch {}'.format(fdb) + (' && ip -batch {}'.format(neigh) if neigh.read_text() else ''))
+    if _L2U[0]:
+        # The robot is local again: clear the VXLAN device's own entry learned from an earlier update frame.
+        # The kernel reports a tunnel-learned MAC to zebra only when that entry is created or changes leaf,
+        # so a stale one (it lives 1-11 s) would hide the next update frame from this leaf.
+        clear = workdir / (tag + '.vx-del')
+        clear.write_text(''.join('fdb del {} dev vni{} self\n'.format(mac, 1000 + group) for mac, _ in hosts))
+        node.cmd('bridge -force -batch {} 2>/dev/null'.format(clear))
 
 
 def _forget(node, hosts, workdir, tag, group=0, fdb_only=False):
@@ -420,6 +456,21 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     _NEAR.clear()
     if grid and os.environ.get('CAPSTONE_FLOOR_NEIGHBOURS') == '1':
         _NEAR.update(grid.leaf_neighbours(diagonal=os.environ.get('CAPSTONE_FLOOR_DIAGONAL') == '1'))
+    # CAPSTONE_L2_UPDATE=1: no disconnect report and no ageing. On every roam the access point floods a
+    # layer-2 update frame with the robot's MAC; the old leaf learns the MAC on its VXLAN port and zebra
+    # drops the local entry. Tunnel-learned entries for other leaves' robots are expected on every leaf.
+    l2u = os.environ.get('CAPSTONE_L2_UPDATE') == '1'
+    _L2U[0] = l2u
+    del _BRIDGED[:]
+    _BRIDGED_IP.clear()
+    if os.environ.get('CAPSTONE_ANCHOR_BRIDGED') == '1':
+        _BRIDGED.extend(1000 + g for g in range(int(os.environ.get('CAPSTONE_ANCHOR_GROUPS') or 1)))
+        _BRIDGED_IP.update(dict(host(i) for i in range(n)))
+    if l2u:
+        _NEAR.update({leaf: set(leaves) - {leaf} for leaf in leaves})
+    if os.environ.get('CAPSTONE_POD_PLANES') == '1':
+        # Pod planes: the plane's reflectors give every robot leaf every robot of the plane.
+        _NEAR.update({leaf: set(leaves) - {leaf} for leaf in leaves})
     # CAPSTONE_AP_JUMP=f: that share of roams lands on a random access point of a leaf that is neither the
     # robot's leaf nor a floor neighbour of it (Wi-Fi dead spot, reboot, robot carried across the floor).
     jump = float(os.environ.get('CAPSTONE_AP_JUMP') or 0)
@@ -474,6 +525,13 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         for g in range(1, _GROUPS[0]):
             # Anchor groups: one injection port per group, on that group's bridge.
             node.cmd_raises('ip link add {p} type dummy && ip link set {p} master br{b} && ip link set {p} up'.format(p=_port(g), b=1000 + g))
+        if l2u:
+            # Per group bridge: tunnel learning on (1 s ageing on the VXLAN device, so a robot that comes
+            # back and leaves again is noticed again) and a veth to send the update frames in on.
+            for g in range(_GROUPS[0]):
+                node.cmd_raises('ip link set vni{v} type vxlan learning ageing 1 && bridge link set dev vni{v} learning on && '
+                                'ip link add l2u{g} type veth peer name l2u{g}p && ip link set l2u{g} master br{v} && '
+                                'bridge link set dev l2u{g} learning off && ip link set l2u{g} up && ip link set l2u{g}p up'.format(v=1000 + g, g=g))
         # Injected hosts send no traffic, so the kernel would age their FDB
         # entries out after the default 300 s and zebra would correctly withdraw
         # them; that is not churn we injected. Model hosts that keep talking.
@@ -595,6 +653,8 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
         """Anchor scoping: the old leaf drops each robot that left (its Wi-Fi disconnect), or, with silent
         roams, once its MAC entry ages out."""
         departed = dict(departed or {})
+        if l2u:
+            return  # nobody tells the old leaf: it finds out from the flooded update frame
         if ageing:
             now = time.monotonic()
             for i, at in departed.items():
@@ -729,8 +789,13 @@ def run_waves(tgen, leaves, vteps, n, waves=4, settle=15, timeout=240, record=No
     summary['failover'] = None
 
     def bgp_shut(name, shut):
-        out = tgen.gears[name].cmd('vtysh -c "conf t" -c "router bgp {}" -c "{}neighbor fabric shutdown" -c "end"'.format(
-            65010 + int(name[4:]), '' if shut else 'no '))
+        # Every BGP session of the anchor: the spine peer group and, with route-reflector anchors, its
+        # multihop sessions to the robot leaves. Its AS number is read from its own configuration.
+        conf = tgen.gears[name].cmd('vtysh -c "show running-config bgpd"')
+        asn = next(l.split()[2] for l in conf.splitlines() if l.startswith('router bgp ') and ' vrf ' not in l)
+        peers = ['fabric'] + [l.split()[1] for l in conf.splitlines() if l.startswith(' neighbor ') and 'ebgp-multihop' in l]
+        cmds = ' '.join('-c "{}neighbor {} shutdown"'.format('' if shut else 'no ', p) for p in peers)
+        out = tgen.gears[name].cmd('vtysh -c "conf t" -c "router bgp {}" {} -c "end"'.format(asn, cmds))
         if '%' in out:
             raise RuntimeError('anchor failover command failed on {}: {}'.format(name, out.strip()))
 

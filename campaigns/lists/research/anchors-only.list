@@ -1,0 +1,6 @@
+# Anchors only: robot leaves hear no robot routes. Anchors are per-group route reflectors (spines carry no
+# EVPN), pick the newest route between leaves (patched bgpd, "bgp bestpath evpn-newest"), and 3 s MAC
+# ageing with a robot heartbeat clears stale entries on old leaves. Same final settings as the other designs.
+# label                planes spines leaves hosts rate period waves seed [ENV]
+a41-only               1 2 8 400 40 1 120 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_ANCHOR_SAMPLE=5 CAPSTONE_AGEING_FDB_ONLY=1 CAPSTONE_SENDER_LOOP=1 CAPSTONE_DAD_MOVES=30 CAPSTONE_AP_DIAGONAL=0.2 CAPSTONE_AP_JUMP=0.01 CAPSTONE_ANCHOR_RS=1 CAPSTONE_EVPN_NEWEST=1 CAPSTONE_ANCHOR_AGEING=3
+a41-only-fail          1 2 8 400 40 1 120 1 CAPSTONE_ANCHOR_GROUPS=2 CAPSTONE_ANCHOR_PAIR=1 CAPSTONE_AP_GRID=16x8 CAPSTONE_AP_LAYOUT=zoned CAPSTONE_ANCHOR_SAMPLE=5 CAPSTONE_AGEING_FDB_ONLY=1 CAPSTONE_SENDER_LOOP=1 CAPSTONE_DAD_MOVES=30 CAPSTONE_AP_DIAGONAL=0.2 CAPSTONE_AP_JUMP=0.01 CAPSTONE_ANCHOR_RS=1 CAPSTONE_EVPN_NEWEST=1 CAPSTONE_ANCHOR_AGEING=3 CAPSTONE_ANCHOR_FAIL_AT=30 CAPSTONE_ANCHOR_RESTORE_AT=70

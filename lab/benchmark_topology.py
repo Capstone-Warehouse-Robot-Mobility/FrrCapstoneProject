@@ -180,6 +180,9 @@ def _leaf_out_map(name, leaves, group=None, groups=1):
     """Route-map lines for what a leaf sends: MAC-only routes dropped (option A) and, toward the
     anchor of `group` (route-server mode), other groups' robot routes held back."""
     lines = []
+    if group is not None and dataplane_learn():
+        # Data-plane learning at the anchors: no robot MAC or MAC/IP routes leave a robot leaf.
+        lines += [f'route-map OUT{group} deny 1', ' match evpn route-type macip', 'exit']
     if group is not None and groups > 1:
         others = [o for o in range(groups) if o != group]
         lines += [f'bgp extcommunity-list standard NOT-GROUP{group} seq {5 * (i + 1)} permit rt {1000 + o}:{1000 + o}'
@@ -221,6 +224,41 @@ def floor_rt(vni, leaf):
 def robot_vnis(spec):
     """The robot VNIs a leaf carries: one, or one per anchor group."""
     return [1000 + g for g in range(spec.get('groups', 1))] if spec['l2vni'] == 1000 else []
+
+
+def pod_planes():
+    """Research option CAPSTONE_POD_PLANES=1 (with CAPSTONE_ANCHOR_RS=1 and anchor groups): each group is its
+    own plane (pod) on shared, VLAN-aware leaves. The group's anchor pair is the plane's route reflector and
+    passes every one of the group's robot routes to every robot leaf, so EVPN MAC mobility works for any move,
+    near or far, with no floor-plan filters. A robot never changes plane, so no move crosses pods."""
+    return anchor_route_server() and os.environ.get('CAPSTONE_POD_PLANES') == '1'
+
+
+def l2_update():
+    """Research option CAPSTONE_L2_UPDATE=1 (with CAPSTONE_ANCHOR_RS=1): robot leaves hear no robot routes.
+    The access point's layer-2 update frame (a broadcast sent with the robot's MAC when it associates) is
+    flooded to the group's robot leaves; the old leaf learns the MAC on the tunnel, zebra drops its local
+    entry and the stale route is withdrawn. Anchors pass robot leaves only the group's flood (IMET) routes."""
+    return anchor_route_server() and os.environ.get('CAPSTONE_L2_UPDATE') == '1'
+
+
+def anchor_bridged():
+    """Research option CAPSTONE_ANCHOR_BRIDGED=1 (with anchor groups): the controller is bridged into its
+    group's VNI. Each anchor carries its group's robot VNI as plain layer 2 and forwards on MAC routes
+    alone, so robot leaves send one route per robot (MAC only), not a MAC route and a MAC/IP route."""
+    return anchor_groups() > 1 and os.environ.get('CAPSTONE_ANCHOR_BRIDGED') == '1'
+
+
+def bridged_vnis(spec):
+    """The robot VNI an anchor is bridged into (CAPSTONE_ANCHOR_BRIDGED=1), as a list; else empty."""
+    return [1000 + spec.get('group', 0)] if anchor_bridged() and spec['l2vni'] >= 2000 else []
+
+
+def dataplane_learn():
+    """Research option CAPSTONE_DATAPLANE_LEARN=1 (with the bridged controller and layer-2 updates): robot
+    leaves send no robot MAC routes at all. The anchors learn each robot's leaf from frames arriving over the
+    tunnel (the access point's flooded update frame on every roam); EVPN carries only flood lists (IMET)."""
+    return anchor_bridged() and l2_update() and os.environ.get('CAPSTONE_DATAPLANE_LEARN') == '1'
 
 
 def anchor_pairs():
@@ -288,10 +326,23 @@ def anchor_filter(name, leaves, spines):
     return config + ['!'], out
 
 
+def router_asn(name, leaves):
+    """Spines share AS 65000; each leaf has 65010 + its number. Route-reflector anchors (anchor route server
+    with anchor groups): both anchors of group g share AS 65100 + g, so a leaf's sender-side loop detection
+    stops it echoing A1's routes back to A2."""
+    if name not in leaves:
+        return 65000
+    if anchor_route_server():
+        for g, names in anchor_sets(leaves).items():
+            if name in names and anchor_groups() > 1:
+                return 65100 + g
+    return 65010 + int(name[4:])
+
+
 def router_config(name, leaves, spines, bmp=False, mirror=False):
     leaf = name in leaves
     lo = leaves[name]['lo'] if leaf else spines[name]
-    asn = 65010 + int(name[4:]) if leaf else 65000
+    asn = router_asn(name, leaves)
     lines = ['frr defaults datacenter', f'hostname {name}', 'log timestamp precision 6',
              'no log commands', 'interface lo', f' ip address {lo}/32', '!']
     if leaf and os.environ.get('CAPSTONE_EVPN_DEBUG') == '1':
@@ -321,8 +372,20 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
         rs_peers = {spec['lo']: None for spec in leaves.values() if spec['l2vni'] == 1000}
         lines += [f'bgp extcommunity-list standard ROBOTS seq {5 * (g + 1)} permit rt {1000 + g}:{1000 + g}'
                   for g in range(groups)]
+        if l2_update():
+            # Flood lists only: robot leaves learn each other as flood targets, never a robot route.
+            lines += ['route-map ANCHORS-ONLY permit 5', ' match evpn route-type multicast', 'exit']
         lines += ['route-map ANCHORS-ONLY deny 10', ' match extcommunity ROBOTS', 'exit',
                   'route-map ANCHORS-ONLY permit 20', 'exit']
+        # Floor neighbours on route-reflector anchors: each robot leaf gets its group's robots from the
+        # leaves whose zones touch its own, and no other robot routes.
+        for peer, near in floor_neighbours(leaves).items():
+            lines += [f'bgp extcommunity-list standard NEAR-{peer} seq {5 * (i + 1)} permit rt {floor_rt(None, o)}'
+                      for i, o in enumerate(near)]
+            lines += [f'route-map NEAR-{peer} permit 5', ' match evpn route-type macip',
+                      f' match extcommunity NEAR-{peer}', 'exit',
+                      f'route-map NEAR-{peer} deny 10', ' match extcommunity ROBOTS', 'exit',
+                      f'route-map NEAR-{peer} permit 20', 'exit']
     elif leaf:
         lines += _leaf_out_map(name, leaves)
     lines += [f'router bgp {asn}', f' bgp router-id {lo}', ' no bgp default ipv4-unicast',
@@ -342,6 +405,9 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
     for peer in rs_peers:
         lines += [f' neighbor {peer} remote-as external', f' neighbor {peer} ebgp-multihop 4',
                   f' neighbor {peer} update-source lo']
+        if os.environ.get('CAPSTONE_SENDER_LOOP') == '1':
+            # Leaf side: no echo of A1's routes to A2. Anchor side: no leaf's own routes sent back to it.
+            lines += [f' neighbor {peer} sender-as-path-loop-detection']
     # One plane: the original route targets. Several planes: each plane gets its own, so a
     # route that ever leaked into another plane would still not be imported there.
     planes = plane_count(leaves)
@@ -365,7 +431,12 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
             if robot_leaf and (groups > 1 or drop_mac_only()):
                 lines += [f'  neighbor {peer} route-map OUT{g} out']
             elif not robot_leaf:
-                lines += [f'  neighbor {peer} route-map ANCHORS-ONLY out']
+                # Pass routes on with the originating leaf's VTEP as next hop, never the anchor's.
+                lines += [f'  neighbor {peer} attribute-unchanged next-hop']
+                by_lo = {spec['lo']: n for n, spec in leaves.items()}
+                near = floor_neighbours(leaves)
+                if not pod_planes():
+                    lines += [f'  neighbor {peer} route-map {"NEAR-" + by_lo[peer] if by_lo[peer] in near else "ANCHORS-ONLY"} out']
     elif leaf and overlay:
         # Research option: EVPN sessions to the first N spines only (route-server style); the
         # underlay still uses every spine. A leaf then gets N copies of a route, not one per spine.
@@ -381,7 +452,7 @@ def router_config(name, leaves, spines, bmp=False, mirror=False):
         # NLRI wherever it is: the new leaf's advertisement replaces the old one at each spine.
         rd = f'65000:{vni}' if os.environ.get('CAPSTONE_SHARED_RD') == '1' else f'{lo}:{vni}'
         lines += ['  advertise-all-vni']
-        for vni in robot_vnis(leaves[name]) or [vni]:
+        for vni in (robot_vnis(leaves[name]) or [vni]) + bridged_vnis(leaves[name]):
             rd = f'65000:{vni}' if os.environ.get('CAPSTONE_SHARED_RD') == '1' else f'{lo}:{vni}'
             lines += [f'  vni {vni}', f'   rd {rd}',
                       f'   route-target import {tag(vni)}', f'   route-target export {tag(vni)}']
