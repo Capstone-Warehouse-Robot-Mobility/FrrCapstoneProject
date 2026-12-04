@@ -5,9 +5,9 @@
   const SIZES = [1000, 2000, 4000, 8000, 16000, 50000];
   const NAME = {
     'plain': 'Plain EVPN (today)', 'planes': 'Multi-plane', 'anchor': 'Spine-filtered anchors, break-before-make',
-    'rr-anchor': 'RR anchors, break-before-make', 'rr-late': 'RR anchors, disconnect 0.5 s late',
-    'rr-miss': 'RR anchors, 1% of disconnects missed', 'rr-flush': 'RR anchors + flush helper',
-    'rr-flush-1': 'RR anchors + flush helper, single anchor',
+    'rr-anchor': 'Route-server anchors, break-before-make', 'rr-late': 'Route-server anchors, disconnect 0.5 s late',
+    'rr-miss': 'Route-server anchors, 1% of disconnects missed', 'rr-flush': 'Route-server anchors + flush helper',
+    'rr-flush-1': 'Route-server anchors + flush helper, single anchor',
   };
   const ORDER = ['rr-anchor', 'rr-flush', 'anchor', 'planes', 'plain', 'rr-late', 'rr-miss', 'rr-flush-1'];
   const BEST = new Set(['rr-anchor', 'rr-flush', 'anchor', 'planes', 'plain']);
@@ -214,7 +214,7 @@
       ...seriesFor('plain', 'Robot leaf', runs, pr, 'Plain EVPN, per leaf', color('plain')),
       ...seriesFor('anchor', 'Anchor', runs, pr, 'Spine-filtered anchors, per anchor', color('anchor')),
       ...seriesFor('planes', 'Robot leaf', runs, pr, 'Multi-plane, per leaf', color('planes')),
-      ...seriesFor('rr-anchor', 'Anchor', runs, pr, 'RR anchors, per anchor', color('rr-anchor')),
+      ...seriesFor('rr-anchor', 'Anchor', runs, pr, 'Route-server anchors, per anchor', color('rr-anchor')),
     ];
     lineChart(el, {series, limit: true, yLabel: 'RT-2 per router per second (log scale)',
       aria: 'RT-2 routes per second on the busiest router against warehouse size, leaf hop',
@@ -274,7 +274,7 @@
       {key: 'plain|Robot leaf', name: 'Plain EVPN, per leaf', color: color('plain')},
       {key: 'anchor|Anchor', name: 'Spine-filtered anchors, per anchor', color: color('anchor')},
       {key: 'planes|Robot leaf', name: 'Multi-plane, per leaf', color: color('planes')},
-      {key: 'rr-anchor|Anchor', name: 'RR anchors, per anchor', color: color('rr-anchor')},
+      {key: 'rr-anchor|Anchor', name: 'Route-server anchors, per anchor', color: color('rr-anchor')},
     ];
     const values = [];
     for (const R of SIZES) for (const g of groups) {
@@ -284,7 +284,7 @@
         tip: `${g.name} at ${sizeLabel(R)} robots: ${fmt(r.rt2_per_s)}/s${r.measured ? ' (sizes run in the lab)' : ' (projected)'}`});
     }
     barChart(el, {categories: SIZES.map(sizeLabel), groups, values, limit: true, yLabel: 'RT-2 per busiest router per second (log scale)',
-      xLabel: 'robots in the warehouse (faded = projected)', aria: 'Busiest router RT-2 per second: plain EVPN, spine-filtered anchors, multi-plane and route-reflector anchors'});
+      xLabel: 'robots in the warehouse (faded = projected)', aria: 'Busiest router RT-2 per second: plain EVPN, spine-filtered anchors, multi-plane and route-server anchors'});
   });
 
   // Stale routes chart.

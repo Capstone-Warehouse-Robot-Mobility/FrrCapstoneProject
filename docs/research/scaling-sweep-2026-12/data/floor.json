@@ -50,7 +50,7 @@
  {
   "run": "34071d7d5655",
   "key": "rr-floor",
-  "setting": "Neighbours via route-reflector anchors, 3 s timeout",
+  "setting": "Neighbours via route-server anchors, 3 s timeout",
   "order": 1,
   "robots": 1000,
   "leaf_moves_per_s": 12.0,
@@ -66,7 +66,7 @@
  {
   "run": "a7a2d1c42ed9",
   "key": "rr-floor",
-  "setting": "Neighbours via route-reflector anchors, 3 s timeout",
+  "setting": "Neighbours via route-server anchors, 3 s timeout",
   "order": 1,
   "robots": 2000,
   "leaf_moves_per_s": 29.7,
@@ -82,7 +82,7 @@
  {
   "run": "2f18a06b8b17",
   "key": "rr-floor",
-  "setting": "Neighbours via route-reflector anchors, 3 s timeout",
+  "setting": "Neighbours via route-server anchors, 3 s timeout",
   "order": 1,
   "robots": 4000,
   "leaf_moves_per_s": 72.2,
@@ -98,7 +98,7 @@
  {
   "run": "26a12e985176",
   "key": "rr-flush",
-  "setting": "Neighbours via route-reflector anchors + flush helper",
+  "setting": "Neighbours via route-server anchors + flush helper",
   "order": 2,
   "robots": 1000,
   "leaf_moves_per_s": 12.0,
@@ -114,7 +114,7 @@
  {
   "run": "eb7170ea80c1",
   "key": "rr-flush",
-  "setting": "Neighbours via route-reflector anchors + flush helper",
+  "setting": "Neighbours via route-server anchors + flush helper",
   "order": 2,
   "robots": 2000,
   "leaf_moves_per_s": 29.7,
@@ -130,7 +130,7 @@
  {
   "run": "c23f54efb718",
   "key": "rr-flush",
-  "setting": "Neighbours via route-reflector anchors + flush helper",
+  "setting": "Neighbours via route-server anchors + flush helper",
   "order": 2,
   "robots": 4000,
   "leaf_moves_per_s": 72.2,

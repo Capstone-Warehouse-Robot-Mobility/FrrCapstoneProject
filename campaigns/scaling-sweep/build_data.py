@@ -25,12 +25,12 @@ NAMES = {
     'plain': 'Plain EVPN (today)',
     'planes': 'Multi-plane',
     'anchor': 'Anchors via spine filters, break-before-make',
-    'rr-anchor': 'Anchors as route reflectors, break-before-make',
-    'rr-late': 'Anchors as route reflectors, disconnect 0.5 s late',
-    'rr-miss': 'Anchors as route reflectors, 1% of disconnects missed',
+    'rr-anchor': 'Anchors as route servers, break-before-make',
+    'rr-late': 'Anchors as route servers, disconnect 0.5 s late',
+    'rr-miss': 'Anchors as route servers, 1% of disconnects missed',
     'floor-spine': 'Anchors via spine filters, floor neighbours, 3 s timeout',
-    'rr-floor': 'Anchors as route reflectors, floor neighbours, 3 s timeout',
-    'rr-flush': 'Anchors as route reflectors, flush helper',
+    'rr-floor': 'Anchors as route servers, floor neighbours, 3 s timeout',
+    'rr-flush': 'Anchors as route servers, flush helper',
     'rr-flush-1': 'Same as above, single anchor per group',
     'l2update': 'Layer-2 update',
 }
@@ -146,7 +146,7 @@ def main():
             for key, copies in (('rr-anchor', 1), ('anchor', S)):
                 v = round(coef[('rr-anchor', 'anchor')] * copies * moves / G)
                 grp.append(dict(groups=G, anchors=2 * G, test=test,
-                                design='Anchors as route reflectors' if key == 'rr-anchor' else 'Anchors via spine filters (50 spines)',
+                                design='Route-server anchors' if key == 'rr-anchor' else 'Anchors via spine filters (50 spines)',
                                 rt2_per_anchor=v, share_of_limit_pct=round(100 * v / LIMIT, 1),
                                 robots_per_group=R // G))
     json.dump(dict(rows=grp, meta=meta), open(HERE / 'groups50k.json', 'w'), indent=1)
@@ -183,8 +183,8 @@ def floor_neighbours():
     access-point floor), as measured."""
     rows = json.load(open(HERE / 'rows.json'))
     names = {'floor-spine': 'Neighbours via spine filters, 3 s timeout',
-             'rr-floor': 'Neighbours via route-reflector anchors, 3 s timeout',
-             'rr-flush': 'Neighbours via route-reflector anchors + flush helper',
+             'rr-floor': 'Neighbours via route-server anchors, 3 s timeout',
+             'rr-flush': 'Neighbours via route-server anchors + flush helper',
              'rr-flush-1': 'Same, single anchor per group'}
     out = []
     for r in rows:

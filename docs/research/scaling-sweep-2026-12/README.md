@@ -3,15 +3,15 @@
 Interactive report: https://claude.ai/artifact/XnzUhwQEbHBSuMUMgituiS (source in `artifact/`).
 
 **Result.** At 50,000 robots moving 6 times a minute, plain EVPN needs about 1,000,000 RT-2 routes per
-second on every leaf (40 times a router's 25,000). Anchor groups with route-reflector anchors need 400 per
+second on every leaf (40 times a router's 25,000). Anchor groups with route-server anchors need 400 per
 anchor and none on robot leaves or spines.
 
 ## Designs
 
 | | Design | Drawing |
 |---|---|---|
-| 1 | Anchor groups, anchors as route reflectors, break-before-make | [design-1-route-reflector-anchors.svg](design-1-route-reflector-anchors.svg) |
-| 2 | Anchors as route reflectors + BMP flush helper | [design-2-route-reflector-anchors-flush-helper.svg](design-2-route-reflector-anchors-flush-helper.svg) |
+| 1 | Anchor groups, anchors as route servers, break-before-make | [design-1-route-server-anchors.svg](design-1-route-server-anchors.svg) |
+| 2 | Anchors as route servers + BMP flush helper | [design-2-route-server-anchors-flush-helper.svg](design-2-route-server-anchors-flush-helper.svg) |
 | 3 | Anchor groups, anchors via spine filters, break-before-make | [design-3-spine-filtered-anchors.svg](design-3-spine-filtered-anchors.svg) |
 | 4 | Multi-plane | [design-4-multi-plane.svg](design-4-multi-plane.svg) |
 | – | Plain EVPN (today) | [reference-plain-evpn.svg](reference-plain-evpn.svg) |
