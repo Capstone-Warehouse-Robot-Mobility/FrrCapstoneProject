@@ -53,6 +53,41 @@
     </div>
   </article>
 
+  <article class='wr-design' id='connected'>
+    <div class='wr-design-head'><span class='wr-rank'>1b</span><h3>Same anchors, make-before-break: floor neighbours</h3></div>
+    <p class='wr-how'>Same groups and route-server anchors, but no Wi-Fi disconnect reports. Each robot leaf also hears the robots of the leaves whose access-point zones touch its own, so on a normal roam the old leaf sees the new leaf’s newer route and drops the robot itself, the standard EVPN way. Only a far jump needs the 3 s timeout or the flush helper.</p>
+    <p class='wr-note'>Floor-walk test (robots step to neighbouring access points; about 1 roam in 5 changes leaf), because floor neighbours only exist on an access-point floor. Design 1 was run in the same test for this comparison.</p>
+    <div class='wr-design-body wr-wide'>
+      <svg class='wr-diag' viewBox='0 0 560 250' role='img' aria-label='A floor of 8 access-point zones, one per leaf, in two rows of four. The robot was on leaf 2. Leaves 1, 3, 5, 6 and 7 touch its zone and hear its routes; leaves 4 and 8 are far and do not. A normal roam to leaf 3 is cleaned up by the sequence number; a far jump to leaf 8 needs the 3 s timeout or the flush helper.'>
+<rect x='20' y='20' width='130' height='80' class='zone-near'/><text x='30' y='40' class='t l'>Leaf 1</text><text x='30' y='54' class='ts l'>neighbour</text><rect x='150' y='20' width='130' height='80' class='zone-home'/><text x='160' y='40' class='t l'>Leaf 2</text><text x='160' y='54' class='ts l'>robot was here</text><rect x='280' y='20' width='130' height='80' class='zone-near'/><text x='290' y='40' class='t l'>Leaf 3</text><text x='290' y='54' class='ts l'>neighbour</text><rect x='410' y='20' width='130' height='80' class='zone-far'/><text x='420' y='40' class='t l'>Leaf 4</text><text x='420' y='54' class='ts l'>far</text><rect x='20' y='100' width='130' height='80' class='zone-near'/><text x='30' y='120' class='t l'>Leaf 5</text><text x='30' y='134' class='ts l'>neighbour</text><rect x='150' y='100' width='130' height='80' class='zone-near'/><text x='160' y='120' class='t l'>Leaf 6</text><text x='160' y='134' class='ts l'>neighbour</text><rect x='280' y='100' width='130' height='80' class='zone-near'/><text x='290' y='120' class='t l'>Leaf 7</text><text x='290' y='134' class='ts l'>neighbour</text><rect x='410' y='100' width='130' height='80' class='zone-far'/><text x='420' y='120' class='t l'>Leaf 8</text><text x='420' y='134' class='ts l'>far</text><circle cx='215' cy='70' r='8' class='robot-old'/><path d='M225 70L333 70' class='adv' marker-end='url(#mk-ok)'/><circle cx='345' cy='70' r='8' class='robot'/><path d='M215 80C215 160 330 160 462 160' class='ask' marker-end='url(#mk-warn)'/><circle cx='475' cy='160' r='8' class='robot'/><g class='lg'><path d='M20 208L50 208' class='adv' marker-end='url(#mk-ok)'/><text x='56' y='212'>normal roam: leaf 2 hears leaf 3’s route (higher sequence) and drops the robot at once</text><path d='M20 230L50 230' class='ask' marker-end='url(#mk-warn)'/><text x='56' y='234'>far jump: leaf 2 never hears it, so the 3 s timeout or the flush helper cleans up</text></g>
+</svg>
+      <div>
+        <h3>Side by side with design 1 (floor walk, measured)</h3>
+        <div class='wr-controls'><label>Robots <select class='dash-select' id='cmp-size' aria-label='Warehouse size'><option value='4000'>4,000</option><option value='2000'>2,000</option><option value='1000'>1,000</option></select></label></div>
+        <div class='wr-table-wrap'>
+          <table class='wr-table wr-cmp'>
+            <thead><tr><th>RT-2 routes per second</th><th class='num'>Break-before-make (design 1)</th><th class='num'>Floor neighbours + flush helper</th><th class='num'>Floor neighbours, 3 s timeout</th></tr></thead>
+            <tbody data-draw='cmp-table'></tbody>
+          </table>
+        </div>
+        <ul class='wr-list'>
+          <li><b>Break-before-make</b> keeps robot leaves at zero and the whole fabric far quieter, but needs Wi-Fi to report every disconnect.</li>
+          <li><b>Floor neighbours</b> need no reports: robot leaves carry their neighbourhood’s moves, which stops growing with the warehouse, and anchors carry the same as design 1.</li>
+          <li>Far jumps stay ambiguous for the full 3 s timeout unless the flush helper cleans them up.</li>
+        </ul>
+      </div>
+    </div>
+    <div class='wr-chart wr-small' data-draw='chart-floor' data-source='floor'></div>
+    <details class='wr-details'><summary>Every floor-walk run</summary>
+      <div class='wr-table-wrap'>
+        <table class='wr-table' data-source='floor' data-row-key='run'>
+          <thead><tr><th data-field='setting'>Setting</th><th data-field='robots' class='num'>Robots</th><th data-field='leaf_moves_per_s' class='num'>Leaf moves/s</th><th data-field='rt2_per_leaf' class='num'>RT-2/s per robot leaf</th><th data-field='rt2_per_anchor' class='num'>per anchor</th><th data-field='rt2_per_spine' class='num'>per spine</th><th data-field='rt2_fabric' class='num'>whole fabric</th><th data-field='ambiguous_p50_ms' class='num'>Ambiguous ms</th><th data-field='ambiguous_p95_ms' class='num'>worst 5% ms</th><th data-field='end_state'>End state</th></tr></thead>
+          <tbody data-draw='floor-table'></tbody>
+        </table>
+      </div>
+    </details>
+  </article>
+
   <article class='wr-design' id='d-rr-flush'>
     <div class='wr-design-head'><span class='wr-rank'>2</span><h3>Anchors as route servers + flush helper</h3></div>
     <p class='wr-how'>Same as 1, but no disconnect reports needed: a small program watching the anchors’ BMP cleans up.</p>
@@ -215,27 +250,6 @@
   </details>
 </section>
 
-<section class='wr-sec' id='connected'>
-  <h2>Option: connected leaves (floor neighbours)</h2>
-  <p class='wr-note'>Each robot leaf also hears the robots of the leaves whose access-point zones touch its own. A normal roam then cleans up the standard EVPN way: the old leaf sees the new leaf’s higher sequence number and drops the robot. Only a far jump needs the 3 s timeout or the flush helper. Floor-walk test only: robots step to neighbouring access points, and about 1 roam in 5 changes leaf.</p>
-  <div class='wr-design-body wr-wide'>
-    <svg class='wr-diag' viewBox='0 0 560 250' role='img' aria-label='A floor of 8 access-point zones, one per leaf, in two rows of four. The robot was on leaf 2. Leaves 1, 3, 5, 6 and 7 touch its zone and hear its routes; leaves 4 and 8 are far and do not. A normal roam to leaf 3 is cleaned up by the sequence number; a far jump to leaf 8 needs the 3 s timeout or the flush helper.'>
-<rect x='20' y='20' width='130' height='80' class='zone-near'/><text x='30' y='40' class='t l'>Leaf 1</text><text x='30' y='54' class='ts l'>neighbour</text><rect x='150' y='20' width='130' height='80' class='zone-home'/><text x='160' y='40' class='t l'>Leaf 2</text><text x='160' y='54' class='ts l'>robot was here</text><rect x='280' y='20' width='130' height='80' class='zone-near'/><text x='290' y='40' class='t l'>Leaf 3</text><text x='290' y='54' class='ts l'>neighbour</text><rect x='410' y='20' width='130' height='80' class='zone-far'/><text x='420' y='40' class='t l'>Leaf 4</text><text x='420' y='54' class='ts l'>far</text><rect x='20' y='100' width='130' height='80' class='zone-near'/><text x='30' y='120' class='t l'>Leaf 5</text><text x='30' y='134' class='ts l'>neighbour</text><rect x='150' y='100' width='130' height='80' class='zone-near'/><text x='160' y='120' class='t l'>Leaf 6</text><text x='160' y='134' class='ts l'>neighbour</text><rect x='280' y='100' width='130' height='80' class='zone-near'/><text x='290' y='120' class='t l'>Leaf 7</text><text x='290' y='134' class='ts l'>neighbour</text><rect x='410' y='100' width='130' height='80' class='zone-far'/><text x='420' y='120' class='t l'>Leaf 8</text><text x='420' y='134' class='ts l'>far</text><circle cx='215' cy='70' r='8' class='robot-old'/><path d='M225 70L333 70' class='adv' marker-end='url(#mk-ok)'/><circle cx='345' cy='70' r='8' class='robot'/><path d='M215 80C215 160 330 160 462 160' class='ask' marker-end='url(#mk-warn)'/><circle cx='475' cy='160' r='8' class='robot'/><g class='lg'><path d='M20 208L50 208' class='adv' marker-end='url(#mk-ok)'/><text x='56' y='212'>normal roam: leaf 2 hears leaf 3’s route (higher sequence) and drops the robot at once</text><path d='M20 230L50 230' class='ask' marker-end='url(#mk-warn)'/><text x='56' y='234'>far jump: leaf 2 never hears it, so the 3 s timeout or the flush helper cleans up</text></g>
-</svg>
-  </div>
-  <div class='wr-chart wr-small' data-draw='chart-floor' data-source='floor'></div>
-  <div class='wr-table-wrap'>
-    <table class='wr-table' data-source='floor' data-row-key='run'>
-      <thead><tr><th data-field='setting'>Setting</th><th data-field='robots' class='num'>Robots</th><th data-field='leaf_moves_per_s' class='num'>Leaf moves/s</th><th data-field='rt2_per_leaf' class='num'>RT-2/s per robot leaf</th><th data-field='rt2_per_anchor' class='num'>per anchor</th><th data-field='rt2_per_spine' class='num'>per spine</th><th data-field='ambiguous_p50_ms' class='num'>Ambiguous ms</th><th data-field='ambiguous_p95_ms' class='num'>worst 5% ms</th><th data-field='end_state'>End state</th></tr></thead>
-      <tbody data-draw='floor-table'></tbody>
-    </table>
-  </div>
-  <ul class='wr-list'>
-    <li>Robot leaves carry some load, but only their neighbourhood’s moves, so it stops growing with the warehouse.</li>
-    <li>Through spine filters, robot leaves get every neighbour route once per spine: route-server anchors halve it, and a single anchor halves it again.</li>
-    <li>Far jumps stay ambiguous for the full 3 s timeout unless the flush helper cleans them up.</li>
-  </ul>
-</section>
 
 </div>
 <script src='app.js'></script>

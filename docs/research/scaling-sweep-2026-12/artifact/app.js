@@ -357,7 +357,34 @@
   });
 
   // Connected leaves (floor neighbours), floor-walk test.
-  const FLOOR = ['floor-spine', 'rr-floor', 'rr-flush', 'rr-flush-1'];
+  const FLOOR = ['rr-anchor', 'rr-flush', 'rr-floor', 'rr-flush-1', 'floor-spine'];
+  const cmpSize = document.getElementById('cmp-size');
+  if (cmpSize) cmpSize.addEventListener('change', () => dash.draw('cmp-table'));
+  // Side by side, floor walk: one row per measure, one column per setting.
+  dash.draw('cmp-table', (el) => {
+    el.replaceChildren();
+    const d = dash.data('floor');
+    if (d.status !== 'ok') {
+      const tr = el.insertRow(); const td = tr.insertCell(); td.colSpan = 4;
+      td.textContent = d.status === 'error' ? 'This table could not load.' : ''; return;
+    }
+    const robots = +(val('cmp-size') || 4000);
+    const cols = ['rr-anchor', 'rr-flush', 'rr-floor'];
+    const MEASURES = [['Per robot leaf', 'rt2_per_leaf', fmt], ['Per anchor', 'rt2_per_anchor', fmt], ['Per spine', 'rt2_per_spine', fmt],
+      ['Whole fabric', 'rt2_fabric', fmt], ['Ambiguous time at the anchor, ms (typical)', 'ambiguous_p50_ms', fmt], ['End state', 'end_state', (v) => v]];
+    for (const [label, field, f] of MEASURES) {
+      const tr = el.insertRow();
+      const th = document.createElement('th'); th.textContent = label; tr.append(th);
+      for (const k of cols) {
+        const r = d.data.find((x) => x.key === k && x.robots === robots);
+        const td = tr.insertCell();
+        td.className = field === 'end_state' ? (r && r.end_state === 'Correct' ? 'num ok' : 'num bad') : 'num';
+        if (!r || r[field] == null) { td.textContent = '–'; continue; }
+        td.dataset.source = 'floor'; td.dataset.field = field; td.dataset.where = `key=${k}&robots=${robots}`;
+        td.textContent = f(r[field]);
+      }
+    }
+  });
   dash.draw('chart-floor', (el) => {
     const st = status('floor');
     if (st !== 'ok') return placeholder(el, st);
@@ -376,7 +403,7 @@
     el.replaceChildren();
     const d = dash.data('floor');
     if (d.status !== 'ok') {
-      const tr = el.insertRow(); const td = tr.insertCell(); td.colSpan = 9;
+      const tr = el.insertRow(); const td = tr.insertCell(); td.colSpan = 10;
       td.textContent = d.status === 'error' ? 'This table could not load.' : ''; return;
     }
     for (const r of d.data) {
@@ -384,6 +411,7 @@
       tr.dataset.key = r.run;
       const cells = [[r.setting], [fmt(r.robots), 'num'], [fmt1(r.leaf_moves_per_s), 'num'], [fmt(r.rt2_per_leaf), 'num'],
         [r.rt2_per_anchor != null ? fmt(r.rt2_per_anchor) : '–', 'num'], [r.rt2_per_spine != null ? fmt(r.rt2_per_spine) : '–', 'num'],
+        [r.rt2_fabric != null ? fmt(r.rt2_fabric) : '–', 'num'],
         [r.ambiguous_p50_ms != null ? fmt(r.ambiguous_p50_ms) : '–', 'num'], [r.ambiguous_p95_ms != null ? fmt(r.ambiguous_p95_ms) : '–', 'num'],
         [r.end_state, r.end_state === 'Correct' ? 'ok' : 'bad']];
       for (const [text, cls] of cells) { const td = tr.insertCell(); td.textContent = text; if (cls) td.className = cls; }
