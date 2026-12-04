@@ -287,13 +287,42 @@ _L2U_SENDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'l2_updat
 
 
 def _learn_ids(node, ids, workdir, tag):
-    pairs = []
-    for g, hosts in sorted(_by_group(ids).items()):
+    """Learn robots on one leaf: every group's entries in one bridge batch and one ip batch, so a wave costs
+    two commands per leaf however many groups (VNIs) the leaf carries. Same entries as _learn, per group."""
+    groups = sorted(_by_group(ids).items())
+    if len(groups) == 1 and not _L2U[0]:
+        g, hosts = groups[0]
         _learn(node, hosts, workdir, tag if g == 0 else '{}-g{}'.format(tag, g), group=g)
+        return
+    fdb_lines, neigh_lines, clear_lines, pairs = [], [], [], []
+    for g, hosts in groups:
+        port, bridge = _port(g), 'br{}'.format(1000 + g)
+        for mac, ip in hosts:
+            fdb_lines.append('fdb replace {} dev {} master dynamic\n'.format(mac, _AP_PORT.get(mac, port)))
+            _LEARN_PORT[(node, mac)] = _AP_PORT.get(mac, port)
+            # A robot that roamed without a gratuitous ARP is seen only by its MAC: no MAC+IP route.
+            if mac not in _MAC_ONLY and not _BRIDGED:
+                neigh_lines.append('neigh replace {} lladdr {} dev {} nud reachable protocol boot\n'.format(ip, mac, bridge))
+            if _L2U[0]:
+                clear_lines.append('fdb del {} dev vni{} self\n'.format(mac, 1000 + g))
         if _L2U[0]:
             macs = workdir / '{}-g{}.macs'.format(tag, g)
             macs.write_text('\n'.join(mac for mac, _ in hosts))
             pairs += ['l2u{}p'.format(g), str(macs)]
+    fdb, neigh = workdir / (tag + '.fdb'), workdir / (tag + '.neigh')
+    fdb.write_text(''.join(fdb_lines))
+    neigh.write_text(''.join(neigh_lines))
+    node.cmd_raises('bridge -batch {}'.format(fdb) + (' && ip -batch {}'.format(neigh) if neigh_lines else ''))
+    learned = time.monotonic()
+    for g, hosts in groups:
+        for mac, _ in hosts:
+            _LEARN_AT[(node, mac)] = learned
+    if clear_lines:
+        # The robot is local again: clear the VXLAN device's own entry learned from an earlier update frame
+        # (see _learn).
+        clear = workdir / (tag + '.vx-del')
+        clear.write_text(''.join(clear_lines))
+        node.cmd('bridge -force -batch {} 2>/dev/null'.format(clear))
     if pairs:
         # The access point's layer-2 update frame for each robot, once the leaf has learned it: one sender
         # per leaf for every group, so the frames do not slow the move loop.
@@ -301,8 +330,24 @@ def _learn_ids(node, ids, workdir, tag):
 
 
 def _forget_ids(node, ids, workdir, tag, fdb_only=False):
-    for g, hosts in sorted(_by_group(ids).items()):
+    """Remove robots from one leaf: every group's entries in one ip batch and one bridge batch (see
+    _learn_ids). Same entries as _forget, per group."""
+    groups = sorted(_by_group(ids).items())
+    if len(groups) == 1:
+        g, hosts = groups[0]
         _forget(node, hosts, workdir, tag if g == 0 else '{}-g{}'.format(tag, g), group=g, fdb_only=fdb_only)
+        return
+    neigh_lines, fdb_lines = [], []
+    for g, hosts in groups:
+        for mac, ip in hosts:
+            neigh_lines.append('neigh del {} dev br{}\n'.format(ip, 1000 + g))
+            fdb_lines.append('fdb del {} dev {} master\n'.format(mac, _DEPART_PORT.pop(mac, _port(g))))
+    fdb, neigh = workdir / (tag + '.fdb-del'), workdir / (tag + '.neigh-del')
+    neigh.write_text(''.join(neigh_lines))
+    fdb.write_text(''.join(fdb_lines))
+    if not fdb_only:
+        node.cmd('ip -force -batch {}'.format(neigh))
+    node.cmd('bridge -force -batch {}'.format(fdb))
 
 
 def _learn(node, hosts, workdir, tag, group=0):
