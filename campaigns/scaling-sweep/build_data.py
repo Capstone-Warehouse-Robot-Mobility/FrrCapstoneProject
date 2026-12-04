@@ -176,3 +176,31 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+
+def floor_neighbours():
+    """floor.json: the connected-leaf (floor-neighbour) settings, floor-walk test only (they need the
+    access-point floor), as measured."""
+    rows = json.load(open(HERE / 'rows.json'))
+    names = {'floor-spine': 'Neighbours via spine filters, 3 s timeout',
+             'rr-floor': 'Neighbours via route-reflector anchors, 3 s timeout',
+             'rr-flush': 'Neighbours via route-reflector anchors + flush helper',
+             'rr-flush-1': 'Same, single anchor per group'}
+    out = []
+    for r in rows:
+        if r['pattern'] != 'walk' or r['design'] not in names:
+            continue
+        a = r.get('bmp_anchor') or {}
+        out.append(dict(run=r['run'], key=r['design'], setting=names[r['design']], order=list(names).index(r['design']),
+                        robots=r['robots'], leaf_moves_per_s=r['leaf_moves_per_s'], roams_per_s=r['roams_per_s'],
+                        rt2_per_leaf=r.get('leaf_rt2_avg'), rt2_per_leaf_max=r.get('leaf_rt2_max'),
+                        rt2_per_anchor=r.get('anchor_rt2_avg'), rt2_per_spine=r.get('spine_rt2_avg'),
+                        ambiguous_p50_ms=a.get('tied_p50_ms'), ambiguous_p95_ms=a.get('tied_p95_ms'),
+                        end_state='Correct' if r.get('final_all_correct') else 'Wrong at end'))
+    out.sort(key=lambda x: (x['order'], x['robots']))
+    json.dump(out, open(HERE / 'floor.json', 'w'), indent=1)
+    print(len(out), 'floor-neighbour rows')
+
+
+if __name__ == '__main__':
+    floor_neighbours()

@@ -1,0 +1,31 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 560 250' width='840' height='375'><rect width='100%' height='100%' fill='#fff'/><style>
+text{font-family:DejaVu Sans,Helvetica,Arial,sans-serif}
+.n-spine{fill:#fff;stroke:#777;stroke-dasharray:4 3;stroke-width:1.5}.n-spine2{fill:#fff;stroke:#777;stroke-width:1.5}
+.n-leaf{fill:#fff;stroke:#222;stroke-width:1.5}.n-anchor{fill:#eef7f0;stroke:#2e8b57;stroke-width:2.5}
+.n-ctl{fill:#f4f4f4;stroke:#222;stroke-dasharray:2 2;stroke-width:1.5}.n-ap{fill:#fff;stroke:#777;stroke-width:1.5}
+.n-helper{fill:#fff7ea;stroke:#d08000;stroke-width:2.5}.n-plane{fill:none;stroke:#ccc;stroke-width:2}
+.t{font-size:13px;text-anchor:middle;fill:#222;font-weight:600}.ts{font-size:11px;text-anchor:middle;fill:#666}
+.warn-t{fill:#d08000}.bad-t{fill:#c0392b;font-size:14px}
+.cable path,.cable-s{stroke:#ccc;stroke-width:1.5;fill:none}.sess{stroke:#777;stroke-width:1.5;stroke-dasharray:2 4;fill:none}
+.adv{stroke:#2e8b57;stroke-width:2.5;fill:none}.wd{stroke:#c0392b;stroke-width:2.5;fill:none;stroke-dasharray:6 3}
+.info,.roam{stroke:#222;stroke-width:1.8;fill:none}.roam{stroke-dasharray:6 4}
+.ask{stroke:#d08000;stroke-width:2;fill:none;stroke-dasharray:3 3}.blocked{stroke:#c0392b;stroke-width:1.5;stroke-dasharray:2 3}
+.robot{fill:#2e8b57}.robot-old{fill:#fff;stroke:#777;stroke-width:1.5;stroke-dasharray:2 2}
+.badge circle{fill:#222}.badge text{fill:#fff;font-size:12px;text-anchor:middle;font-weight:600}.lg text{font-size:11px;fill:#666}
+.mk-ok{fill:#2e8b57}.mk-bad{fill:#c0392b}.mk-info{fill:#222}.mk-warn{fill:#d08000}
+.gA-chip{fill:rgba(59,130,246,.16);stroke:#3b82f6;stroke-width:1.2}.gB-chip{fill:rgba(224,138,0,.16);stroke:#e08a00;stroke-width:1.2}
+.gA-box{fill:rgba(59,130,246,.06);stroke:#3b82f6;stroke-width:2}.gB-box{fill:rgba(224,138,0,.06);stroke:#e08a00;stroke-width:2}
+.gA-t{fill:#3b82f6}.gB-t{fill:#c77700}.robot-a{fill:#3b82f6}.robot-b{fill:#e08a00}.robot-old-a{fill:#fff;stroke:#3b82f6;stroke-width:1.5;stroke-dasharray:2 2}
+.zone-home{fill:rgba(46,139,87,.2);stroke:#2e8b57;stroke-width:2}.zone-near{fill:rgba(46,139,87,.07);stroke:#2e8b57;stroke-width:1.2;stroke-dasharray:4 3}
+.zone-far{fill:#f4f4f4;stroke:#ccc;stroke-width:1.2}
+.cable-l{stroke:#ccc;stroke-width:1.5;fill:none}
+.n-pair{fill:#f6fbf8;stroke:#2e8b57;stroke-width:1.5;stroke-dasharray:4 3}
+.l{text-anchor:start}
+</style><defs>
+<marker id='mk-ok' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' class='mk-ok'/></marker>
+<marker id='mk-bad' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' class='mk-bad'/></marker>
+<marker id='mk-info' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' class='mk-info'/></marker>
+<marker id='mk-warn' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' class='mk-warn'/></marker>
+</defs>
+<rect x='20' y='20' width='130' height='80' class='zone-near'/><text x='30' y='40' class='t l'>Leaf 1</text><text x='30' y='54' class='ts l'>neighbour</text><rect x='150' y='20' width='130' height='80' class='zone-home'/><text x='160' y='40' class='t l'>Leaf 2</text><text x='160' y='54' class='ts l'>robot was here</text><rect x='280' y='20' width='130' height='80' class='zone-near'/><text x='290' y='40' class='t l'>Leaf 3</text><text x='290' y='54' class='ts l'>neighbour</text><rect x='410' y='20' width='130' height='80' class='zone-far'/><text x='420' y='40' class='t l'>Leaf 4</text><text x='420' y='54' class='ts l'>far</text><rect x='20' y='100' width='130' height='80' class='zone-near'/><text x='30' y='120' class='t l'>Leaf 5</text><text x='30' y='134' class='ts l'>neighbour</text><rect x='150' y='100' width='130' height='80' class='zone-near'/><text x='160' y='120' class='t l'>Leaf 6</text><text x='160' y='134' class='ts l'>neighbour</text><rect x='280' y='100' width='130' height='80' class='zone-near'/><text x='290' y='120' class='t l'>Leaf 7</text><text x='290' y='134' class='ts l'>neighbour</text><rect x='410' y='100' width='130' height='80' class='zone-far'/><text x='420' y='120' class='t l'>Leaf 8</text><text x='420' y='134' class='ts l'>far</text><circle cx='215' cy='70' r='8' class='robot-old'/><path d='M225 70L333 70' class='adv' marker-end='url(#mk-ok)'/><circle cx='345' cy='70' r='8' class='robot'/><path d='M215 80C215 160 330 160 462 160' class='ask' marker-end='url(#mk-warn)'/><circle cx='475' cy='160' r='8' class='robot'/><g class='lg'><path d='M20 208L50 208' class='adv' marker-end='url(#mk-ok)'/><text x='56' y='212'>normal roam: leaf 2 hears leaf 3’s route (higher sequence) and drops the robot at once</text><path d='M20 230L50 230' class='ask' marker-end='url(#mk-warn)'/><text x='56' y='234'>far jump: leaf 2 never hears it, so the 3 s timeout or the flush helper cleans up</text></g>
+</svg>

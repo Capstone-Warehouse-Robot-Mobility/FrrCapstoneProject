@@ -50,6 +50,12 @@
       hide() { tt.hidden = true; },
     };
   }
+  // Keep only ticks at least 16 px from the last kept one, so tick labels never collide on a squeezed log axis.
+  function spaced(ticks, y) {
+    const out = [];
+    for (const t of ticks) if (!out.length || Math.abs(y(t) - y(out[out.length - 1])) >= 16) out.push(t);
+    return out;
+  }
   function legend(el, items, note) {
     const lg = document.createElement('div');
     lg.className = 'wr-legend';
@@ -76,7 +82,7 @@
     const y = d3.scaleSymlog().constant(10).domain([0, ymax * 1.15]).range([H - M.b, M.t]);
     const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H)
       .attr('role', 'img').attr('aria-label', cfg.aria || 'chart');
-    const yt = (cfg.yTicks || [0, 10, 100, 1e3, 1e4, 1e5, 1e6]).filter((v) => v <= ymax * 1.15);
+    const yt = spaced((cfg.yTicks || [0, 10, 100, 1e3, 1e4, 1e5, 1e6]).filter((v) => v <= ymax * 1.15), y);
     svg.append('g').attr('class', 'grid').selectAll('line').data(yt).join('line')
       .attr('x1', M.l).attr('x2', W - M.r).attr('y1', (d) => y(d)).attr('y2', (d) => y(d));
     svg.append('g').attr('class', 'ax').attr('transform', `translate(0,${H - M.b})`)
@@ -87,7 +93,6 @@
     if (cfg.yLabel) svg.append('text').attr('x', M.l + 4).attr('y', 12).text(cfg.yLabel);
     if (cfg.limit) {
       svg.append('line').attr('class', 'limit').attr('x1', M.l).attr('x2', W - M.r).attr('y1', y(LIMIT)).attr('y2', y(LIMIT));
-      svg.append('text').attr('class', 'limit-label').attr('x', W - M.r).attr('y', y(LIMIT) - 5).attr('text-anchor', 'end').text('router limit 25,000/s');
     }
     const tip = tooltip(el);
     for (const s of cfg.series) {
@@ -104,6 +109,7 @@
     }
     const seen = new Set(), items = [];
     for (const s of cfg.series) if (!seen.has(s.name)) { seen.add(s.name); items.push({name: s.name, color: s.color}); }
+    if (cfg.limit) items.push({name: 'router limit 25,000/s', color: 'var(--cds-chart-status-critical)'});
     legend(el, items, cfg.note);
   }
 
@@ -119,7 +125,7 @@
     const y = cfg.linear ? d3.scaleLinear().domain([0, ymax * 1.12]).range([H - M.b, M.t]).nice()
       : d3.scaleSymlog().constant(10).domain([0, ymax * 1.15]).range([H - M.b, M.t]);
     const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('role', 'img').attr('aria-label', cfg.aria || 'chart');
-    const yt = cfg.linear ? y.ticks(5) : [0, 10, 100, 1e3, 1e4, 1e5, 1e6].filter((v) => v <= ymax * 1.15);
+    const yt = cfg.linear ? y.ticks(5) : spaced([0, 10, 100, 1e3, 1e4, 1e5, 1e6].filter((v) => v <= ymax * 1.15), y);
     svg.append('g').attr('class', 'grid').selectAll('line').data(yt).join('line').attr('x1', M.l).attr('x2', W - M.r).attr('y1', (d) => y(d)).attr('y2', (d) => y(d));
     svg.append('g').attr('class', 'ax').attr('transform', `translate(0,${H - M.b})`).call(d3.axisBottom(x0).tickSizeOuter(0));
     svg.append('g').attr('class', 'ax').attr('transform', `translate(${M.l},0)`).call(d3.axisLeft(y).tickValues(yt).tickFormat(short).tickSizeOuter(0));
@@ -127,7 +133,6 @@
     if (cfg.yLabel) svg.append('text').attr('x', M.l + 4).attr('y', 12).text(cfg.yLabel);
     if (cfg.limit) {
       svg.append('line').attr('class', 'limit').attr('x1', M.l).attr('x2', W - M.r).attr('y1', y(LIMIT)).attr('y2', y(LIMIT));
-      svg.append('text').attr('class', 'limit-label').attr('x', W - M.r).attr('y', y(LIMIT) - 5).attr('text-anchor', 'end').text('router limit 25,000/s');
     }
     const tip = tooltip(el);
     const gcol = Object.fromEntries(cfg.groups.map((g) => [g.key, g.color]));
@@ -141,7 +146,8 @@
         .attr('x', (v) => x0(v.cat) + x1(v.group) + x1.bandwidth() / 2).attr('y', (v) => y(Math.max(0, v.y)) - 4)
         .attr('text-anchor', 'middle').text((v) => v.label);
     }
-    legend(el, cfg.groups.map((g) => ({name: g.name, color: g.color, box: true})), cfg.note);
+    legend(el, cfg.groups.map((g) => ({name: g.name, color: g.color, box: true}))
+      .concat(cfg.limit ? [{name: 'router limit 25,000/s', color: 'var(--cds-chart-status-critical)'}] : []), cfg.note);
   }
 
   const proj = (robots, key, router) => {
@@ -328,7 +334,7 @@
     const groups = designs.map((d, i) => ({key: d, name: d, color: i === 0 ? color('rr-anchor') : color('anchor')}));
     const values = rows.map((r) => ({cat: String(r.groups), group: r.design, y: r.rt2_per_anchor, label: short(r.rt2_per_anchor),
       tip: `${r.groups} groups (${r.anchors} anchors, ${fmt(r.robots_per_group)} robots each), ${r.design}: ${fmt(r.rt2_per_anchor)}/s per anchor, ${fmt1(r.share_of_limit_pct)}% of the limit`}));
-    barChart(el, {categories: cats.map(String), groups, values, limit: true, labels: false, yLabel: 'RT-2 per anchor per second (log scale)',
+    barChart(el, {categories: cats.map(String), groups, values, limit: true, limitAt: 'right', labels: false, yLabel: 'RT-2 per anchor per second (log scale)',
       xLabel: 'anchor groups (anchor pairs) at 50,000 robots', aria: 'RT-2 per anchor per second at 50,000 robots against the number of anchor groups'});
   });
 
@@ -346,6 +352,40 @@
       const cells = [[r.anchors], [fmt(r.robots), 'num'], [fmt(r.leaf_agents), 'num'], [fmt1(r.agent_cpu_pct), 'num'],
         [fmt1(r.agent_mb), 'num'], [r.extra_test_cpu_pct != null ? fmt1(r.extra_test_cpu_pct) : '–', 'num'], [fmt(r.drops), 'num'],
         [fmt(r.wrong_drops), 'num'], [fmt1(r.delay_p50_ms), 'num'], [fmt1(r.delay_p90_ms), 'num']];
+      for (const [text, cls] of cells) { const td = tr.insertCell(); td.textContent = text; if (cls) td.className = cls; }
+    }
+  });
+
+  // Connected leaves (floor neighbours), floor-walk test.
+  const FLOOR = ['floor-spine', 'rr-floor', 'rr-flush', 'rr-flush-1'];
+  dash.draw('chart-floor', (el) => {
+    const st = status('floor');
+    if (st !== 'ok') return placeholder(el, st);
+    const rows = dash.data('floor').data;
+    const series = FLOOR.map((k, i) => {
+      const rs = rows.filter((r) => r.key === k && r.rt2_per_leaf != null);
+      const name = rs.length ? rs[0].setting : k;
+      return {name, color: dash.colors[(i + 2) % dash.colors.length],
+        pts: rs.map((r) => ({x: r.robots, y: r.rt2_per_leaf, bad: r.end_state !== 'Correct',
+          tip: `${name} at ${sizeLabel(r.robots)}: ${fmt(r.rt2_per_leaf)}/s per robot leaf, ${fmt(r.rt2_per_anchor)}/s per anchor · ${r.end_state}`}))};
+    }).filter((s) => s.pts.length);
+    lineChart(el, {series, height: 250, xDomain: [850, 5000], xTicks: [1000, 2000, 4000], yTicks: [0, 10, 100, 1e3],
+      yLabel: 'RT-2/s per robot leaf, floor walk (log scale)', aria: 'RT-2 per robot leaf per second for the connected-leaf settings, floor walk'});
+  });
+  dash.draw('floor-table', (el) => {
+    el.replaceChildren();
+    const d = dash.data('floor');
+    if (d.status !== 'ok') {
+      const tr = el.insertRow(); const td = tr.insertCell(); td.colSpan = 9;
+      td.textContent = d.status === 'error' ? 'This table could not load.' : ''; return;
+    }
+    for (const r of d.data) {
+      const tr = el.insertRow();
+      tr.dataset.key = r.run;
+      const cells = [[r.setting], [fmt(r.robots), 'num'], [fmt1(r.leaf_moves_per_s), 'num'], [fmt(r.rt2_per_leaf), 'num'],
+        [r.rt2_per_anchor != null ? fmt(r.rt2_per_anchor) : '–', 'num'], [r.rt2_per_spine != null ? fmt(r.rt2_per_spine) : '–', 'num'],
+        [r.ambiguous_p50_ms != null ? fmt(r.ambiguous_p50_ms) : '–', 'num'], [r.ambiguous_p95_ms != null ? fmt(r.ambiguous_p95_ms) : '–', 'num'],
+        [r.end_state, r.end_state === 'Correct' ? 'ok' : 'bad']];
       for (const [text, cls] of cells) { const td = tr.insertCell(); td.textContent = text; if (cls) td.className = cls; }
     }
   });

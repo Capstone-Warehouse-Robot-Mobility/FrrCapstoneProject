@@ -15,6 +15,7 @@ anchor and none on robot leaves or spines.
 | 3 | Anchor groups, anchors via spine filters, break-before-make | [design-3-spine-filtered-anchors.svg](design-3-spine-filtered-anchors.svg) |
 | 4 | Multi-plane | [design-4-multi-plane.svg](design-4-multi-plane.svg) |
 | – | Plain EVPN (today) | [reference-plain-evpn.svg](reference-plain-evpn.svg) |
+| Option | Connected leaves (floor neighbours), floor-walk test | [option-connected-leaves.svg](option-connected-leaves.svg) |
 
 ## How it was tested
 
@@ -37,6 +38,7 @@ anchor and none on robot leaves or spines.
 | `projection.json` | RT-2 per router, 1k to 50k, from the measured cost per move (code inside) |
 | `groups50k.json` | RT-2 per anchor at 50,000 robots for 1 to 50 anchor groups |
 | `helper.json`, `helper-cost.json` | flush helper CPU, memory and delay per run |
+| `floor.json` | connected-leaf (floor-neighbour) runs, floor-walk test |
 
 Raw run directories (BMP captures, about 13 GB) stay in the lab container under `/tmp/capstone-inject`.
 
