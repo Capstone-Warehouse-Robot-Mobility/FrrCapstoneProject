@@ -63,6 +63,7 @@
       <div>
         <ol class='wr-steps'><li>Robot moves; leaf 1 is not told.</li><li>Leaf 3 advertises it to the anchors.</li><li>Anchors mirror routes to the helper (BMP).</li><li>Helper asks both leaves who saw the robot last.</li><li>Helper tells leaf 1 to drop it.</li></ol>
         <p class='wr-pro'><b>Good:</b> works without Wi-Fi reports; same load as 1; no FRR changes.</p><p class='wr-con'><b>Watch out:</b> extra program; gets slower as the fabric grows, so run one per group.</p>
+        <p class='wr-cost'><b>Cost (measured):</b> about 11 MB and under 1% of a core per leaf agent, plus 1–2% of a core for the helper. Each flush is about 9 ms of real work (ask both leaves, then drop). The rest of its delay, 20 ms at 1,000 robots up to about 290 ms at 8,000, is this helper reading BMP files and queueing: one Python thread served the whole fabric on a shared 8-core lab VM. One helper per group keeps every helper near the 1,000-robot figure. <a href='#helper'>Breakdown</a></p>
         <dl class='wr-kv' data-draw='kv-rr-flush' data-source='projection'></dl>
       </div>
     </div>
@@ -186,10 +187,10 @@
 
 <section class='wr-sec' id='helper'>
   <h2>Flush helper cost</h2>
-  <p class='wr-note'>CPU is a share of one core. Delay: new route at the anchor until the old leaf drops the robot.</p>
+  <p class='wr-note'>CPU is a share of one core. Delay: new route at the anchor until the old leaf drops the robot, typical (p50), split into the real work (ask both leaves, then drop), which stays about 9 ms at every size, and the helper reading BMP and queueing, which grows because one helper served the whole fabric on a shared 8-core lab VM.</p>
   <div class='wr-table-wrap'>
     <table class='wr-table' data-source='helper' data-row-key='robots,test,anchors'>
-      <thead><tr><th data-field='anchors'>Anchors</th><th data-field='robots' class='num'>Robots</th><th data-field='leaf_agents' class='num'>Leaf agents</th><th data-field='agent_cpu_pct' class='num'>Agents CPU %</th><th data-field='agent_mb' class='num'>Agents MB</th><th data-field='extra_test_cpu_pct' class='num'>Helper CPU %</th><th data-field='drops' class='num'>Drops</th><th data-field='wrong_drops' class='num'>Wrong</th><th data-field='delay_p50_ms' class='num'>Delay ms</th><th data-field='delay_p90_ms' class='num'>worst 10% ms</th></tr></thead>
+      <thead><tr><th data-field='anchors'>Anchors</th><th data-field='robots' class='num'>Robots</th><th data-field='leaf_agents' class='num'>Leaf agents</th><th data-field='agent_cpu_pct' class='num'>Agents CPU %</th><th data-field='agent_mb' class='num'>Agents MB</th><th data-field='extra_test_cpu_pct' class='num'>Helper CPU %</th><th data-field='drops' class='num'>Drops</th><th data-field='wrong_drops' class='num'>Wrong</th><th data-field='delay_p50_ms' class='num'>Delay ms</th><th data-field='work_ms' class='num'>real work ms</th><th data-field='read_ms' class='num'>reading BMP ms</th><th data-field='queue_ms' class='num'>queueing ms</th></tr></thead>
       <tbody data-draw='helper-table'></tbody>
     </table>
   </div>

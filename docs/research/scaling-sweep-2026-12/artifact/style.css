@@ -39,6 +39,8 @@
 .wr-design-body p { margin: 0 0 var(--cds-gap-sm); font-size: var(--cds-font-size-caption); line-height: 1.55; }
 .wr-pro b { color: var(--color-ok); }
 .wr-con b { color: var(--color-warn); }
+.wr-cost { background: var(--color-bg); border-left: 3px solid var(--color-warn); padding: var(--cds-pad-xs) var(--cds-pad-sm); }
+.wr-cost b { color: var(--color-fg); }
 .wr-defs { position: absolute; width: 0; height: 0; }
 .wr-how { font-size: var(--cds-font-size-body); margin: 0 0 var(--cds-gap-sm); }
 .wr-facts { margin: 0; padding-left: 1.2em; font-size: var(--cds-font-size-caption); line-height: 1.6; }

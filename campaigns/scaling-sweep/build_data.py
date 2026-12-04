@@ -166,7 +166,13 @@ def main():
                           agent_mb=h['agent_rss_mb'],
                           extra_test_cpu_pct=round(100 * (h['test_cpu_s'] - base['test_cpu_s']) / h['seconds'], 1) if base else None,
                           drops=h['flush'].get('drops'), wrong_drops=h['flush'].get('wrong_drops'),
-                          delay_p50_ms=d['p50'], delay_p90_ms=d['p90'], delay_p99_ms=d['p99']))
+                          delay_p50_ms=d['p50'], delay_p90_ms=d['p90'], delay_p99_ms=d['p99'],
+                          # where the typical (p50) delay goes: real work (ask both leaves, drop) vs the helper itself
+                          work_ms=round(h['delay_ms']['check_ms']['p50'] + h['delay_ms']['drop_ms']['p50'], 1),
+                          check_ms=h['delay_ms']['check_ms']['p50'], drop_ms=h['delay_ms']['drop_ms']['p50'],
+                          read_ms=h['delay_ms']['read_ms']['p50'],
+                          queue_ms=round(max(0, d['p50'] - h['delay_ms']['read_ms']['p50'] - h['delay_ms']['check_ms']['p50']
+                                             - h['delay_ms']['drop_ms']['p50'] - (h['delay_ms']['bmp_ms'] or {}).get('p50', 0)), 1)))
     hrows.sort(key=lambda x: (x['test'], x['anchors'], x['robots']))
     json.dump(dict(rows=hrows, meta=[dict(label='Source', value='procmon.jsonl (/proc every 2 s) and bmp_flush.json per run')]),
               open(HERE / 'helper.json', 'w'), indent=1)

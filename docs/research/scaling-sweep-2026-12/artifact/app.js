@@ -343,7 +343,7 @@
     el.replaceChildren();
     const d = dash.data('helper');
     if (d.status !== 'ok') {
-      const tr = el.insertRow(); const td = tr.insertCell(); td.colSpan = 10;
+      const tr = el.insertRow(); const td = tr.insertCell(); td.colSpan = 12;
       td.textContent = d.status === 'error' ? 'The helper table could not load.' : ''; return;
     }
     for (const r of d.data) {
@@ -351,7 +351,7 @@
       tr.dataset.key = [r.robots, r.test, r.anchors].map(encodeURIComponent).join(',');
       const cells = [[r.anchors], [fmt(r.robots), 'num'], [fmt(r.leaf_agents), 'num'], [fmt1(r.agent_cpu_pct), 'num'],
         [fmt1(r.agent_mb), 'num'], [r.extra_test_cpu_pct != null ? fmt1(r.extra_test_cpu_pct) : '–', 'num'], [fmt(r.drops), 'num'],
-        [fmt(r.wrong_drops), 'num'], [fmt1(r.delay_p50_ms), 'num'], [fmt1(r.delay_p90_ms), 'num']];
+        [fmt(r.wrong_drops), 'num'], [fmt1(r.delay_p50_ms), 'num'], [fmt1(r.work_ms), 'num'], [fmt1(r.read_ms), 'num'], [fmt1(r.queue_ms), 'num']];
       for (const [text, cls] of cells) { const td = tr.insertCell(); td.textContent = text; if (cls) td.className = cls; }
     }
   });
