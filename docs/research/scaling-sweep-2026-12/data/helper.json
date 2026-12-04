@@ -1,0 +1,108 @@
+{
+ "rows": [
+  {
+   "robots": 1000,
+   "test": "Leaf hop",
+   "anchors": "pair",
+   "leaf_agents": 4,
+   "agent_cpu_pct": 1.2,
+   "agent_mb": 43.6,
+   "extra_test_cpu_pct": 0.9,
+   "drops": 5996,
+   "wrong_drops": 0,
+   "delay_p50_ms": 30.5,
+   "delay_p90_ms": 41.3,
+   "delay_p99_ms": 128.9
+  },
+  {
+   "robots": 2000,
+   "test": "Leaf hop",
+   "anchors": "pair",
+   "leaf_agents": 8,
+   "agent_cpu_pct": 3.7,
+   "agent_mb": 87.3,
+   "extra_test_cpu_pct": 1.5,
+   "drops": 12000,
+   "wrong_drops": 0,
+   "delay_p50_ms": 66.3,
+   "delay_p90_ms": 86.9,
+   "delay_p99_ms": 191.9
+  },
+  {
+   "robots": 4000,
+   "test": "Leaf hop",
+   "anchors": "pair",
+   "leaf_agents": 16,
+   "agent_cpu_pct": 10.7,
+   "agent_mb": 176.3,
+   "extra_test_cpu_pct": 2.4,
+   "drops": 24000,
+   "wrong_drops": 0,
+   "delay_p50_ms": 131.7,
+   "delay_p90_ms": 183.6,
+   "delay_p99_ms": 295.9
+  },
+  {
+   "robots": 1000,
+   "test": "Leaf hop",
+   "anchors": "single",
+   "leaf_agents": 4,
+   "agent_cpu_pct": 1.2,
+   "agent_mb": 43.4,
+   "extra_test_cpu_pct": 0.4,
+   "drops": 6000,
+   "wrong_drops": 0,
+   "delay_p50_ms": 28.4,
+   "delay_p90_ms": 38.4,
+   "delay_p99_ms": 105.6
+  },
+  {
+   "robots": 2000,
+   "test": "Leaf hop",
+   "anchors": "single",
+   "leaf_agents": 8,
+   "agent_cpu_pct": 3.8,
+   "agent_mb": 88.1,
+   "extra_test_cpu_pct": 0.5,
+   "drops": 12000,
+   "wrong_drops": 0,
+   "delay_p50_ms": 62.3,
+   "delay_p90_ms": 81.5,
+   "delay_p99_ms": 179.7
+  },
+  {
+   "robots": 4000,
+   "test": "Leaf hop",
+   "anchors": "single",
+   "leaf_agents": 16,
+   "agent_cpu_pct": 11.0,
+   "agent_mb": 176.4,
+   "extra_test_cpu_pct": 0.0,
+   "drops": 24000,
+   "wrong_drops": 0,
+   "delay_p50_ms": 128.6,
+   "delay_p90_ms": 170.4,
+   "delay_p99_ms": 307.3
+  },
+  {
+   "robots": 8000,
+   "test": "Leaf hop",
+   "anchors": "single",
+   "leaf_agents": 32,
+   "agent_cpu_pct": 10.3,
+   "agent_mb": 349.2,
+   "extra_test_cpu_pct": null,
+   "drops": 48000,
+   "wrong_drops": 0,
+   "delay_p50_ms": 303.0,
+   "delay_p90_ms": 414.0,
+   "delay_p99_ms": 783.0
+  }
+ ],
+ "meta": [
+  {
+   "label": "Source",
+   "value": "procmon.jsonl (/proc every 2 s) and bmp_flush.json per run"
+  }
+ ]
+}

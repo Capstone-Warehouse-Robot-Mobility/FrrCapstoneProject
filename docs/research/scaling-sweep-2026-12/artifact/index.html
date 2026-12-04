@@ -1,0 +1,311 @@
+<meta name='dash-one-writer'>
+<meta name='dash-form' content='freeform'>
+<link rel='stylesheet' href='style.css'>
+<div class='wr'>
+<svg class='wr-defs' width='0' height='0' aria-hidden='true'><defs>
+<marker id='mk-ok' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' class='mk-ok'/></marker>
+<marker id='mk-bad' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' class='mk-bad'/></marker>
+<marker id='mk-info' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' class='mk-info'/></marker>
+<marker id='mk-warn' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' class='mk-warn'/></marker>
+</defs></svg>
+
+<header class='wr-head' id='top'>
+  <h1 class='wr-title'>Warehouse robots: which design keeps routers under the limit</h1>
+  <p class='wr-lede'>At 50,000 robots, plain EVPN needs <b data-draw='head-plain' data-source='projection' data-field='rt2_per_s' data-where='robots=50000&amp;key=plain&amp;test=Leaf hop&amp;router=Robot leaf' class='dash-skeleton'>—</b> RT-2 routes per second on every leaf. Anchor groups need <b data-draw='head-best' data-source='projection' data-field='rt2_per_s' data-where='robots=50000&amp;key=rr-anchor&amp;test=Leaf hop&amp;router=Anchor' class='dash-skeleton'>—</b> per anchor and none on robot leaves. A router handles about 25,000.</p>
+  <nav class='wr-nav'>
+    <a href='#problem'>Problem</a><a href='#designs'>Best 4 designs</a><a href='#side'>Side by side</a><a href='#matrix'>All results</a><a href='#perdesign'>Per design</a><a href='#stale'>Stale routes</a><a href='#ratios'>Routers used</a><a href='#groups'>50k robots</a><a href='#helper'>Helper cost</a><a href='#reco'>Recommendation</a>
+  </nav>
+</header>
+
+<section class='wr-sec' id='how'>
+  <h2>How it was tested</h2>
+  <ul class='wr-facts'>
+    <li><b>Sizes:</b> 1k, 2k, 4k, 8k robots on real FRR routers; 16k and 50k projected.</li>
+    <li><b>Ratios:</b> 10 robots per access point, 25 access points per leaf, 4 leaves per spine, 1 anchor group per 1,000 robots.</li>
+    <li><b>Moves:</b> every robot moves 6 times a minute, always to a different leaf (worst case). Same moves in every run.</li>
+    <li><b>Measured:</b> RT-2 per router from BMP; stale routes by replaying BMP; every robot checked at the end.</li>
+  </ul>
+</section>
+
+<section class='wr-sec' id='problem'>
+  <h2>The problem</h2>
+  <p class='wr-note'>Plain EVPN: every leaf gets every move from every spine, so load grows with the square of the warehouse. Dots: lab runs. Dashed: projection. Log scale.</p>
+  <div class='wr-chart' data-draw='chart-problem' data-source='projection runs'></div>
+</section>
+
+<section class='wr-sec' id='designs'>
+  <h2>The best 4 designs</h2>
+  <p class='wr-note'>The anchor is the leaf next to the fleet controller. Each drawing shows one robot moving from robot leaf 1 to robot leaf 3.</p>
+
+  <article class='wr-design' id='d-rr-anchor'>
+    <div class='wr-design-head'><span class='wr-rank'>1</span><h3>Anchor groups, anchors as route reflectors, break-before-make</h3></div>
+    <p class='wr-how'>Only the anchors track robots. Robot leaves send robot routes straight to their group’s anchors; spines carry no robot routes.</p>
+    <div class='wr-design-body'>
+      <svg class='wr-diag' viewBox='0 0 640 350' role='img' aria-label='Robot leaves 1 to 3 cabled to spines 1 and 2, which carry IP only. Anchors A and B, the group 1 anchor pair, connect to the fleet controller. Robot leaves have BGP EVPN sessions straight to the anchors. Step 1: robot leaf 1 withdraws the robot when Wi-Fi reports it left. Step 2: robot leaf 3 advertises it to both anchors. Step 3: controller traffic goes straight to robot leaf 3.'>
+        <g class='cable'><path d='M95 130L250 48M95 130L390 48M245 130L250 48M245 130L390 48M395 130L250 48M395 130L390 48M500 117L300 40M500 177L440 40M95 164L95 200M245 164L245 200M395 164L395 200M560 194L560 228'/></g>
+        <rect x='200' y='14' width='100' height='34' rx='5' class='n-spine'/><text x='250' y='30' class='t'>Spine 1</text><text x='250' y='43' class='ts'>IP only</text>
+        <rect x='340' y='14' width='100' height='34' rx='5' class='n-spine'/><text x='390' y='30' class='t'>Spine 2</text><text x='390' y='43' class='ts'>IP only</text>
+        <rect x='40' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='95' y='152' class='t'>Robot leaf 1</text>
+        <rect x='190' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='245' y='152' class='t'>Robot leaf 2</text>
+        <rect x='340' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='395' y='152' class='t'>Robot leaf 3</text>
+        <text x='560' y='92' class='ts'>Anchor pair, group 1</text>
+        <rect x='500' y='100' width='120' height='34' rx='5' class='n-anchor'/><text x='560' y='122' class='t'>Anchor A</text>
+        <rect x='500' y='160' width='120' height='34' rx='5' class='n-anchor'/><text x='560' y='182' class='t'>Anchor B</text>
+        <rect x='500' y='228' width='120' height='34' rx='5' class='n-ctl'/><text x='560' y='250' class='t'>Fleet controller</text>
+        <rect x='70' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='95' y='216' class='ts'>AP</text>
+        <rect x='220' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='245' y='216' class='ts'>AP</text>
+        <rect x='370' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='395' y='216' class='ts'>AP</text>
+        <circle cx='95' cy='250' r='8' class='robot-old'/><text x='95' y='274' class='ts'>robot was here</text>
+        <circle cx='395' cy='250' r='8' class='robot'/><text x='395' y='274' class='ts'>robot now</text>
+        <path d='M107 250L381 250' class='roam' marker-end='url(#mk-info)'/><text x='245' y='244' class='ts'>robot roams to another leaf</text>
+        <path d='M150 136C280 70 420 80 500 110M450 136C470 120 485 115 500 114M450 150C470 160 485 168 500 172' class='sess'/>
+        <path d='M150 158C300 196 420 196 497 182' class='wd' marker-end='url(#mk-bad)'/>
+        <path d='M452 140L497 120' class='adv' marker-end='url(#mk-ok)'/><path d='M452 158L497 172' class='adv' marker-end='url(#mk-ok)'/>
+        <path d='M500 250C450 250 420 210 405 168' class='info' marker-end='url(#mk-info)'/>
+        <g class='badge'><circle cx='30' cy='122' r='11'/><text x='30' y='126'>1</text><circle cx='470' cy='100' r='11'/><text x='470' y='104'>2</text><circle cx='440' cy='245' r='11'/><text x='440' y='249'>3</text></g>
+        <g class='lg'><path d='M20 310L50 310' class='cable-s'/><text x='56' y='314'>cable</text><path d='M110 310L140 310' class='sess'/><text x='146' y='314'>BGP EVPN session (over the spines)</text><path d='M340 310L370 310' class='adv' marker-end='url(#mk-ok)'/><text x='376' y='314'>new robot route</text><path d='M480 310L510 310' class='wd' marker-end='url(#mk-bad)'/><text x='516' y='314'>withdrawal</text></g>
+      </svg>
+      <div>
+        <ol class='wr-steps'><li>Wi-Fi reports the robot left: leaf 1 withdraws it.</li><li>Leaf 3 advertises it to anchors A and B.</li><li>Controller traffic now goes to leaf 3.</li></ol>
+        <p class='wr-pro'><b>Good:</b> nothing on robot leaves or spines; anchor load fixed by group size; standard BGP.</p><p class='wr-con'><b>Watch out:</b> needs Wi-Fi disconnect reports, plus a backstop for missed ones.</p>
+        <dl class='wr-kv' data-draw='kv-rr-anchor' data-source='projection'></dl>
+      </div>
+    </div>
+  </article>
+
+  <article class='wr-design' id='d-rr-flush'>
+    <div class='wr-design-head'><span class='wr-rank'>2</span><h3>Anchors as route reflectors + flush helper</h3></div>
+    <p class='wr-how'>Same as 1, but no disconnect reports needed: a small program watching the anchors’ BMP cleans up.</p>
+    <div class='wr-design-body'>
+      <svg class='wr-diag' viewBox='0 0 640 350' role='img' aria-label='Same fabric as design 1 plus a flush helper. Step 1: no disconnect report, robot leaf 1 still claims the robot. Step 2: robot leaf 3 advertises it to the anchors. Step 3: the anchors mirror routes to the helper over BMP. Step 4: the helper asks robot leaves 1 and 3 when they last saw the robot. Step 5: it tells robot leaf 1 to drop it and leaf 1 withdraws.'>
+        <g class='cable'><path d='M95 130L250 48M95 130L390 48M245 130L250 48M245 130L390 48M395 130L250 48M395 130L390 48M500 117L300 40M500 177L440 40M95 164L95 200M245 164L245 200M395 164L395 200M560 194L560 228'/></g>
+        <rect x='200' y='14' width='100' height='34' rx='5' class='n-spine'/><text x='250' y='30' class='t'>Spine 1</text><text x='250' y='43' class='ts'>IP only</text>
+        <rect x='340' y='14' width='100' height='34' rx='5' class='n-spine'/><text x='390' y='30' class='t'>Spine 2</text><text x='390' y='43' class='ts'>IP only</text>
+        <rect x='500' y='14' width='120' height='38' rx='5' class='n-helper'/><text x='560' y='31' class='t'>Flush helper</text><text x='560' y='45' class='ts'>reads anchor BMP</text>
+        <rect x='40' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='95' y='152' class='t'>Robot leaf 1</text>
+        <rect x='190' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='245' y='152' class='t'>Robot leaf 2</text>
+        <rect x='340' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='395' y='152' class='t'>Robot leaf 3</text>
+        <rect x='500' y='100' width='120' height='34' rx='5' class='n-anchor'/><text x='560' y='122' class='t'>Anchor A</text>
+        <rect x='500' y='160' width='120' height='34' rx='5' class='n-anchor'/><text x='560' y='182' class='t'>Anchor B</text>
+        <rect x='500' y='228' width='120' height='34' rx='5' class='n-ctl'/><text x='560' y='250' class='t'>Fleet controller</text>
+        <rect x='70' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='95' y='216' class='ts'>AP</text>
+        <rect x='220' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='245' y='216' class='ts'>AP</text>
+        <rect x='370' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='395' y='216' class='ts'>AP</text>
+        <circle cx='95' cy='250' r='8' class='robot-old'/><text x='95' y='274' class='ts'>robot was here</text>
+        <circle cx='395' cy='250' r='8' class='robot'/><text x='395' y='274' class='ts'>robot now</text>
+        <path d='M107 250L381 250' class='roam' marker-end='url(#mk-info)'/><text x='245' y='244' class='ts'>no disconnect report</text>
+        <text x='95' y='122' class='ts warn-t'>still claims the robot</text>
+        <path d='M452 140L497 120' class='adv' marker-end='url(#mk-ok)'/><path d='M452 158L497 172' class='adv' marker-end='url(#mk-ok)'/>
+        <path d='M560 100L560 56' class='info' marker-end='url(#mk-info)'/><text x='574' y='80' class='ts' text-anchor='start'>BMP</text>
+        <path d='M500 40C380 60 300 90 410 128' class='ask' marker-end='url(#mk-warn)'/><path d='M500 30C300 30 140 60 110 128' class='ask' marker-end='url(#mk-warn)'/>
+        <text x='330' y='68' class='ts warn-t'>when did you last see it?</text>
+        <path d='M150 158C300 196 420 196 497 182' class='wd' marker-end='url(#mk-bad)'/>
+        <g class='badge'><circle cx='30' cy='122' r='11'/><text x='30' y='126'>1</text><circle cx='470' cy='100' r='11'/><text x='470' y='104'>2</text><circle cx='590' cy='80' r='11'/><text x='590' y='84'>3</text><circle cx='300' cy='90' r='11'/><text x='300' y='94'>4</text><circle cx='310' cy='205' r='11'/><text x='310' y='209'>5</text></g>
+        <g class='lg'><path d='M20 310L50 310' class='adv' marker-end='url(#mk-ok)'/><text x='56' y='314'>new robot route</text><path d='M180 310L210 310' class='info' marker-end='url(#mk-info)'/><text x='216' y='314'>BMP route mirror</text><path d='M340 310L370 310' class='ask' marker-end='url(#mk-warn)'/><text x='376' y='314'>helper asks / tells</text><path d='M500 310L530 310' class='wd' marker-end='url(#mk-bad)'/><text x='536' y='314'>withdrawal</text></g>
+      </svg>
+      <div>
+        <ol class='wr-steps'><li>Robot moves; leaf 1 is not told.</li><li>Leaf 3 advertises it to the anchors.</li><li>Anchors mirror routes to the helper (BMP).</li><li>Helper asks both leaves who saw the robot last.</li><li>Helper tells leaf 1 to drop it.</li></ol>
+        <p class='wr-pro'><b>Good:</b> works without Wi-Fi reports; same load as 1; no FRR changes.</p><p class='wr-con'><b>Watch out:</b> extra program; gets slower as the fabric grows, so run one per group.</p>
+        <dl class='wr-kv' data-draw='kv-rr-flush' data-source='projection'></dl>
+      </div>
+    </div>
+  </article>
+
+  <article class='wr-design' id='d-anchor'>
+    <div class='wr-design-head'><span class='wr-rank'>3</span><h3>Anchor groups, anchors via spine filters, break-before-make</h3></div>
+    <p class='wr-how'>Normal leaf-spine fabric. Spines pass robot routes only to the anchors and filter them from robot leaves.</p>
+    <div class='wr-design-body'>
+      <svg class='wr-diag' viewBox='0 0 640 350' role='img' aria-label='Robot leaves and anchors run BGP EVPN with the spines. Step 1: robot leaf 1 withdraws on the disconnect report. Step 2: robot leaf 3 advertises to both spines. Step 3: each spine passes robot routes only to the group anchors, and filters them out towards robot leaves, so each anchor gets one copy per spine.'>
+        <g class='cable'><path d='M95 164L95 200M245 164L245 200M395 164L395 200M560 194L560 228'/></g>
+        <rect x='200' y='14' width='100' height='34' rx='5' class='n-spine2'/><text x='250' y='30' class='t'>Spine 1</text><text x='250' y='43' class='ts'>EVPN + RT filter</text>
+        <rect x='340' y='14' width='100' height='34' rx='5' class='n-spine2'/><text x='390' y='30' class='t'>Spine 2</text><text x='390' y='43' class='ts'>EVPN + RT filter</text>
+        <rect x='40' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='95' y='152' class='t'>Robot leaf 1</text>
+        <rect x='190' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='245' y='152' class='t'>Robot leaf 2</text>
+        <rect x='340' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='395' y='152' class='t'>Robot leaf 3</text>
+        <rect x='500' y='100' width='120' height='34' rx='5' class='n-anchor'/><text x='560' y='122' class='t'>Anchor A</text>
+        <rect x='500' y='160' width='120' height='34' rx='5' class='n-anchor'/><text x='560' y='182' class='t'>Anchor B</text>
+        <rect x='500' y='228' width='120' height='34' rx='5' class='n-ctl'/><text x='560' y='250' class='t'>Fleet controller</text>
+        <rect x='70' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='95' y='216' class='ts'>AP</text>
+        <rect x='220' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='245' y='216' class='ts'>AP</text>
+        <rect x='370' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='395' y='216' class='ts'>AP</text>
+        <circle cx='95' cy='250' r='8' class='robot-old'/><text x='95' y='274' class='ts'>robot was here</text>
+        <circle cx='395' cy='250' r='8' class='robot'/><text x='395' y='274' class='ts'>robot now</text>
+        <path d='M107 250L381 250' class='roam' marker-end='url(#mk-info)'/><text x='245' y='244' class='ts'>robot roams to another leaf</text>
+        <path d='M100 128L240 52' class='wd' marker-end='url(#mk-bad)'/>
+        <path d='M390 128L262 52' class='adv' marker-end='url(#mk-ok)'/><path d='M400 128L392 54' class='adv' marker-end='url(#mk-ok)'/>
+        <path d='M300 36C420 60 470 90 500 108' class='adv' marker-end='url(#mk-ok)'/><path d='M300 44C420 120 470 160 500 168' class='adv' marker-end='url(#mk-ok)'/>
+        <path d='M440 36C480 60 495 80 510 98' class='adv' marker-end='url(#mk-ok)'/><path d='M440 44C470 100 490 140 505 158' class='adv' marker-end='url(#mk-ok)'/>
+        <path d='M250 50L245 126' class='blocked'/><text x='232' y='96' class='bad-t'>✕</text><text x='182' y='112' class='ts bad-t'>filtered</text>
+        <g class='badge'><circle cx='150' cy='88' r='11'/><text x='150' y='92'>1</text><circle cx='330' cy='96' r='11'/><text x='330' y='100'>2</text><circle cx='470' cy='62' r='11'/><text x='470' y='66'>3</text></g>
+        <g class='lg'><path d='M20 310L50 310' class='adv' marker-end='url(#mk-ok)'/><text x='56' y='314'>robot route (one copy per spine to each anchor)</text><path d='M360 310L390 310' class='wd' marker-end='url(#mk-bad)'/><text x='396' y='314'>withdrawal</text><path d='M490 310L520 310' class='blocked'/><text x='526' y='314'>filtered out</text></g>
+      </svg>
+      <div>
+        <ol class='wr-steps'><li>Wi-Fi reports the robot left: leaf 1 withdraws it.</li><li>Leaf 3 advertises it to both spines.</li><li>Each spine passes it to the anchors only.</li></ol>
+        <p class='wr-pro'><b>Good:</b> normal design plus spine filters; no ambiguous window.</p><p class='wr-con'><b>Watch out:</b> each anchor gets one copy per spine, so load grows with every spine added.</p>
+        <dl class='wr-kv' data-draw='kv-anchor' data-source='projection'></dl>
+      </div>
+    </div>
+  </article>
+
+  <article class='wr-design' id='d-planes'>
+    <div class='wr-design-head'><span class='wr-rank'>4</span><h3>Multi-plane</h3></div>
+    <p class='wr-how'>Several separate mini-fabrics. A robot belongs to one plane; leaves only hear their own plane.</p>
+    <div class='wr-design-body'>
+      <svg class='wr-diag' viewBox='0 0 640 350' role='img' aria-label='Two planes, A and B, each with its own spine and two leaves. Access points 1 and 2 are each cabled to one leaf in each plane. Step 1: a plane A robot roams from access point 1 to access point 2 and attaches to leaf A2. Step 2: leaf A2 advertises to the plane A spine, which passes it to plane A leaves only. Step 3: plane B never hears it.'>
+        <rect x='14' y='8' width='300' height='196' rx='10' class='n-plane'/><text x='34' y='28' class='ts' text-anchor='start'>Plane A (robots of plane A)</text>
+        <rect x='326' y='8' width='300' height='196' rx='10' class='n-plane'/><text x='346' y='28' class='ts' text-anchor='start'>Plane B (robots of plane B)</text>
+        <g class='cable'><path d='M95 150L164 72M245 150L164 72M407 150L476 72M557 150L476 72M150 260L95 184M150 260L407 184M490 260L245 184M490 260L557 184'/></g>
+        <rect x='114' y='38' width='100' height='34' rx='5' class='n-spine2'/><text x='164' y='60' class='t'>Spine A</text>
+        <rect x='426' y='38' width='100' height='34' rx='5' class='n-spine2'/><text x='476' y='60' class='t'>Spine B</text>
+        <rect x='40' y='150' width='110' height='34' rx='5' class='n-leaf'/><text x='95' y='172' class='t'>Leaf A1</text>
+        <rect x='190' y='150' width='110' height='34' rx='5' class='n-leaf'/><text x='245' y='172' class='t'>Leaf A2</text>
+        <rect x='352' y='150' width='110' height='34' rx='5' class='n-leaf'/><text x='407' y='172' class='t'>Leaf B1</text>
+        <rect x='502' y='150' width='110' height='34' rx='5' class='n-leaf'/><text x='557' y='172' class='t'>Leaf B2</text>
+        <rect x='120' y='248' width='60' height='24' rx='4' class='n-ap'/><text x='150' y='264' class='ts'>AP 1</text>
+        <rect x='460' y='248' width='60' height='24' rx='4' class='n-ap'/><text x='490' y='264' class='ts'>AP 2</text>
+        <text x='320' y='232' class='ts'>each access point needs a leaf in every plane</text>
+        <circle cx='150' cy='292' r='8' class='robot-old'/><circle cx='490' cy='292' r='8' class='robot'/><text x='490' y='318' class='ts'>plane A robot now</text>
+        <path d='M162 292L476 292' class='roam' marker-end='url(#mk-info)'/><text x='320' y='286' class='ts'>robot roams from AP 1 to AP 2</text>
+        <path d='M250 148L180 76' class='adv' marker-end='url(#mk-ok)'/><path d='M150 76L100 146' class='adv' marker-end='url(#mk-ok)'/>
+        <text x='476' y='116' class='ts'>never hears it</text>
+        <g class='badge'><circle cx='320' cy='256' r='11'/><text x='320' y='260'>1</text><circle cx='228' cy='106' r='11'/><text x='228' y='110'>2</text><circle cx='476' cy='96' r='11'/><text x='476' y='100'>3</text></g>
+        <g class='lg'><path d='M20 338L50 338' class='adv' marker-end='url(#mk-ok)'/><text x='56' y='342'>robot route, inside its own plane only</text></g>
+      </svg>
+      <div>
+        <ol class='wr-steps'><li>Robot moves to AP 2 and joins its plane’s leaf A2.</li><li>Leaf A2 tells plane A only.</li><li>Plane B never hears it.</li></ol>
+        <p class='wr-pro'><b>Good:</b> load per leaf divided by the number of planes.</p><p class='wr-con'><b>Watch out:</b> a spine and leaves per plane, and every access point needs a leaf in every plane.</p>
+        <dl class='wr-kv' data-draw='kv-planes' data-source='projection'></dl>
+      </div>
+    </div>
+  </article>
+
+  <article class='wr-design wr-ref' id='d-plain'>
+    <div class='wr-design-head'><span class='wr-rank'>–</span><h3>Reference: plain EVPN (today)</h3></div>
+    <p class='wr-how'>Every move goes to every leaf through every spine.</p>
+    <div class='wr-design-body'>
+      <svg class='wr-diag' viewBox='0 0 640 300' role='img' aria-label='Robot leaves 1 to 4 each peer with spines 1 and 2. Step 1: robot leaf 3 advertises the moved robot to both spines. Step 2: every spine sends it to every other leaf, so each leaf gets one copy per spine. Step 3: robot leaf 1 sees the higher sequence number and withdraws, which again reaches every leaf.'>
+        <g class='cable'><path d='M95 160L270 48M235 160L270 48M375 160L270 48M515 160L270 48M95 160L410 48M235 160L410 48M375 160L410 48M515 160L410 48M95 194L95 214M375 194L375 214'/></g>
+        <rect x='220' y='14' width='100' height='34' rx='5' class='n-spine2'/><text x='270' y='36' class='t'>Spine 1</text>
+        <rect x='360' y='14' width='100' height='34' rx='5' class='n-spine2'/><text x='410' y='36' class='t'>Spine 2</text>
+        <rect x='40' y='160' width='110' height='34' rx='5' class='n-leaf'/><text x='95' y='182' class='t'>Robot leaf 1</text>
+        <rect x='180' y='160' width='110' height='34' rx='5' class='n-leaf'/><text x='235' y='182' class='t'>Robot leaf 2</text>
+        <rect x='320' y='160' width='110' height='34' rx='5' class='n-leaf'/><text x='375' y='182' class='t'>Robot leaf 3</text>
+        <rect x='460' y='160' width='110' height='34' rx='5' class='n-leaf'/><text x='515' y='182' class='t'>Robot leaf 4</text>
+        <circle cx='95' cy='226' r='8' class='robot-old'/><circle cx='375' cy='226' r='8' class='robot'/>
+        <path d='M107 226L361 226' class='roam' marker-end='url(#mk-info)'/><text x='235' y='220' class='ts'>robot roams</text>
+        <path d='M372 158L285 52' class='adv' marker-end='url(#mk-ok)'/><path d='M382 158L405 52' class='adv' marker-end='url(#mk-ok)'/>
+        <path d='M258 50L102 156M262 50L232 156M280 50L508 156M398 50L108 156M402 50L240 156M420 50L512 156' class='adv' marker-end='url(#mk-ok)'/>
+        <g class='badge'><circle cx='345' cy='100' r='11'/><text x='345' y='104'>1</text><circle cx='160' cy='110' r='11'/><text x='160' y='114'>2</text><circle cx='60' cy='140' r='11'/><text x='60' y='144'>3</text></g>
+        <g class='lg'><path d='M20 272L50 272' class='adv' marker-end='url(#mk-ok)'/><text x='56' y='276'>robot route: every leaf gets one copy from every spine</text></g>
+      </svg>
+      <div>
+        <ol class='wr-steps'><li>Leaf 3 advertises the robot to every spine.</li><li>Every spine sends it to every leaf.</li><li>Leaf 1 withdraws, which again reaches every leaf.</li></ol>
+        <p class='wr-con'><b>Watch out:</b> load grows with the square of the warehouse.</p>
+      </div>
+    </div>
+  </article>
+
+  <details class='wr-details' id='all-settings'>
+    <summary>Every setting tested, in one line each</summary>
+    <ul class='wr-list'>
+      <li><b>Plain EVPN:</b> every move to every leaf through every spine.</li>
+      <li><b>Multi-plane:</b> separate mini-fabrics; leaves hear only their plane.</li>
+      <li><b>Spine-filtered anchors:</b> spines send robot routes only to the anchors.</li>
+      <li><b>Route-reflector anchors:</b> robot leaves send robot routes straight to the anchors; spines carry none.</li>
+      <li><b>Break-before-make:</b> the old leaf drops the robot when Wi-Fi reports it left. Also tested 0.5 s late and with 1% of reports missed.</li>
+      <li><b>Flush helper:</b> a program reading the anchors’ BMP tells the old leaf to drop the robot.</li>
+      <li><b>Single anchor:</b> one anchor per group instead of a pair; no backup.</li>
+      <li><b>Floor neighbours, layer-2 update, pod planes:</b> need the access-point floor or were dropped; not in this report.</li>
+    </ul>
+  </details>
+</section>
+
+<section class='wr-sec' id='side'>
+  <h2>Side by side</h2>
+  <p class='wr-note'>Busiest router in each design (robot leaf, or anchor). Faded: projected. Log scale.</p>
+  <div class='wr-chart' data-draw='chart-side' data-source='projection'></div>
+</section>
+
+<section class='wr-sec' id='matrix'>
+  <h2>All results</h2>
+  <p class='wr-note'>One row per lab run, at 6 moves a minute. Ambiguous: how long an anchor held a robot from two leaves and could not tell which was right.</p>
+  <div class='wr-controls'>
+    <label>Settings <select class='dash-select' id='mx-scope' aria-label='Which settings'><option value='best'>Best 4 + plain EVPN</option><option value='all'>All settings</option></select></label>
+  </div>
+  <div class='wr-table-wrap'>
+    <table class='wr-table' data-source='runs' data-row-key='run'>
+      <thead><tr>
+        <th data-field='setting'>Setting</th><th data-field='robots' class='num'>Robots</th>
+        <th data-field='robot_leaves' class='num'>Leaves</th><th data-field='spines' class='num'>Spines</th><th data-field='anchors' class='num'>Anchors</th>
+        <th data-field='rate_achieved_pct' class='num'>Rate %</th>
+        <th data-field='rt2_per_leaf_6pm' class='num'>RT-2/s per leaf</th><th data-field='rt2_per_anchor_6pm' class='num'>per anchor</th><th data-field='rt2_per_spine_6pm' class='num'>per spine</th>
+        <th data-field='ambiguous_p50_ms' class='num'>Ambiguous ms</th><th data-field='ambiguous_p95_ms' class='num'>worst 5% ms</th>
+        <th data-field='end_state'>End state</th><th data-field='wrong_at_end' class='num'>Wrong</th>
+      </tr></thead>
+      <tbody data-draw='matrix'></tbody>
+    </table>
+  </div>
+</section>
+
+<section class='wr-sec' id='perdesign'>
+  <h2>Per design</h2>
+  <p class='wr-note'>RT-2 per router by role. Dots: lab runs. Dashed: projection. 0 means no robot routes at all.</p>
+  <div class='wr-grid2'>
+    <figure class='wr-fig'><figcaption>1 · Route-reflector anchors, break-before-make</figcaption><div class='wr-chart wr-small' data-draw='pd-rr-anchor' data-source='runs projection'></div></figure>
+    <figure class='wr-fig'><figcaption>2 · Route-reflector anchors + flush helper</figcaption><div class='wr-chart wr-small' data-draw='pd-rr-flush' data-source='runs projection'></div></figure>
+    <figure class='wr-fig'><figcaption>3 · Spine-filtered anchors</figcaption><div class='wr-chart wr-small' data-draw='pd-anchor' data-source='runs projection'></div></figure>
+    <figure class='wr-fig'><figcaption>4 · Multi-plane</figcaption><div class='wr-chart wr-small' data-draw='pd-planes' data-source='runs projection'></div></figure>
+    <figure class='wr-fig'><figcaption>Reference · Plain EVPN</figcaption><div class='wr-chart wr-small' data-draw='pd-plain' data-source='runs projection'></div></figure>
+  </div>
+</section>
+
+<section class='wr-sec' id='stale'>
+  <h2>Stale routes</h2>
+  <p class='wr-note'>Typical time an anchor held a robot from two leaves and could not tell which was right. Lower is better. Hollow red: ended with robots wrong.</p>
+  <div class='wr-chart' data-draw='chart-stale' data-source='runs'></div>
+</section>
+
+<section class='wr-sec' id='ratios'>
+  <h2>Routers used</h2>
+  <p class='wr-note'>4 robot leaves per spine; 6 per spine counting anchors. Point at a bar for details.</p>
+  <div class='wr-chart' data-draw='chart-ratio' data-source='runs'></div>
+</section>
+
+<section class='wr-sec' id='groups'>
+  <h2>50,000 robots: how many anchor groups?</h2>
+  <p class='wr-note'>RT-2 per anchor. Route-reflector anchors: 4 groups give a fifth of the limit, 8 a tenth. Spine filters: even 50 groups stay near the limit. Log scale.</p>
+  <div class='wr-chart' data-draw='chart-groups' data-source='groups'></div>
+</section>
+
+<section class='wr-sec' id='helper'>
+  <h2>Flush helper cost</h2>
+  <p class='wr-note'>CPU is a share of one core. Delay: new route at the anchor until the old leaf drops the robot.</p>
+  <div class='wr-table-wrap'>
+    <table class='wr-table' data-source='helper' data-row-key='robots,test,anchors'>
+      <thead><tr><th data-field='anchors'>Anchors</th><th data-field='robots' class='num'>Robots</th><th data-field='leaf_agents' class='num'>Leaf agents</th><th data-field='agent_cpu_pct' class='num'>Agents CPU %</th><th data-field='agent_mb' class='num'>Agents MB</th><th data-field='extra_test_cpu_pct' class='num'>Helper CPU %</th><th data-field='drops' class='num'>Drops</th><th data-field='wrong_drops' class='num'>Wrong</th><th data-field='delay_p50_ms' class='num'>Delay ms</th><th data-field='delay_p90_ms' class='num'>worst 10% ms</th></tr></thead>
+      <tbody data-draw='helper-table'></tbody>
+    </table>
+  </div>
+</section>
+
+<section class='wr-sec' id='reco'>
+  <h2>Recommendation</h2>
+  <ol class='wr-list'>
+    <li><b>Design 1</b>, with a backstop for missed disconnect reports. 4 to 8 groups at 50,000 robots.</li>
+    <li><b>Design 2</b> if Wi-Fi cannot report disconnects. One helper per group.</li>
+    <li>Design 3 only for small sites; design 4 if extra hardware is fine.</li>
+  </ol>
+  <details class='wr-details'>
+    <summary>Caveats</summary>
+    <ul class='wr-list'>
+      <li>Plain EVPN and multi-plane each left 2 robots on the wrong leaf in one run (a race). No anchor design did.</li>
+      <li>Missed disconnect reports (1%) left robots stale for good without a backstop.</li>
+      <li>Plain EVPN at 8k ran the lab VM out of memory; its row uses the part that ran.</li>
+      <li>Anchor designs at 8k, and everything at 16k and 50k, are projections from the measured cost per move (always 4 routes per move per copy).</li>
+      <li>One bgpd crashed while shutting down after an 8k run; its results were complete.</li>
+    </ul>
+  </details>
+</section>
+
+</div>
+<script src='app.js'></script>

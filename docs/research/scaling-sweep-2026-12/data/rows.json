@@ -1,0 +1,8049 @@
+[
+ {
+  "label": "hop-1k-plain",
+  "pattern": "hop",
+  "scale": "1k",
+  "design": "plain",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "16d5349c1dcd",
+  "pytest": "1 failed, 9 passed, 1 skipped in 776.98s (0:12:56)",
+  "min_mem_mb": 14333,
+  "wall_s": 777,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 100.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 399.6,
+  "leaf_rt2_max": 399.6,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 1,
+  "spine_rt2_avg": 399.6,
+  "spine_rt2_max": 399.6,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1998.0,
+  "final_all_correct": false,
+  "final_remote_wrong": 6,
+  "final_home_wrong": 2,
+  "final_foreign": 0,
+  "final_checks": 7000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 23964,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 102.0,
+   "late_adverts": 0,
+   "stale_end": 8,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 5991,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 97.0,
+   "late_adverts": 0,
+   "stale_end": 2,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 222
+ },
+ {
+  "label": "walk-1k-plain",
+  "pattern": "walk",
+  "scale": "1k",
+  "design": "plain",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "0a8445c45d7d",
+  "pytest": "10 passed, 1 skipped in 175.82s (0:02:55)",
+  "min_mem_mb": 14397,
+  "wall_s": 177,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 12.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 48.0,
+  "leaf_rt2_max": 48.0,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 1,
+  "spine_rt2_avg": 48.0,
+  "spine_rt2_max": 48.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 240.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 7000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 2880,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 101.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 720,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 92.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 220
+ },
+ {
+  "label": "hop-1k-planes",
+  "pattern": "hop",
+  "scale": "1k",
+  "design": "planes",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "0ce67a7f8d65",
+  "pytest": "10 passed, 1 skipped in 175.78s (0:02:55)",
+  "min_mem_mb": 14394,
+  "wall_s": 176,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 100.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 399.8,
+  "leaf_rt2_max": 399.8,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 1,
+  "spine_rt2_avg": 399.8,
+  "spine_rt2_max": 399.8,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1999.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 7000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 23956,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 102.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 5989,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 96.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 220
+ },
+ {
+  "label": "walk-1k-planes",
+  "pattern": "walk",
+  "scale": "1k",
+  "design": "planes",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "cc7c8877c4e0",
+  "pytest": "10 passed, 1 skipped in 175.80s (0:02:55)",
+  "min_mem_mb": 14385,
+  "wall_s": 177,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 12.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 48.0,
+  "leaf_rt2_max": 48.0,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 1,
+  "spine_rt2_avg": 48.0,
+  "spine_rt2_max": 48.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 240.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 7000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 2880,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 101.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 720,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 95.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 216
+ },
+ {
+  "label": "hop-2k-plain",
+  "pattern": "hop",
+  "scale": "2k",
+  "design": "plain",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "725dc4f120f7",
+  "pytest": "10 passed, 1 skipped in 189.83s (0:03:09)",
+  "min_mem_mb": 14043,
+  "wall_s": 190,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.1,
+  "leaf_moves_per_s": 199.5,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 1594.7,
+  "leaf_rt2_max": 1594.7,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 2,
+  "spine_rt2_avg": 797.4,
+  "spine_rt2_max": 797.4,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 14352.4,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 30000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 95800,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 103.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 23950,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 92.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 502
+ },
+ {
+  "label": "walk-2k-plain",
+  "pattern": "walk",
+  "scale": "2k",
+  "design": "plain",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "206dabc55e3b",
+  "pytest": "10 passed, 1 skipped in 191.55s (0:03:11)",
+  "min_mem_mb": 14020,
+  "wall_s": 192,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 29.7,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 237.3,
+  "leaf_rt2_max": 237.3,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 2,
+  "spine_rt2_avg": 118.7,
+  "spine_rt2_max": 118.7,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 2136.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 30000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 14240,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 102.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 3560,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 83.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 494
+ },
+ {
+  "label": "hop-1k-rr-anchor",
+  "pattern": "hop",
+  "scale": "1k",
+  "design": "rr-anchor",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "b1a1789187a3",
+  "pytest": "10 passed, 1 skipped in 181.19s (0:03:01)",
+  "min_mem_mb": 14321,
+  "wall_s": 181,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 100.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 400.0,
+  "spine_count": 1,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 800.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 5934,
+   "tied": 5934,
+   "tied_robot_s": 75.1,
+   "tied_p50_ms": 10.0,
+   "tied_p95_ms": 24.0,
+   "tied_max_ms": 27.0,
+   "overlap_p50_ms": 10.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 231
+ },
+ {
+  "label": "walk-1k-rr-anchor",
+  "pattern": "walk",
+  "scale": "1k",
+  "design": "rr-anchor",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "c322c8e0062e",
+  "pytest": "10 passed, 1 skipped in 181.68s (0:03:01)",
+  "min_mem_mb": 14319,
+  "wall_s": 183,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 12.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 48.0,
+  "anchor_rt2_max": 48.0,
+  "spine_count": 1,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 96.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 658,
+   "tied": 658,
+   "tied_robot_s": 6.52,
+   "tied_p50_ms": 8.0,
+   "tied_p95_ms": 14.0,
+   "tied_max_ms": 36.0,
+   "overlap_p50_ms": 8.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 230
+ },
+ {
+  "label": "hop-1k-rr-flush",
+  "pattern": "hop",
+  "scale": "1k",
+  "design": "rr-flush",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "3a056c571237",
+  "pytest": "10 passed, 1 skipped in 181.59s (0:03:01)",
+  "min_mem_mb": 14307,
+  "wall_s": 183,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 100.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 399.7,
+  "anchor_rt2_max": 399.7,
+  "spine_count": 1,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 799.5,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 11978,
+   "tied": 11978,
+   "tied_robot_s": 819.41,
+   "tied_p50_ms": 68.0,
+   "tied_p95_ms": 85.0,
+   "tied_max_ms": 190.0,
+   "overlap_p50_ms": 68.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 231
+ },
+ {
+  "label": "walk-1k-rr-flush",
+  "pattern": "walk",
+  "scale": "1k",
+  "design": "rr-flush",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "26a12e985176",
+  "pytest": "10 passed, 1 skipped in 182.29s (0:03:02)",
+  "min_mem_mb": 14287,
+  "wall_s": 182,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 12.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 84.0,
+  "leaf_rt2_max": 91.3,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 120.0,
+  "anchor_rt2_max": 192.0,
+  "spine_count": 1,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 576.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 1440,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 189.0,
+   "late_adverts": 1930,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 1440,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 187.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 265
+ },
+ {
+  "label": "hop-1k-anchor",
+  "pattern": "hop",
+  "scale": "1k",
+  "design": "anchor",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "cf7653eae785",
+  "pytest": "10 passed, 1 skipped in 178.02s (0:02:58)",
+  "min_mem_mb": 14361,
+  "wall_s": 178,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 100.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 400.0,
+  "spine_count": 1,
+  "spine_rt2_avg": 400.0,
+  "spine_rt2_max": 400.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1200.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 2993,
+   "tied": 2993,
+   "tied_robot_s": 36.95,
+   "tied_p50_ms": 10.0,
+   "tied_p95_ms": 23.0,
+   "tied_max_ms": 27.0,
+   "overlap_p50_ms": 10.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 230
+ },
+ {
+  "label": "hop-1k-rr-late",
+  "pattern": "hop",
+  "scale": "1k",
+  "design": "rr-late",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "32b40241d111",
+  "pytest": "10 passed, 1 skipped in 181.62s (0:03:01)",
+  "min_mem_mb": 14380,
+  "wall_s": 183,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 100.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 400.0,
+  "spine_count": 1,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 800.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 12000,
+   "tied": 12000,
+   "tied_robot_s": 6335.38,
+   "tied_p50_ms": 530.0,
+   "tied_p95_ms": 548.0,
+   "tied_max_ms": 596.0,
+   "overlap_p50_ms": 530.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 231
+ },
+ {
+  "label": "hop-1k-rr-miss",
+  "pattern": "hop",
+  "scale": "1k",
+  "design": "rr-miss",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "a1524ef5e230",
+  "pytest": "1 failed, 9 passed, 1 skipped in 302.28s (0:05:02)",
+  "min_mem_mb": 14364,
+  "wall_s": 303,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 100.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 396.9,
+  "anchor_rt2_max": 396.9,
+  "spine_count": 1,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 793.9,
+  "final_all_correct": false,
+  "final_remote_wrong": 56,
+  "final_home_wrong": 0,
+  "final_foreign": 28,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [
+   {
+    "wave": 0,
+    "hosts": [
+     310
+    ]
+   },
+   {
+    "wave": 1,
+    "hosts": [
+     404
+    ]
+   },
+   {
+    "wave": 2,
+    "hosts": [
+     431
+    ]
+   },
+   {
+    "wave": 3,
+    "hosts": [
+     222
+    ]
+   },
+   {
+    "wave": 4,
+    "hosts": [
+     358
+    ]
+   },
+   {
+    "wave": 5,
+    "hosts": [
+     910
+    ]
+   },
+   {
+    "wave": 6,
+    "hosts": [
+     59
+    ]
+   },
+   {
+    "wave": 7,
+    "hosts": [
+     134
+    ]
+   },
+   {
+    "wave": 8,
+    "hosts": [
+     218
+    ]
+   },
+   {
+    "wave": 9,
+    "hosts": [
+     373
+    ]
+   },
+   {
+    "wave": 10,
+    "hosts": [
+     649
+    ]
+   },
+   {
+    "wave": 11,
+    "hosts": [
+     278
+    ]
+   },
+   {
+    "wave": 12,
+    "hosts": [
+     524
+    ]
+   },
+   {
+    "wave": 13,
+    "hosts": [
+     839
+    ]
+   },
+   {
+    "wave": 14,
+    "hosts": [
+     36
+    ]
+   },
+   {
+    "wave": 15,
+    "hosts": [
+     554
+    ]
+   },
+   {
+    "wave": 16,
+    "hosts": [
+     589
+    ]
+   },
+   {
+    "wave": 17,
+    "hosts": [
+     609
+    ]
+   },
+   {
+    "wave": 18,
+    "hosts": [
+     446
+    ]
+   },
+   {
+    "wave": 19,
+    "hosts": [
+     619
+    ]
+   },
+   {
+    "wave": 20,
+    "hosts": [
+     793
+    ]
+   },
+   {
+    "wave": 21,
+    "hosts": [
+     222
+    ]
+   },
+   {
+    "wave": 22,
+    "hosts": [
+     463
+    ]
+   },
+   {
+    "wave": 23,
+    "hosts": [
+     141
+    ]
+   },
+   {
+    "wave": 24,
+    "hosts": [
+     673
+    ]
+   },
+   {
+    "wave": 25,
+    "hosts": [
+     350
+    ]
+   },
+   {
+    "wave": 26,
+    "hosts": [
+     970
+    ]
+   },
+   {
+    "wave": 27,
+    "hosts": [
+     13
+    ]
+   },
+   {
+    "wave": 28,
+    "hosts": [
+     904
+    ]
+   },
+   {
+    "wave": 29,
+    "hosts": [
+     358
+    ]
+   },
+   {
+    "wave": 30,
+    "hosts": [
+     651
+    ]
+   },
+   {
+    "wave": 31,
+    "hosts": [
+     485
+    ]
+   },
+   {
+    "wave": 32,
+    "hosts": [
+     615
+    ]
+   },
+   {
+    "wave": 33,
+    "hosts": [
+     480
+    ]
+   },
+   {
+    "wave": 34,
+    "hosts": [
+     874
+    ]
+   },
+   {
+    "wave": 35,
+    "hosts": [
+     153
+    ]
+   },
+   {
+    "wave": 36,
+    "hosts": [
+     873
+    ]
+   },
+   {
+    "wave": 37,
+    "hosts": [
+     253
+    ]
+   },
+   {
+    "wave": 38,
+    "hosts": [
+     140
+    ]
+   },
+   {
+    "wave": 39,
+    "hosts": [
+     66
+    ]
+   },
+   {
+    "wave": 40,
+    "hosts": [
+     560
+    ]
+   },
+   {
+    "wave": 41,
+    "hosts": [
+     818
+    ]
+   },
+   {
+    "wave": 42,
+    "hosts": [
+     439
+    ]
+   },
+   {
+    "wave": 43,
+    "hosts": [
+     82
+    ]
+   },
+   {
+    "wave": 44,
+    "hosts": [
+     843
+    ]
+   },
+   {
+    "wave": 45,
+    "hosts": [
+     89
+    ]
+   },
+   {
+    "wave": 46,
+    "hosts": [
+     483
+    ]
+   },
+   {
+    "wave": 47,
+    "hosts": [
+     302
+    ]
+   },
+   {
+    "wave": 48,
+    "hosts": [
+     861
+    ]
+   },
+   {
+    "wave": 49,
+    "hosts": [
+     62
+    ]
+   },
+   {
+    "wave": 50,
+    "hosts": [
+     647
+    ]
+   },
+   {
+    "wave": 51,
+    "hosts": [
+     829
+    ]
+   },
+   {
+    "wave": 52,
+    "hosts": [
+     741
+    ]
+   },
+   {
+    "wave": 53,
+    "hosts": [
+     288
+    ]
+   },
+   {
+    "wave": 54,
+    "hosts": [
+     726
+    ]
+   },
+   {
+    "wave": 55,
+    "hosts": [
+     189
+    ]
+   },
+   {
+    "wave": 56,
+    "hosts": [
+     758
+    ]
+   },
+   {
+    "wave": 57,
+    "hosts": [
+     151
+    ]
+   },
+   {
+    "wave": 58,
+    "hosts": [
+     688
+    ]
+   },
+   {
+    "wave": 59,
+    "hosts": [
+     30
+    ]
+   }
+  ],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 6062,
+   "tied": 6006,
+   "tied_robot_s": 1414.26,
+   "tied_p50_ms": 13.0,
+   "tied_p95_ms": 24.0,
+   "tied_max_ms": 41035.0,
+   "overlap_p50_ms": 13.0,
+   "late_adverts": 0,
+   "stale_end": 56,
+   "dual_end": 56,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 230
+ },
+ {
+  "label": "hop-1k-rr-flush-1",
+  "pattern": "hop",
+  "scale": "1k",
+  "design": "rr-flush-1",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "d0eb66bf1089",
+  "pytest": "10 passed, 1 skipped in 178.78s (0:02:58)",
+  "min_mem_mb": 14394,
+  "wall_s": 180,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 100.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 1,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 400.0,
+  "spine_count": 1,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 400.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 1,
+   "overlaps": 6000,
+   "tied": 6000,
+   "tied_robot_s": 403.26,
+   "tied_p50_ms": 67.0,
+   "tied_p95_ms": 84.0,
+   "tied_max_ms": 283.0,
+   "overlap_p50_ms": 67.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 195
+ },
+ {
+  "label": "walk-1k-anchor",
+  "pattern": "walk",
+  "scale": "1k",
+  "design": "anchor",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "524501a4e737",
+  "pytest": "10 passed, 1 skipped in 177.87s (0:02:57)",
+  "min_mem_mb": 14372,
+  "wall_s": 179,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 12.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 48.0,
+  "anchor_rt2_max": 48.0,
+  "spine_count": 1,
+  "spine_rt2_avg": 48.0,
+  "spine_rt2_max": 48.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 144.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 335,
+   "tied": 335,
+   "tied_robot_s": 3.31,
+   "tied_p50_ms": 9.0,
+   "tied_p95_ms": 14.0,
+   "tied_max_ms": 20.0,
+   "overlap_p50_ms": 9.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 230
+ },
+ {
+  "label": "walk-1k-rr-late",
+  "pattern": "walk",
+  "scale": "1k",
+  "design": "rr-late",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "ca967427447e",
+  "pytest": "10 passed, 1 skipped in 181.98s (0:03:01)",
+  "min_mem_mb": 14363,
+  "wall_s": 183,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 12.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 48.0,
+  "anchor_rt2_max": 48.0,
+  "spine_count": 1,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 96.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 1440,
+   "tied": 1440,
+   "tied_robot_s": 757.17,
+   "tied_p50_ms": 526.0,
+   "tied_p95_ms": 540.0,
+   "tied_max_ms": 582.0,
+   "overlap_p50_ms": 526.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 232
+ },
+ {
+  "label": "walk-1k-rr-miss",
+  "pattern": "walk",
+  "scale": "1k",
+  "design": "rr-miss",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "b4c9cba13f45",
+  "pytest": "10 passed, 1 skipped in 182.58s (0:03:02)",
+  "min_mem_mb": 14342,
+  "wall_s": 184,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 12.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 47.9,
+  "anchor_rt2_max": 47.9,
+  "spine_count": 1,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 95.9,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [
+   {
+    "wave": 0,
+    "hosts": []
+   },
+   {
+    "wave": 1,
+    "hosts": []
+   },
+   {
+    "wave": 2,
+    "hosts": []
+   },
+   {
+    "wave": 3,
+    "hosts": []
+   },
+   {
+    "wave": 4,
+    "hosts": []
+   },
+   {
+    "wave": 5,
+    "hosts": []
+   },
+   {
+    "wave": 6,
+    "hosts": []
+   },
+   {
+    "wave": 7,
+    "hosts": []
+   },
+   {
+    "wave": 8,
+    "hosts": []
+   },
+   {
+    "wave": 9,
+    "hosts": []
+   },
+   {
+    "wave": 10,
+    "hosts": []
+   },
+   {
+    "wave": 11,
+    "hosts": []
+   },
+   {
+    "wave": 12,
+    "hosts": []
+   },
+   {
+    "wave": 13,
+    "hosts": []
+   },
+   {
+    "wave": 14,
+    "hosts": []
+   },
+   {
+    "wave": 15,
+    "hosts": []
+   },
+   {
+    "wave": 16,
+    "hosts": []
+   },
+   {
+    "wave": 17,
+    "hosts": []
+   },
+   {
+    "wave": 18,
+    "hosts": []
+   },
+   {
+    "wave": 19,
+    "hosts": []
+   },
+   {
+    "wave": 20,
+    "hosts": []
+   },
+   {
+    "wave": 21,
+    "hosts": []
+   },
+   {
+    "wave": 22,
+    "hosts": []
+   },
+   {
+    "wave": 23,
+    "hosts": []
+   },
+   {
+    "wave": 24,
+    "hosts": []
+   },
+   {
+    "wave": 25,
+    "hosts": []
+   },
+   {
+    "wave": 26,
+    "hosts": []
+   },
+   {
+    "wave": 27,
+    "hosts": []
+   },
+   {
+    "wave": 28,
+    "hosts": []
+   },
+   {
+    "wave": 29,
+    "hosts": []
+   },
+   {
+    "wave": 30,
+    "hosts": []
+   },
+   {
+    "wave": 31,
+    "hosts": []
+   },
+   {
+    "wave": 32,
+    "hosts": []
+   },
+   {
+    "wave": 33,
+    "hosts": []
+   },
+   {
+    "wave": 34,
+    "hosts": []
+   },
+   {
+    "wave": 35,
+    "hosts": []
+   },
+   {
+    "wave": 36,
+    "hosts": []
+   },
+   {
+    "wave": 37,
+    "hosts": []
+   },
+   {
+    "wave": 38,
+    "hosts": []
+   },
+   {
+    "wave": 39,
+    "hosts": []
+   },
+   {
+    "wave": 40,
+    "hosts": []
+   },
+   {
+    "wave": 41,
+    "hosts": []
+   },
+   {
+    "wave": 42,
+    "hosts": []
+   },
+   {
+    "wave": 43,
+    "hosts": []
+   },
+   {
+    "wave": 44,
+    "hosts": []
+   },
+   {
+    "wave": 45,
+    "hosts": []
+   },
+   {
+    "wave": 46,
+    "hosts": []
+   },
+   {
+    "wave": 47,
+    "hosts": []
+   },
+   {
+    "wave": 48,
+    "hosts": []
+   },
+   {
+    "wave": 49,
+    "hosts": []
+   },
+   {
+    "wave": 50,
+    "hosts": []
+   },
+   {
+    "wave": 51,
+    "hosts": []
+   },
+   {
+    "wave": 52,
+    "hosts": []
+   },
+   {
+    "wave": 53,
+    "hosts": []
+   },
+   {
+    "wave": 54,
+    "hosts": []
+   },
+   {
+    "wave": 55,
+    "hosts": []
+   },
+   {
+    "wave": 56,
+    "hosts": []
+   },
+   {
+    "wave": 57,
+    "hosts": []
+   },
+   {
+    "wave": 58,
+    "hosts": []
+   },
+   {
+    "wave": 59,
+    "hosts": []
+   }
+  ],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 684,
+   "tied": 684,
+   "tied_robot_s": 6.8,
+   "tied_p50_ms": 12.0,
+   "tied_p95_ms": 14.0,
+   "tied_max_ms": 19.0,
+   "overlap_p50_ms": 12.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 230
+ },
+ {
+  "label": "walk-1k-floor-spine",
+  "pattern": "walk",
+  "scale": "1k",
+  "design": "floor-spine",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "2c05382f48c8",
+  "pytest": "10 passed, 1 skipped in 181.21s (0:03:01)",
+  "min_mem_mb": 14317,
+  "wall_s": 182,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 12.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 36.0,
+  "leaf_rt2_max": 37.3,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 48.0,
+  "anchor_rt2_max": 48.0,
+  "spine_count": 1,
+  "spine_rt2_avg": 48.0,
+  "spine_rt2_max": 48.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 288.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 1438,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 102.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 1438,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 101.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 719,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 93.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 255
+ },
+ {
+  "label": "walk-1k-rr-floor",
+  "pattern": "walk",
+  "scale": "1k",
+  "design": "rr-floor",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "34071d7d5655",
+  "pytest": "10 passed, 1 skipped in 183.57s (0:03:03)",
+  "min_mem_mb": 14329,
+  "wall_s": 185,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 12.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 84.0,
+  "leaf_rt2_max": 91.3,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 120.0,
+  "anchor_rt2_max": 192.0,
+  "spine_count": 1,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 576.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 1440,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 204.0,
+   "late_adverts": 1930,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 1440,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 195.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 265
+ },
+ {
+  "label": "walk-1k-rr-flush-1",
+  "pattern": "walk",
+  "scale": "1k",
+  "design": "rr-flush-1",
+  "planes": 1,
+  "spines": 1,
+  "robot_leaves": 4,
+  "robots": 1000,
+  "roams_per_s": 100,
+  "run": "a8f62ee9b541",
+  "pytest": "10 passed, 1 skipped in 181.28s (0:03:01)",
+  "min_mem_mb": 14353,
+  "wall_s": 182,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.1,
+  "leaf_moves_per_s": 12.0,
+  "leaf_count": 4,
+  "leaf_rt2_avg": 35.9,
+  "leaf_rt2_max": 37.2,
+  "anchor_count": 1,
+  "anchor_rt2_avg": 47.9,
+  "anchor_rt2_max": 47.9,
+  "spine_count": 1,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 191.6,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 2000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 4,
+   "overlaps": 1438,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 91.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 1,
+   "overlaps": 719,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 91.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 1,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 218
+ },
+ {
+  "label": "hop-2k-rr-anchor",
+  "pattern": "hop",
+  "scale": "2k",
+  "design": "rr-anchor",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "3ab5aecc1ade",
+  "pytest": "10 passed, 1 skipped in 195.74s (0:03:15)",
+  "min_mem_mb": 14026,
+  "wall_s": 197,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 200.0,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 402.5,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1600.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 18,
+   "tied": 18,
+   "tied_robot_s": 0.04,
+   "tied_p50_ms": 4.0,
+   "tied_p95_ms": 4.0,
+   "tied_max_ms": 4.0,
+   "overlap_p50_ms": 4.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 466
+ },
+ {
+  "label": "walk-2k-rr-anchor",
+  "pattern": "walk",
+  "scale": "2k",
+  "design": "rr-anchor",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "edb6cf6bc028",
+  "pytest": "10 passed, 1 skipped in 198.77s (0:03:18)",
+  "min_mem_mb": 13995,
+  "wall_s": 200,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 29.7,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 59.3,
+  "anchor_rt2_max": 59.5,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 237.3,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 2,
+   "tied": 2,
+   "tied_robot_s": 0.0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 468
+ },
+ {
+  "label": "hop-2k-rr-flush",
+  "pattern": "hop",
+  "scale": "2k",
+  "design": "rr-flush",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "dba63dca5cba",
+  "pytest": "10 passed, 1 skipped in 197.59s (0:03:17)",
+  "min_mem_mb": 13952,
+  "wall_s": 199,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 200.0,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 402.5,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1600.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 24000,
+   "tied": 24000,
+   "tied_robot_s": 2513.13,
+   "tied_p50_ms": 108.0,
+   "tied_p95_ms": 142.0,
+   "tied_max_ms": 293.0,
+   "overlap_p50_ms": 108.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 468
+ },
+ {
+  "label": "walk-2k-rr-flush",
+  "pattern": "walk",
+  "scale": "2k",
+  "design": "rr-flush",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "eb7170ea80c1",
+  "pytest": "10 passed, 1 skipped in 202.10s (0:03:22)",
+  "min_mem_mb": 13876,
+  "wall_s": 203,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 29.7,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 122.8,
+  "leaf_rt2_max": 154.9,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 59.3,
+  "anchor_rt2_max": 59.5,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1219.7,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 4136,
+   "tied": 140,
+   "tied_robot_s": 26.54,
+   "tied_p50_ms": 223.0,
+   "tied_p95_ms": 296.0,
+   "tied_max_ms": 351.0,
+   "overlap_p50_ms": 101.0,
+   "late_adverts": 176,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 3560,
+   "tied": 194,
+   "tied_robot_s": 34.3,
+   "tied_p50_ms": 185.0,
+   "tied_p95_ms": 272.0,
+   "tied_max_ms": 341.0,
+   "overlap_p50_ms": 82.0,
+   "late_adverts": 112,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 547
+ },
+ {
+  "label": "hop-2k-planes",
+  "pattern": "hop",
+  "scale": "2k",
+  "design": "planes",
+  "planes": 2,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "6d365bd38cdb",
+  "pytest": "1 failed, 9 passed, 1 skipped in 793.45s (0:13:13)",
+  "min_mem_mb": 14076,
+  "wall_s": 795,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 62.1,
+  "leaf_moves_per_s": 193.3,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 385.8,
+  "leaf_rt2_max": 390.7,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 2,
+  "spine_rt2_avg": 385.8,
+  "spine_rt2_max": 390.7,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 3857.7,
+  "final_all_correct": false,
+  "final_remote_wrong": 6,
+  "final_home_wrong": 2,
+  "final_foreign": 0,
+  "final_checks": 14000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 47732,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 103.0,
+   "late_adverts": 0,
+   "stale_end": 8,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 11933,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 97.0,
+   "late_adverts": 0,
+   "stale_end": 2,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 440
+ },
+ {
+  "label": "walk-2k-planes",
+  "pattern": "walk",
+  "scale": "2k",
+  "design": "planes",
+  "planes": 2,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "4f58e066ce60",
+  "pytest": "10 passed, 1 skipped in 189.96s (0:03:09)",
+  "min_mem_mb": 14078,
+  "wall_s": 190,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 18.4,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 36.7,
+  "leaf_rt2_max": 38.1,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 2,
+  "spine_rt2_avg": 36.7,
+  "spine_rt2_max": 38.1,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 367.3,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 14000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 4408,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 102.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 1102,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 95.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 435
+ },
+ {
+  "label": "hop-2k-anchor",
+  "pattern": "hop",
+  "scale": "2k",
+  "design": "anchor",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "cc8fc4c0ba6d",
+  "pytest": "10 passed, 1 skipped in 193.08s (0:03:13)",
+  "min_mem_mb": 14013,
+  "wall_s": 194,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 200.0,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 800.0,
+  "anchor_rt2_max": 804.9,
+  "spine_count": 2,
+  "spine_rt2_avg": 800.0,
+  "spine_rt2_max": 800.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 4800.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 396,
+   "tied": 396,
+   "tied_robot_s": 0.15,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 2.0,
+   "tied_max_ms": 2.0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 34,
+   "tied": 34,
+   "tied_robot_s": 0.32,
+   "tied_p50_ms": 10.0,
+   "tied_p95_ms": 24.0,
+   "tied_max_ms": 24.0,
+   "overlap_p50_ms": 10.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 476
+ },
+ {
+  "label": "hop-2k-rr-late",
+  "pattern": "hop",
+  "scale": "2k",
+  "design": "rr-late",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "1cb336222fcb",
+  "pytest": "10 passed, 1 skipped in 196.12s (0:03:16)",
+  "min_mem_mb": 14026,
+  "wall_s": 197,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 200.0,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 402.5,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1600.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 24000,
+   "tied": 24000,
+   "tied_robot_s": 14335.76,
+   "tied_p50_ms": 601.0,
+   "tied_p95_ms": 669.0,
+   "tied_max_ms": 697.0,
+   "overlap_p50_ms": 601.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 471
+ },
+ {
+  "label": "hop-2k-rr-miss",
+  "pattern": "hop",
+  "scale": "2k",
+  "design": "rr-miss",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "dc0106292bc6",
+  "pytest": "1 failed, 9 passed, 1 skipped in 316.88s (0:05:16)",
+  "min_mem_mb": 14020,
+  "wall_s": 318,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 200.0,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 397.2,
+  "anchor_rt2_max": 400.2,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1588.9,
+  "final_all_correct": false,
+  "final_remote_wrong": 4,
+  "final_home_wrong": 0,
+  "final_foreign": 73,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [
+   {
+    "wave": 0,
+    "hosts": [
+     730,
+     1028
+    ]
+   },
+   {
+    "wave": 1,
+    "hosts": [
+     235,
+     799
+    ]
+   },
+   {
+    "wave": 2,
+    "hosts": [
+     605,
+     1805
+    ]
+   },
+   {
+    "wave": 3,
+    "hosts": [
+     89,
+     148
+    ]
+   },
+   {
+    "wave": 4,
+    "hosts": [
+     383,
+     614
+    ]
+   },
+   {
+    "wave": 5,
+    "hosts": [
+     604,
+     1385
+    ]
+   },
+   {
+    "wave": 6,
+    "hosts": [
+     1068,
+     1683
+    ]
+   },
+   {
+    "wave": 7,
+    "hosts": [
+     86,
+     1273
+    ]
+   },
+   {
+    "wave": 8,
+    "hosts": [
+     1126,
+     1177
+    ]
+   },
+   {
+    "wave": 9,
+    "hosts": [
+     959,
+     1229
+    ]
+   },
+   {
+    "wave": 10,
+    "hosts": [
+     544,
+     1409
+    ]
+   },
+   {
+    "wave": 11,
+    "hosts": [
+     151,
+     926
+    ]
+   },
+   {
+    "wave": 12,
+    "hosts": [
+     586,
+     1148
+    ]
+   },
+   {
+    "wave": 13,
+    "hosts": [
+     49,
+     1958
+    ]
+   },
+   {
+    "wave": 14,
+    "hosts": [
+     625,
+     1709
+    ]
+   },
+   {
+    "wave": 15,
+    "hosts": [
+     1048,
+     1321
+    ]
+   },
+   {
+    "wave": 16,
+    "hosts": [
+     917,
+     1147
+    ]
+   },
+   {
+    "wave": 17,
+    "hosts": [
+     307,
+     1841
+    ]
+   },
+   {
+    "wave": 18,
+    "hosts": [
+     670,
+     1721
+    ]
+   },
+   {
+    "wave": 19,
+    "hosts": [
+     197,
+     232
+    ]
+   },
+   {
+    "wave": 20,
+    "hosts": [
+     808,
+     1542
+    ]
+   },
+   {
+    "wave": 21,
+    "hosts": [
+     215,
+     981
+    ]
+   },
+   {
+    "wave": 22,
+    "hosts": [
+     184,
+     1751
+    ]
+   },
+   {
+    "wave": 23,
+    "hosts": [
+     682,
+     895
+    ]
+   },
+   {
+    "wave": 24,
+    "hosts": [
+     245,
+     1726
+    ]
+   },
+   {
+    "wave": 25,
+    "hosts": [
+     1327,
+     1681
+    ]
+   },
+   {
+    "wave": 26,
+    "hosts": [
+     526,
+     1355
+    ]
+   },
+   {
+    "wave": 27,
+    "hosts": [
+     377,
+     1535
+    ]
+   },
+   {
+    "wave": 28,
+    "hosts": [
+     172,
+     1600
+    ]
+   },
+   {
+    "wave": 29,
+    "hosts": [
+     66,
+     1347
+    ]
+   },
+   {
+    "wave": 30,
+    "hosts": [
+     1242,
+     1797
+    ]
+   },
+   {
+    "wave": 31,
+    "hosts": [
+     348,
+     458
+    ]
+   },
+   {
+    "wave": 32,
+    "hosts": [
+     1062,
+     1324
+    ]
+   },
+   {
+    "wave": 33,
+    "hosts": [
+     1407,
+     1791
+    ]
+   },
+   {
+    "wave": 34,
+    "hosts": [
+     809,
+     1195
+    ]
+   },
+   {
+    "wave": 35,
+    "hosts": [
+     1015,
+     1471
+    ]
+   },
+   {
+    "wave": 36,
+    "hosts": [
+     326,
+     1096
+    ]
+   },
+   {
+    "wave": 37,
+    "hosts": [
+     368,
+     1945
+    ]
+   },
+   {
+    "wave": 38,
+    "hosts": [
+     282,
+     1552
+    ]
+   },
+   {
+    "wave": 39,
+    "hosts": [
+     1433,
+     1771
+    ]
+   },
+   {
+    "wave": 40,
+    "hosts": [
+     797,
+     1787
+    ]
+   },
+   {
+    "wave": 41,
+    "hosts": [
+     855,
+     1553
+    ]
+   },
+   {
+    "wave": 42,
+    "hosts": [
+     1285,
+     1307
+    ]
+   },
+   {
+    "wave": 43,
+    "hosts": [
+     423,
+     1590
+    ]
+   },
+   {
+    "wave": 44,
+    "hosts": [
+     398,
+     826
+    ]
+   },
+   {
+    "wave": 45,
+    "hosts": [
+     905,
+     1366
+    ]
+   },
+   {
+    "wave": 46,
+    "hosts": [
+     712,
+     1275
+    ]
+   },
+   {
+    "wave": 47,
+    "hosts": [
+     185,
+     1677
+    ]
+   },
+   {
+    "wave": 48,
+    "hosts": [
+     1313,
+     1746
+    ]
+   },
+   {
+    "wave": 49,
+    "hosts": [
+     620,
+     1503
+    ]
+   },
+   {
+    "wave": 50,
+    "hosts": [
+     573,
+     889
+    ]
+   },
+   {
+    "wave": 51,
+    "hosts": [
+     38,
+     736
+    ]
+   },
+   {
+    "wave": 52,
+    "hosts": [
+     597,
+     855
+    ]
+   },
+   {
+    "wave": 53,
+    "hosts": [
+     118,
+     731
+    ]
+   },
+   {
+    "wave": 54,
+    "hosts": [
+     639,
+     1200
+    ]
+   },
+   {
+    "wave": 55,
+    "hosts": [
+     768,
+     968
+    ]
+   },
+   {
+    "wave": 56,
+    "hosts": [
+     1047,
+     1785
+    ]
+   },
+   {
+    "wave": 57,
+    "hosts": [
+     431,
+     1741
+    ]
+   },
+   {
+    "wave": 58,
+    "hosts": [
+     280,
+     949
+    ]
+   },
+   {
+    "wave": 59,
+    "hosts": [
+     367,
+     1743
+    ]
+   }
+  ],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 618,
+   "tied": 474,
+   "tied_robot_s": 4025.69,
+   "tied_p50_ms": 6906.0,
+   "tied_p95_ms": 25929.0,
+   "tied_max_ms": 35949.0,
+   "overlap_p50_ms": 6906.0,
+   "late_adverts": 0,
+   "stale_end": 144,
+   "dual_end": 144,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 469
+ },
+ {
+  "label": "hop-2k-rr-flush-1",
+  "pattern": "hop",
+  "scale": "2k",
+  "design": "rr-flush-1",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "a83265de94d0",
+  "pytest": "10 passed, 1 skipped in 192.65s (0:03:12)",
+  "min_mem_mb": 14056,
+  "wall_s": 194,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 200.0,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 402.5,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 800.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 12000,
+   "tied": 12000,
+   "tied_robot_s": 1189.64,
+   "tied_p50_ms": 102.0,
+   "tied_p95_ms": 136.0,
+   "tied_max_ms": 281.0,
+   "overlap_p50_ms": 102.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 397
+ },
+ {
+  "label": "walk-2k-anchor",
+  "pattern": "walk",
+  "scale": "2k",
+  "design": "anchor",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "50bb191e5dd7",
+  "pytest": "10 passed, 1 skipped in 194.14s (0:03:14)",
+  "min_mem_mb": 13995,
+  "wall_s": 195,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 29.7,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 118.7,
+  "anchor_rt2_max": 119.1,
+  "spine_count": 2,
+  "spine_rt2_avg": 118.7,
+  "spine_rt2_max": 118.7,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 712.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 120,
+   "tied": 120,
+   "tied_robot_s": 0.02,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 1.0,
+   "tied_max_ms": 1.0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 475
+ },
+ {
+  "label": "walk-2k-rr-late",
+  "pattern": "walk",
+  "scale": "2k",
+  "design": "rr-late",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "172250c6eb17",
+  "pytest": "10 passed, 1 skipped in 200.47s (0:03:20)",
+  "min_mem_mb": 14020,
+  "wall_s": 202,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 29.7,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 59.3,
+  "anchor_rt2_max": 59.5,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 237.3,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 3560,
+   "tied": 3560,
+   "tied_robot_s": 2117.46,
+   "tied_p50_ms": 597.0,
+   "tied_p95_ms": 651.0,
+   "tied_max_ms": 682.0,
+   "overlap_p50_ms": 597.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 468
+ },
+ {
+  "label": "walk-2k-rr-miss",
+  "pattern": "walk",
+  "scale": "2k",
+  "design": "rr-miss",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "763128d48f11",
+  "pytest": "10 passed, 1 skipped in 198.28s (0:03:18)",
+  "min_mem_mb": 13982,
+  "wall_s": 199,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 29.7,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 59.3,
+  "anchor_rt2_max": 59.5,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 237.3,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [
+   {
+    "wave": 0,
+    "hosts": []
+   },
+   {
+    "wave": 1,
+    "hosts": []
+   },
+   {
+    "wave": 2,
+    "hosts": []
+   },
+   {
+    "wave": 3,
+    "hosts": []
+   },
+   {
+    "wave": 4,
+    "hosts": []
+   },
+   {
+    "wave": 5,
+    "hosts": []
+   },
+   {
+    "wave": 6,
+    "hosts": []
+   },
+   {
+    "wave": 7,
+    "hosts": []
+   },
+   {
+    "wave": 8,
+    "hosts": []
+   },
+   {
+    "wave": 9,
+    "hosts": []
+   },
+   {
+    "wave": 10,
+    "hosts": []
+   },
+   {
+    "wave": 11,
+    "hosts": []
+   },
+   {
+    "wave": 12,
+    "hosts": []
+   },
+   {
+    "wave": 13,
+    "hosts": []
+   },
+   {
+    "wave": 14,
+    "hosts": []
+   },
+   {
+    "wave": 15,
+    "hosts": []
+   },
+   {
+    "wave": 16,
+    "hosts": []
+   },
+   {
+    "wave": 17,
+    "hosts": []
+   },
+   {
+    "wave": 18,
+    "hosts": []
+   },
+   {
+    "wave": 19,
+    "hosts": []
+   },
+   {
+    "wave": 20,
+    "hosts": []
+   },
+   {
+    "wave": 21,
+    "hosts": []
+   },
+   {
+    "wave": 22,
+    "hosts": []
+   },
+   {
+    "wave": 23,
+    "hosts": []
+   },
+   {
+    "wave": 24,
+    "hosts": []
+   },
+   {
+    "wave": 25,
+    "hosts": []
+   },
+   {
+    "wave": 26,
+    "hosts": []
+   },
+   {
+    "wave": 27,
+    "hosts": []
+   },
+   {
+    "wave": 28,
+    "hosts": []
+   },
+   {
+    "wave": 29,
+    "hosts": []
+   },
+   {
+    "wave": 30,
+    "hosts": []
+   },
+   {
+    "wave": 31,
+    "hosts": []
+   },
+   {
+    "wave": 32,
+    "hosts": []
+   },
+   {
+    "wave": 33,
+    "hosts": []
+   },
+   {
+    "wave": 34,
+    "hosts": []
+   },
+   {
+    "wave": 35,
+    "hosts": []
+   },
+   {
+    "wave": 36,
+    "hosts": []
+   },
+   {
+    "wave": 37,
+    "hosts": []
+   },
+   {
+    "wave": 38,
+    "hosts": []
+   },
+   {
+    "wave": 39,
+    "hosts": []
+   },
+   {
+    "wave": 40,
+    "hosts": []
+   },
+   {
+    "wave": 41,
+    "hosts": []
+   },
+   {
+    "wave": 42,
+    "hosts": []
+   },
+   {
+    "wave": 43,
+    "hosts": []
+   },
+   {
+    "wave": 44,
+    "hosts": []
+   },
+   {
+    "wave": 45,
+    "hosts": []
+   },
+   {
+    "wave": 46,
+    "hosts": []
+   },
+   {
+    "wave": 47,
+    "hosts": []
+   },
+   {
+    "wave": 48,
+    "hosts": []
+   },
+   {
+    "wave": 49,
+    "hosts": []
+   },
+   {
+    "wave": 50,
+    "hosts": []
+   },
+   {
+    "wave": 51,
+    "hosts": []
+   },
+   {
+    "wave": 52,
+    "hosts": []
+   },
+   {
+    "wave": 53,
+    "hosts": []
+   },
+   {
+    "wave": 54,
+    "hosts": []
+   },
+   {
+    "wave": 55,
+    "hosts": []
+   },
+   {
+    "wave": 56,
+    "hosts": []
+   },
+   {
+    "wave": 57,
+    "hosts": []
+   },
+   {
+    "wave": 58,
+    "hosts": []
+   },
+   {
+    "wave": 59,
+    "hosts": []
+   }
+  ],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 470
+ },
+ {
+  "label": "walk-2k-floor-spine",
+  "pattern": "walk",
+  "scale": "2k",
+  "design": "floor-spine",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "98716a05e7e8",
+  "pytest": "10 passed, 1 skipped in 199.05s (0:03:19)",
+  "min_mem_mb": 13901,
+  "wall_s": 200,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 29.7,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 122.8,
+  "leaf_rt2_max": 154.9,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 118.7,
+  "anchor_rt2_max": 119.1,
+  "spine_count": 2,
+  "spine_rt2_avg": 118.7,
+  "spine_rt2_max": 118.7,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1694.4,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 4136,
+   "tied": 140,
+   "tied_robot_s": 412.65,
+   "tied_p50_ms": 2963.0,
+   "tied_p95_ms": 3009.0,
+   "tied_max_ms": 3021.0,
+   "overlap_p50_ms": 102.0,
+   "late_adverts": 176,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 3560,
+   "tied": 194,
+   "tied_robot_s": 573.65,
+   "tied_p50_ms": 2962.0,
+   "tied_p95_ms": 3020.0,
+   "tied_max_ms": 3490.0,
+   "overlap_p50_ms": 102.0,
+   "late_adverts": 224,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 3560,
+   "tied": 194,
+   "tied_robot_s": 570.52,
+   "tied_p50_ms": 2948.0,
+   "tied_p95_ms": 2998.0,
+   "tied_max_ms": 3459.0,
+   "overlap_p50_ms": 80.0,
+   "late_adverts": 112,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 555
+ },
+ {
+  "label": "walk-2k-rr-floor",
+  "pattern": "walk",
+  "scale": "2k",
+  "design": "rr-floor",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "a7a2d1c42ed9",
+  "pytest": "10 passed, 1 skipped in 203.35s (0:03:23)",
+  "min_mem_mb": 13908,
+  "wall_s": 204,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 29.7,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 122.8,
+  "leaf_rt2_max": 154.9,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 59.3,
+  "anchor_rt2_max": 59.5,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1219.7,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 4136,
+   "tied": 140,
+   "tied_robot_s": 414.68,
+   "tied_p50_ms": 2967.0,
+   "tied_p95_ms": 3015.0,
+   "tied_max_ms": 3022.0,
+   "overlap_p50_ms": 89.0,
+   "late_adverts": 176,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 3560,
+   "tied": 194,
+   "tied_robot_s": 572.76,
+   "tied_p50_ms": 2951.0,
+   "tied_p95_ms": 3016.0,
+   "tied_max_ms": 3468.0,
+   "overlap_p50_ms": 71.0,
+   "late_adverts": 112,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 547
+ },
+ {
+  "label": "walk-2k-rr-flush-1",
+  "pattern": "walk",
+  "scale": "2k",
+  "design": "rr-flush-1",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "674f5512e96b",
+  "pytest": "10 passed, 1 skipped in 196.36s (0:03:16)",
+  "min_mem_mb": 14010,
+  "wall_s": 197,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 29.7,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 61.4,
+  "leaf_rt2_max": 77.4,
+  "anchor_count": 2,
+  "anchor_rt2_avg": 59.3,
+  "anchor_rt2_max": 59.5,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 609.9,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 4126,
+   "tied": 140,
+   "tied_robot_s": 30.05,
+   "tied_p50_ms": 206.0,
+   "tied_p95_ms": 298.0,
+   "tied_max_ms": 1821.0,
+   "overlap_p50_ms": 100.0,
+   "late_adverts": 88,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 2,
+   "overlaps": 1780,
+   "tied": 97,
+   "tied_robot_s": 18.61,
+   "tied_p50_ms": 180.0,
+   "tied_p95_ms": 266.0,
+   "tied_max_ms": 1809.0,
+   "overlap_p50_ms": 84.0,
+   "late_adverts": 56,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 452
+ },
+ {
+  "label": "walk-2k-l2update",
+  "pattern": "walk",
+  "scale": "2k",
+  "design": "l2update",
+  "planes": 1,
+  "spines": 2,
+  "robot_leaves": 8,
+  "robots": 2000,
+  "roams_per_s": 200,
+  "run": "86078dfa52fe",
+  "pytest": "10 passed, 1 skipped in 205.90s (0:03:25)",
+  "min_mem_mb": 13984,
+  "wall_s": 207,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 65.0,
+  "leaf_moves_per_s": 27.4,
+  "leaf_count": 8,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 27.4,
+  "anchor_rt2_max": 27.5,
+  "spine_count": 2,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 109.5,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 4000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 3556,
+   "tied": 3556,
+   "tied_robot_s": 147.4,
+   "tied_p50_ms": 50.0,
+   "tied_p95_ms": 84.0,
+   "tied_max_ms": 111.0,
+   "overlap_p50_ms": 50.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 2,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 457
+ },
+ {
+  "label": "hop-4k-plain",
+  "pattern": "hop",
+  "scale": "4k",
+  "design": "plain",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "eb37d7e895a7",
+  "pytest": "10 passed, 1 skipped in 242.19s (0:04:02)",
+  "min_mem_mb": 12690,
+  "wall_s": 244,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 400.0,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 6400.0,
+  "leaf_rt2_max": 6400.0,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 4,
+  "spine_rt2_avg": 1600.0,
+  "spine_rt2_max": 1600.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 108800.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 124000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 384000,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 251.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 96000,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 175.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 1593
+ },
+ {
+  "label": "walk-4k-plain",
+  "pattern": "walk",
+  "scale": "4k",
+  "design": "plain",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "ddfe428c819c",
+  "pytest": "10 passed, 1 skipped in 375.90s (0:06:15)",
+  "min_mem_mb": 12754,
+  "wall_s": 377,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 72.2,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 1155.2,
+  "leaf_rt2_max": 1155.2,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 4,
+  "spine_rt2_avg": 288.8,
+  "spine_rt2_max": 288.8,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 19638.4,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 124000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 69312,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 87.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 17328,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 89.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 1505
+ },
+ {
+  "label": "hop-4k-rr-anchor",
+  "pattern": "hop",
+  "scale": "4k",
+  "design": "rr-anchor",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "1dd5047d8e75",
+  "pytest": "10 passed, 1 skipped in 243.48s (0:04:03)",
+  "min_mem_mb": 13298,
+  "wall_s": 244,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 400.0,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 402.4,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 3200.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 2,
+   "tied": 2,
+   "tied_robot_s": 0.0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 974
+ },
+ {
+  "label": "walk-4k-rr-anchor",
+  "pattern": "walk",
+  "scale": "4k",
+  "design": "rr-anchor",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "946c0deaa358",
+  "pytest": "10 passed, 1 skipped in 261.68s (0:04:21)",
+  "min_mem_mb": 13204,
+  "wall_s": 262,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 72.2,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 72.2,
+  "anchor_rt2_max": 74.6,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 577.6,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 975
+ },
+ {
+  "label": "hop-4k-rr-flush",
+  "pattern": "hop",
+  "scale": "4k",
+  "design": "rr-flush",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "03263176952b",
+  "pytest": "10 passed, 1 skipped in 295.15s (0:04:55)",
+  "min_mem_mb": 13137,
+  "wall_s": 295,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 400.0,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 402.4,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 3200.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 48000,
+   "tied": 48000,
+   "tied_robot_s": 8697.1,
+   "tied_p50_ms": 184.0,
+   "tied_p95_ms": 250.0,
+   "tied_max_ms": 554.0,
+   "overlap_p50_ms": 184.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 972
+ },
+ {
+  "label": "walk-4k-rr-flush",
+  "pattern": "walk",
+  "scale": "4k",
+  "design": "rr-flush",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "c23f54efb718",
+  "pytest": "10 passed, 1 skipped in 267.44s (0:04:27)",
+  "min_mem_mb": 12880,
+  "wall_s": 268,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 72.2,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 203.9,
+  "leaf_rt2_max": 316.9,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 72.2,
+  "anchor_rt2_max": 74.6,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 3839.8,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 12528,
+   "tied": 294,
+   "tied_robot_s": 113.87,
+   "tied_p50_ms": 442.0,
+   "tied_p95_ms": 706.0,
+   "tied_max_ms": 706.0,
+   "overlap_p50_ms": 93.0,
+   "late_adverts": 372,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 8664,
+   "tied": 408,
+   "tied_robot_s": 149.99,
+   "tied_p50_ms": 396.0,
+   "tied_p95_ms": 548.0,
+   "tied_max_ms": 692.0,
+   "overlap_p50_ms": 92.0,
+   "late_adverts": 260,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 1174
+ },
+ {
+  "label": "hop-4k-planes",
+  "pattern": "hop",
+  "scale": "4k",
+  "design": "planes",
+  "planes": 4,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "1c1d52e30964",
+  "pytest": "10 passed, 1 skipped in 257.07s (0:04:17)",
+  "min_mem_mb": 13435,
+  "wall_s": 258,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 400.0,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 400.0,
+  "leaf_rt2_max": 404.6,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 4,
+  "spine_rt2_avg": 400.0,
+  "spine_rt2_max": 404.6,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 8000.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 28000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 96000,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 103.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 24000,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 97.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 874
+ },
+ {
+  "label": "walk-4k-planes",
+  "pattern": "walk",
+  "scale": "4k",
+  "design": "planes",
+  "planes": 4,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "e4eb083bf94c",
+  "pytest": "10 passed, 1 skipped in 230.15s (0:03:50)",
+  "min_mem_mb": 13365,
+  "wall_s": 231,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 27.0,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 27.0,
+  "leaf_rt2_max": 30.0,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 4,
+  "spine_rt2_avg": 27.0,
+  "spine_rt2_max": 30.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 539.7,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 28000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 6476,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 102.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 1619,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 95.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 877
+ },
+ {
+  "label": "hop-4k-anchor",
+  "pattern": "hop",
+  "scale": "4k",
+  "design": "anchor",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "c0e374ff01f7",
+  "pytest": "10 passed, 1 skipped in 251.73s (0:04:11)",
+  "min_mem_mb": 13268,
+  "wall_s": 252,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 400.0,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 1600.0,
+  "anchor_rt2_max": 1609.6,
+  "spine_count": 4,
+  "spine_rt2_avg": 1600.0,
+  "spine_rt2_max": 1600.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 19200.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 84,
+   "tied": 84,
+   "tied_robot_s": 0.09,
+   "tied_p50_ms": 1.0,
+   "tied_p95_ms": 3.0,
+   "tied_max_ms": 3.0,
+   "overlap_p50_ms": 1.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 994
+ },
+ {
+  "label": "hop-4k-rr-late",
+  "pattern": "hop",
+  "scale": "4k",
+  "design": "rr-late",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "f0dc2174b8c2",
+  "pytest": "10 passed, 1 skipped in 260.26s (0:04:20)",
+  "min_mem_mb": 13283,
+  "wall_s": 261,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 75.8,
+  "leaf_moves_per_s": 316.8,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 316.8,
+  "anchor_rt2_max": 318.7,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 2534.2,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 48000,
+   "tied": 48000,
+   "tied_robot_s": 42578.52,
+   "tied_p50_ms": 892.0,
+   "tied_p95_ms": 1169.0,
+   "tied_max_ms": 1279.0,
+   "overlap_p50_ms": 892.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 976
+ },
+ {
+  "label": "hop-4k-rr-miss",
+  "pattern": "hop",
+  "scale": "4k",
+  "design": "rr-miss",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "374fb1d9ed98",
+  "pytest": "1 failed, 9 passed, 1 skipped in 368.03s (0:06:08)",
+  "min_mem_mb": 13267,
+  "wall_s": 369,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 400.0,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 397.6,
+  "anchor_rt2_max": 400.2,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 3180.8,
+  "final_all_correct": false,
+  "final_remote_wrong": 6,
+  "final_home_wrong": 0,
+  "final_foreign": 192,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [
+   {
+    "wave": 0,
+    "hosts": [
+     697,
+     1214,
+     1984,
+     2005
+    ]
+   },
+   {
+    "wave": 1,
+    "hosts": [
+     280,
+     507,
+     1066,
+     3629
+    ]
+   },
+   {
+    "wave": 2,
+    "hosts": [
+     733,
+     1103,
+     1252,
+     2604
+    ]
+   },
+   {
+    "wave": 3,
+    "hosts": [
+     183,
+     2096,
+     2357,
+     3321
+    ]
+   },
+   {
+    "wave": 4,
+    "hosts": [
+     1860,
+     2180,
+     2334,
+     2359
+    ]
+   },
+   {
+    "wave": 5,
+    "hosts": [
+     427,
+     960,
+     2063,
+     2892
+    ]
+   },
+   {
+    "wave": 6,
+    "hosts": [
+     105,
+     1169,
+     2358,
+     3879
+    ]
+   },
+   {
+    "wave": 7,
+    "hosts": [
+     1378,
+     2135,
+     2727,
+     3665
+    ]
+   },
+   {
+    "wave": 8,
+    "hosts": [
+     577,
+     2041,
+     2531,
+     3769
+    ]
+   },
+   {
+    "wave": 9,
+    "hosts": [
+     334,
+     513,
+     1263,
+     3400
+    ]
+   },
+   {
+    "wave": 10,
+    "hosts": [
+     529,
+     1906,
+     1924,
+     3272
+    ]
+   },
+   {
+    "wave": 11,
+    "hosts": [
+     339,
+     1205,
+     1774,
+     3392
+    ]
+   },
+   {
+    "wave": 12,
+    "hosts": [
+     435,
+     2494,
+     3209,
+     3513
+    ]
+   },
+   {
+    "wave": 13,
+    "hosts": [
+     783,
+     1076,
+     2684,
+     2985
+    ]
+   },
+   {
+    "wave": 14,
+    "hosts": [
+     231,
+     369,
+     2737,
+     3070
+    ]
+   },
+   {
+    "wave": 15,
+    "hosts": [
+     694,
+     993,
+     2585,
+     3570
+    ]
+   },
+   {
+    "wave": 16,
+    "hosts": [
+     2440,
+     2982,
+     2986,
+     3716
+    ]
+   },
+   {
+    "wave": 17,
+    "hosts": [
+     1348,
+     1735,
+     2304,
+     2823
+    ]
+   },
+   {
+    "wave": 18,
+    "hosts": [
+     695,
+     770,
+     2213,
+     3911
+    ]
+   },
+   {
+    "wave": 19,
+    "hosts": [
+     496,
+     2772,
+     3104,
+     3522
+    ]
+   },
+   {
+    "wave": 20,
+    "hosts": [
+     1565,
+     1798,
+     3340,
+     3565
+    ]
+   },
+   {
+    "wave": 21,
+    "hosts": [
+     935,
+     2513,
+     2541,
+     3222
+    ]
+   },
+   {
+    "wave": 22,
+    "hosts": [
+     725,
+     1475,
+     1706,
+     2702
+    ]
+   },
+   {
+    "wave": 23,
+    "hosts": [
+     312,
+     1332,
+     2599,
+     3338
+    ]
+   },
+   {
+    "wave": 24,
+    "hosts": [
+     1258,
+     2569,
+     2742,
+     3563
+    ]
+   },
+   {
+    "wave": 25,
+    "hosts": [
+     86,
+     1254,
+     1524,
+     1768
+    ]
+   },
+   {
+    "wave": 26,
+    "hosts": [
+     220,
+     1153,
+     1328,
+     1746
+    ]
+   },
+   {
+    "wave": 27,
+    "hosts": [
+     1384,
+     1589,
+     1982,
+     2203
+    ]
+   },
+   {
+    "wave": 28,
+    "hosts": [
+     875,
+     2248,
+     3406,
+     3652
+    ]
+   },
+   {
+    "wave": 29,
+    "hosts": [
+     535,
+     781,
+     1937,
+     3264
+    ]
+   },
+   {
+    "wave": 30,
+    "hosts": [
+     122,
+     713,
+     916,
+     3848
+    ]
+   },
+   {
+    "wave": 31,
+    "hosts": [
+     78,
+     606,
+     1499,
+     3918
+    ]
+   },
+   {
+    "wave": 32,
+    "hosts": [
+     946,
+     1876,
+     2030,
+     2982
+    ]
+   },
+   {
+    "wave": 33,
+    "hosts": [
+     712,
+     1087,
+     1981,
+     2150
+    ]
+   },
+   {
+    "wave": 34,
+    "hosts": [
+     2021,
+     2045,
+     2189,
+     2899
+    ]
+   },
+   {
+    "wave": 35,
+    "hosts": [
+     307,
+     363,
+     1341,
+     2898
+    ]
+   },
+   {
+    "wave": 36,
+    "hosts": [
+     159,
+     392,
+     403,
+     3685
+    ]
+   },
+   {
+    "wave": 37,
+    "hosts": [
+     477,
+     2650,
+     3316,
+     3895
+    ]
+   },
+   {
+    "wave": 38,
+    "hosts": [
+     756,
+     2009,
+     2668,
+     2762
+    ]
+   },
+   {
+    "wave": 39,
+    "hosts": [
+     788,
+     2522,
+     3080,
+     3702
+    ]
+   },
+   {
+    "wave": 40,
+    "hosts": [
+     150,
+     380,
+     734,
+     1032
+    ]
+   },
+   {
+    "wave": 41,
+    "hosts": [
+     1770,
+     2080,
+     3091,
+     3423
+    ]
+   },
+   {
+    "wave": 42,
+    "hosts": [
+     538,
+     1493,
+     1893,
+     3824
+    ]
+   },
+   {
+    "wave": 43,
+    "hosts": [
+     19,
+     1719,
+     1884,
+     3328
+    ]
+   },
+   {
+    "wave": 44,
+    "hosts": [
+     355,
+     1210,
+     2649,
+     3200
+    ]
+   },
+   {
+    "wave": 45,
+    "hosts": [
+     237,
+     999,
+     2956,
+     3841
+    ]
+   },
+   {
+    "wave": 46,
+    "hosts": [
+     819,
+     1683,
+     2176,
+     2233
+    ]
+   },
+   {
+    "wave": 47,
+    "hosts": [
+     447,
+     608,
+     972,
+     3091
+    ]
+   },
+   {
+    "wave": 48,
+    "hosts": [
+     890,
+     1148,
+     2490,
+     2587
+    ]
+   },
+   {
+    "wave": 49,
+    "hosts": [
+     619,
+     660,
+     1927,
+     2990
+    ]
+   },
+   {
+    "wave": 50,
+    "hosts": [
+     618,
+     2236,
+     3218,
+     3611
+    ]
+   },
+   {
+    "wave": 51,
+    "hosts": [
+     2407,
+     2797,
+     3768,
+     3779
+    ]
+   },
+   {
+    "wave": 52,
+    "hosts": [
+     479,
+     2470,
+     2804,
+     3676
+    ]
+   },
+   {
+    "wave": 53,
+    "hosts": [
+     1265,
+     1888,
+     2004,
+     2301
+    ]
+   },
+   {
+    "wave": 54,
+    "hosts": [
+     264,
+     266,
+     1036,
+     2188
+    ]
+   },
+   {
+    "wave": 55,
+    "hosts": [
+     562,
+     572,
+     1066,
+     3724
+    ]
+   },
+   {
+    "wave": 56,
+    "hosts": [
+     8,
+     2977,
+     3050,
+     3576
+    ]
+   },
+   {
+    "wave": 57,
+    "hosts": [
+     141,
+     1897,
+     2273,
+     3395
+    ]
+   },
+   {
+    "wave": 58,
+    "hosts": [
+     475,
+     2700,
+     3887,
+     3908
+    ]
+   },
+   {
+    "wave": 59,
+    "hosts": [
+     2545,
+     2845,
+     3005,
+     3649
+    ]
+   }
+  ],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 1624,
+   "tied": 1242,
+   "tied_robot_s": 8863.76,
+   "tied_p50_ms": 6563.0,
+   "tied_p95_ms": 22669.0,
+   "tied_max_ms": 46871.0,
+   "overlap_p50_ms": 6563.0,
+   "late_adverts": 0,
+   "stale_end": 382,
+   "dual_end": 382,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 970
+ },
+ {
+  "label": "hop-4k-rr-flush-1",
+  "pattern": "hop",
+  "scale": "4k",
+  "design": "rr-flush-1",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "8a81b6b4d173",
+  "pytest": "10 passed, 1 skipped in 235.22s (0:03:55)",
+  "min_mem_mb": 13364,
+  "wall_s": 236,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 400.0,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 402.4,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1600.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 24000,
+   "tied": 24000,
+   "tied_robot_s": 4185.37,
+   "tied_p50_ms": 179.0,
+   "tied_p95_ms": 233.0,
+   "tied_max_ms": 556.0,
+   "overlap_p50_ms": 179.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 812
+ },
+ {
+  "label": "walk-4k-anchor",
+  "pattern": "walk",
+  "scale": "4k",
+  "design": "anchor",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "f8f644d983d3",
+  "pytest": "10 passed, 1 skipped in 257.17s (0:04:17)",
+  "min_mem_mb": 13192,
+  "wall_s": 259,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 72.2,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 288.8,
+  "anchor_rt2_max": 298.4,
+  "spine_count": 4,
+  "spine_rt2_avg": 288.8,
+  "spine_rt2_max": 288.8,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 3465.6,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 4,
+   "tied": 4,
+   "tied_robot_s": 0.0,
+   "tied_p50_ms": 1.0,
+   "tied_p95_ms": 1.0,
+   "tied_max_ms": 1.0,
+   "overlap_p50_ms": 1.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 993
+ },
+ {
+  "label": "walk-4k-rr-late",
+  "pattern": "walk",
+  "scale": "4k",
+  "design": "rr-late",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "6dfe0e26e731",
+  "pytest": "10 passed, 1 skipped in 264.23s (0:04:24)",
+  "min_mem_mb": 13210,
+  "wall_s": 265,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 75.2,
+  "leaf_moves_per_s": 57.6,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 57.6,
+  "anchor_rt2_max": 59.5,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 461.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 8664,
+   "tied": 8664,
+   "tied_robot_s": 7656.34,
+   "tied_p50_ms": 891.0,
+   "tied_p95_ms": 1017.0,
+   "tied_max_ms": 1302.0,
+   "overlap_p50_ms": 891.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 977
+ },
+ {
+  "label": "walk-4k-rr-miss",
+  "pattern": "walk",
+  "scale": "4k",
+  "design": "rr-miss",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "f2eba2afc449",
+  "pytest": "10 passed, 1 skipped in 313.49s (0:05:13)",
+  "min_mem_mb": 13196,
+  "wall_s": 314,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 72.2,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 72.2,
+  "anchor_rt2_max": 74.6,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 577.6,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [
+   {
+    "wave": 0,
+    "hosts": []
+   },
+   {
+    "wave": 1,
+    "hosts": []
+   },
+   {
+    "wave": 2,
+    "hosts": []
+   },
+   {
+    "wave": 3,
+    "hosts": []
+   },
+   {
+    "wave": 4,
+    "hosts": []
+   },
+   {
+    "wave": 5,
+    "hosts": []
+   },
+   {
+    "wave": 6,
+    "hosts": []
+   },
+   {
+    "wave": 7,
+    "hosts": []
+   },
+   {
+    "wave": 8,
+    "hosts": []
+   },
+   {
+    "wave": 9,
+    "hosts": []
+   },
+   {
+    "wave": 10,
+    "hosts": []
+   },
+   {
+    "wave": 11,
+    "hosts": []
+   },
+   {
+    "wave": 12,
+    "hosts": []
+   },
+   {
+    "wave": 13,
+    "hosts": []
+   },
+   {
+    "wave": 14,
+    "hosts": []
+   },
+   {
+    "wave": 15,
+    "hosts": []
+   },
+   {
+    "wave": 16,
+    "hosts": []
+   },
+   {
+    "wave": 17,
+    "hosts": []
+   },
+   {
+    "wave": 18,
+    "hosts": []
+   },
+   {
+    "wave": 19,
+    "hosts": []
+   },
+   {
+    "wave": 20,
+    "hosts": []
+   },
+   {
+    "wave": 21,
+    "hosts": []
+   },
+   {
+    "wave": 22,
+    "hosts": []
+   },
+   {
+    "wave": 23,
+    "hosts": []
+   },
+   {
+    "wave": 24,
+    "hosts": []
+   },
+   {
+    "wave": 25,
+    "hosts": []
+   },
+   {
+    "wave": 26,
+    "hosts": []
+   },
+   {
+    "wave": 27,
+    "hosts": []
+   },
+   {
+    "wave": 28,
+    "hosts": []
+   },
+   {
+    "wave": 29,
+    "hosts": []
+   },
+   {
+    "wave": 30,
+    "hosts": []
+   },
+   {
+    "wave": 31,
+    "hosts": []
+   },
+   {
+    "wave": 32,
+    "hosts": []
+   },
+   {
+    "wave": 33,
+    "hosts": []
+   },
+   {
+    "wave": 34,
+    "hosts": []
+   },
+   {
+    "wave": 35,
+    "hosts": []
+   },
+   {
+    "wave": 36,
+    "hosts": []
+   },
+   {
+    "wave": 37,
+    "hosts": []
+   },
+   {
+    "wave": 38,
+    "hosts": []
+   },
+   {
+    "wave": 39,
+    "hosts": []
+   },
+   {
+    "wave": 40,
+    "hosts": []
+   },
+   {
+    "wave": 41,
+    "hosts": []
+   },
+   {
+    "wave": 42,
+    "hosts": []
+   },
+   {
+    "wave": 43,
+    "hosts": []
+   },
+   {
+    "wave": 44,
+    "hosts": []
+   },
+   {
+    "wave": 45,
+    "hosts": []
+   },
+   {
+    "wave": 46,
+    "hosts": []
+   },
+   {
+    "wave": 47,
+    "hosts": []
+   },
+   {
+    "wave": 48,
+    "hosts": []
+   },
+   {
+    "wave": 49,
+    "hosts": []
+   },
+   {
+    "wave": 50,
+    "hosts": []
+   },
+   {
+    "wave": 51,
+    "hosts": []
+   },
+   {
+    "wave": 52,
+    "hosts": []
+   },
+   {
+    "wave": 53,
+    "hosts": []
+   },
+   {
+    "wave": 54,
+    "hosts": []
+   },
+   {
+    "wave": 55,
+    "hosts": []
+   },
+   {
+    "wave": 56,
+    "hosts": []
+   },
+   {
+    "wave": 57,
+    "hosts": []
+   },
+   {
+    "wave": 58,
+    "hosts": []
+   },
+   {
+    "wave": 59,
+    "hosts": []
+   }
+  ],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 973
+ },
+ {
+  "label": "walk-4k-floor-spine",
+  "pattern": "walk",
+  "scale": "4k",
+  "design": "floor-spine",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "583dac002060",
+  "pytest": "10 passed, 1 skipped in 457.27s (0:07:37)",
+  "min_mem_mb": 12836,
+  "wall_s": 458,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 72.2,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 407.7,
+  "leaf_rt2_max": 633.9,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 288.7,
+  "anchor_rt2_max": 298.1,
+  "spine_count": 4,
+  "spine_rt2_avg": 288.7,
+  "spine_rt2_max": 288.7,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 9988.4,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 12522,
+   "tied": 294,
+   "tied_robot_s": 799.78,
+   "tied_p50_ms": 2846.0,
+   "tied_p95_ms": 4121.0,
+   "tied_max_ms": 4121.0,
+   "overlap_p50_ms": 100.0,
+   "late_adverts": 744,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 8644,
+   "tied": 406,
+   "tied_robot_s": 1110.22,
+   "tied_p50_ms": 2801.0,
+   "tied_p95_ms": 3019.0,
+   "tied_max_ms": 4121.0,
+   "overlap_p50_ms": 101.0,
+   "late_adverts": 1040,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 17288,
+   "tied": 812,
+   "tied_robot_s": 2212.62,
+   "tied_p50_ms": 2720.0,
+   "tied_p95_ms": 2953.0,
+   "tied_max_ms": 4079.0,
+   "overlap_p50_ms": 89.0,
+   "late_adverts": 520,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 1308
+ },
+ {
+  "label": "walk-4k-rr-floor",
+  "pattern": "walk",
+  "scale": "4k",
+  "design": "rr-floor",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "2f18a06b8b17",
+  "pytest": "10 passed, 1 skipped in 256.00s (0:04:15)",
+  "min_mem_mb": 12979,
+  "wall_s": 256,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 72.2,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 203.9,
+  "leaf_rt2_max": 316.9,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 72.2,
+  "anchor_rt2_max": 74.5,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 3839.3,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 12522,
+   "tied": 294,
+   "tied_robot_s": 802.64,
+   "tied_p50_ms": 2855.0,
+   "tied_p95_ms": 4099.0,
+   "tied_max_ms": 4099.0,
+   "overlap_p50_ms": 95.0,
+   "late_adverts": 372,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 8644,
+   "tied": 406,
+   "tied_robot_s": 1110.51,
+   "tied_p50_ms": 2796.0,
+   "tied_p95_ms": 3020.0,
+   "tied_max_ms": 4074.0,
+   "overlap_p50_ms": 92.0,
+   "late_adverts": 260,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 1176
+ },
+ {
+  "label": "walk-4k-rr-flush-1",
+  "pattern": "walk",
+  "scale": "4k",
+  "design": "rr-flush-1",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "424237045295",
+  "pytest": "10 passed, 1 skipped in 290.12s (0:04:50)",
+  "min_mem_mb": 13170,
+  "wall_s": 291,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 72.2,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 101.9,
+  "leaf_rt2_max": 158.5,
+  "anchor_count": 4,
+  "anchor_rt2_avg": 72.2,
+  "anchor_rt2_max": 74.6,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1919.9,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 12528,
+   "tied": 294,
+   "tied_robot_s": 110.1,
+   "tied_p50_ms": 439.0,
+   "tied_p95_ms": 631.0,
+   "tied_max_ms": 631.0,
+   "overlap_p50_ms": 90.0,
+   "late_adverts": 186,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 4,
+   "overlaps": 4332,
+   "tied": 204,
+   "tied_robot_s": 72.3,
+   "tied_p50_ms": 381.0,
+   "tied_p95_ms": 528.0,
+   "tied_max_ms": 633.0,
+   "overlap_p50_ms": 92.0,
+   "late_adverts": 130,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 958
+ },
+ {
+  "label": "walk-4k-l2update",
+  "pattern": "walk",
+  "scale": "4k",
+  "design": "l2update",
+  "planes": 1,
+  "spines": 4,
+  "robot_leaves": 16,
+  "robots": 4000,
+  "roams_per_s": 400,
+  "run": "7b0ea81d478b",
+  "pytest": "10 passed, 1 skipped in 398.53s (0:06:38)",
+  "min_mem_mb": 13166,
+  "wall_s": 400,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 151.4,
+  "leaf_moves_per_s": 28.6,
+  "leaf_count": 16,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 14.3,
+  "anchor_rt2_max": 14.8,
+  "spine_count": 4,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 114.5,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 8000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 16,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 8664,
+   "tied": 8664,
+   "tied_robot_s": 726.29,
+   "tied_p50_ms": 117.0,
+   "tied_p95_ms": 144.0,
+   "tied_max_ms": 177.0,
+   "overlap_p50_ms": 117.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 4,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 963
+ },
+ {
+  "label": "hop-8k-plain",
+  "pattern": "hop",
+  "scale": "8k",
+  "design": "plain",
+  "planes": 1,
+  "spines": 8,
+  "robot_leaves": 32,
+  "robots": 8000,
+  "roams_per_s": 800,
+  "run": "8b5f31d95675",
+  "pytest": "",
+  "min_mem_mb": 820,
+  "wall_s": 604,
+  "status": "LOW-MEMORY",
+  "partial": true,
+  "move_waves": 46,
+  "move_seconds": 162.7,
+  "leaf_moves_per_s": 226.3,
+  "leaf_count": 32,
+  "leaf_rt2_avg": 1893.5,
+  "leaf_rt2_max": 2194.6,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 8,
+  "spine_rt2_avg": 607.3,
+  "spine_rt2_max": 607.4,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 65450.0,
+  "final_all_correct": null,
+  "final_remote_wrong": null,
+  "final_home_wrong": null,
+  "final_foreign": null,
+  "final_checks": null,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": []
+ },
+ {
+  "label": "walk-8k-plain",
+  "pattern": "walk",
+  "scale": "8k",
+  "design": "plain",
+  "planes": 1,
+  "spines": 8,
+  "robot_leaves": 32,
+  "robots": 8000,
+  "roams_per_s": 800,
+  "run": "146fc3c23155",
+  "pytest": "10 passed, 1 skipped, 1 error in 644.39s (0:10:44)",
+  "min_mem_mb": 6759,
+  "wall_s": 645,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.2,
+  "leaf_moves_per_s": 158.6,
+  "leaf_count": 32,
+  "leaf_rt2_avg": 5074.8,
+  "leaf_rt2_max": 5074.8,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 8,
+  "spine_rt2_avg": 634.4,
+  "spine_rt2_max": 634.4,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 167468.5,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 504000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 32,
+   "overlaps": 305600,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 129.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 8,
+   "overlaps": 76392,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 91.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 7087
+ },
+ {
+  "label": "hop-8k-planes",
+  "pattern": "hop",
+  "scale": "8k",
+  "design": "planes",
+  "planes": 8,
+  "spines": 8,
+  "robot_leaves": 32,
+  "robots": 8000,
+  "roams_per_s": 800,
+  "run": "9dc619065bdb",
+  "pytest": "10 passed, 1 skipped in 289.73s (0:04:49)",
+  "min_mem_mb": 12454,
+  "wall_s": 410,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 800.0,
+  "leaf_count": 32,
+  "leaf_rt2_avg": 400.0,
+  "leaf_rt2_max": 404.4,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 8,
+  "spine_rt2_avg": 400.0,
+  "spine_rt2_max": 404.4,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 16000.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 56000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 32,
+   "overlaps": 192000,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 103.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 8,
+   "overlaps": 48000,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 97.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 1745
+ },
+ {
+  "label": "walk-8k-planes",
+  "pattern": "walk",
+  "scale": "8k",
+  "design": "planes",
+  "planes": 8,
+  "spines": 8,
+  "robot_leaves": 32,
+  "robots": 8000,
+  "roams_per_s": 800,
+  "run": "834e2337119b",
+  "pytest": "10 passed, 1 skipped in 310.12s (0:05:10)",
+  "min_mem_mb": 12094,
+  "wall_s": 310,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 41.9,
+  "leaf_count": 32,
+  "leaf_rt2_avg": 20.9,
+  "leaf_rt2_max": 22.6,
+  "anchor_count": 0,
+  "anchor_rt2_avg": null,
+  "anchor_rt2_max": null,
+  "spine_count": 8,
+  "spine_rt2_avg": 20.9,
+  "spine_rt2_max": 22.6,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 837.7,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 56000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 32,
+   "overlaps": 10052,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 102.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 8,
+   "overlaps": 2513,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 93.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 1753
+ },
+ {
+  "label": "hop-8k-rr-late",
+  "pattern": "hop",
+  "scale": "8k",
+  "design": "rr-late",
+  "planes": 1,
+  "spines": 8,
+  "robot_leaves": 32,
+  "robots": 8000,
+  "roams_per_s": 800,
+  "run": "5d4faa8b5401",
+  "pytest": "10 passed, 1 skipped in 524.26s (0:08:44)",
+  "min_mem_mb": 11684,
+  "wall_s": 524,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 64.3,
+  "leaf_moves_per_s": 746.5,
+  "leaf_count": 32,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 16,
+  "anchor_rt2_avg": 373.2,
+  "anchor_rt2_max": 382.5,
+  "spine_count": 8,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 5971.6,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 16000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 32,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 16,
+   "overlaps": 96000,
+   "tied": 96000,
+   "tied_robot_s": 75601.53,
+   "tied_p50_ms": 794.0,
+   "tied_p95_ms": 995.0,
+   "tied_max_ms": 1092.0,
+   "overlap_p50_ms": 794.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 2229
+ },
+ {
+  "label": "hop-8k-rr-miss",
+  "pattern": "hop",
+  "scale": "8k",
+  "design": "rr-miss",
+  "planes": 1,
+  "spines": 8,
+  "robot_leaves": 32,
+  "robots": 8000,
+  "roams_per_s": 800,
+  "run": "095fd154842a",
+  "pytest": "1 failed, 9 passed, 1 skipped in 682.55s (0:11:22)",
+  "min_mem_mb": 11694,
+  "wall_s": 689,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 800.0,
+  "leaf_count": 32,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 16,
+  "anchor_rt2_avg": 397.8,
+  "anchor_rt2_max": 408.0,
+  "spine_count": 8,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 6365.3,
+  "final_all_correct": false,
+  "final_remote_wrong": 54,
+  "final_home_wrong": 0,
+  "final_foreign": 440,
+  "final_checks": 16000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [
+   {
+    "wave": 0,
+    "hosts": [
+     388,
+     854,
+     1312,
+     1952,
+     2304,
+     3868,
+     3941,
+     7318
+    ]
+   },
+   {
+    "wave": 1,
+    "hosts": [
+     332,
+     1409,
+     2219,
+     2670,
+     4178,
+     4685,
+     5204,
+     6507
+    ]
+   },
+   {
+    "wave": 2,
+    "hosts": [
+     1103,
+     1954,
+     3751,
+     3918,
+     4419,
+     4758,
+     4836,
+     5790
+    ]
+   },
+   {
+    "wave": 3,
+    "hosts": [
+     203,
+     2449,
+     2874,
+     4238,
+     5031,
+     5389,
+     7201,
+     7794
+    ]
+   },
+   {
+    "wave": 4,
+    "hosts": [
+     649,
+     1060,
+     1160,
+     2646,
+     3843,
+     4980,
+     6910,
+     7550
+    ]
+   },
+   {
+    "wave": 5,
+    "hosts": [
+     668,
+     1118,
+     2327,
+     3315,
+     3724,
+     3796,
+     6452,
+     6946
+    ]
+   },
+   {
+    "wave": 6,
+    "hosts": [
+     898,
+     1440,
+     2149,
+     4962,
+     5147,
+     5788,
+     6510,
+     7025
+    ]
+   },
+   {
+    "wave": 7,
+    "hosts": [
+     420,
+     666,
+     1503,
+     1935,
+     5079,
+     5568,
+     6229,
+     7164
+    ]
+   },
+   {
+    "wave": 8,
+    "hosts": [
+     2882,
+     3760,
+     4571,
+     4746,
+     5810,
+     5937,
+     5959,
+     7432
+    ]
+   },
+   {
+    "wave": 9,
+    "hosts": [
+     1051,
+     1405,
+     1577,
+     4257,
+     5373,
+     6117,
+     7103,
+     7780
+    ]
+   },
+   {
+    "wave": 10,
+    "hosts": [
+     2122,
+     3270,
+     3646,
+     5273,
+     5358,
+     6465,
+     6635,
+     7242
+    ]
+   },
+   {
+    "wave": 11,
+    "hosts": [
+     728,
+     1433,
+     2757,
+     2952,
+     3406,
+     5230,
+     5409,
+     6792
+    ]
+   },
+   {
+    "wave": 12,
+    "hosts": [
+     136,
+     2377,
+     2624,
+     3159,
+     3642,
+     5231,
+     5598,
+     7227
+    ]
+   },
+   {
+    "wave": 13,
+    "hosts": [
+     364,
+     2205,
+     2487,
+     2607,
+     2889,
+     3459,
+     3830,
+     4232
+    ]
+   },
+   {
+    "wave": 14,
+    "hosts": [
+     1179,
+     1617,
+     1735,
+     4243,
+     4453,
+     6730,
+     6779,
+     7176
+    ]
+   },
+   {
+    "wave": 15,
+    "hosts": [
+     113,
+     281,
+     1091,
+     1480,
+     1985,
+     3080,
+     7881,
+     7890
+    ]
+   },
+   {
+    "wave": 16,
+    "hosts": [
+     1532,
+     1847,
+     2542,
+     3647,
+     4001,
+     4255,
+     4474,
+     5826
+    ]
+   },
+   {
+    "wave": 17,
+    "hosts": [
+     661,
+     714,
+     2723,
+     3982,
+     4051,
+     4316,
+     5774,
+     5971
+    ]
+   },
+   {
+    "wave": 18,
+    "hosts": [
+     371,
+     861,
+     962,
+     1090,
+     5254,
+     6898,
+     7381,
+     7804
+    ]
+   },
+   {
+    "wave": 19,
+    "hosts": [
+     1600,
+     1643,
+     3874,
+     5020,
+     5155,
+     5337,
+     6149,
+     7240
+    ]
+   },
+   {
+    "wave": 20,
+    "hosts": [
+     219,
+     761,
+     1738,
+     2263,
+     3713,
+     4203,
+     6176,
+     6892
+    ]
+   },
+   {
+    "wave": 21,
+    "hosts": [
+     31,
+     1077,
+     2762,
+     3059,
+     3511,
+     3664,
+     6585,
+     7658
+    ]
+   },
+   {
+    "wave": 22,
+    "hosts": [
+     340,
+     592,
+     1657,
+     2059,
+     5095,
+     5968,
+     6334,
+     7778
+    ]
+   },
+   {
+    "wave": 23,
+    "hosts": [
+     777,
+     1073,
+     1548,
+     1784,
+     3191,
+     4233,
+     4315,
+     5934
+    ]
+   },
+   {
+    "wave": 24,
+    "hosts": [
+     1107,
+     1201,
+     1519,
+     2097,
+     3524,
+     4596,
+     4881,
+     5786
+    ]
+   },
+   {
+    "wave": 25,
+    "hosts": [
+     1223,
+     4537,
+     4702,
+     5269,
+     6609,
+     7274,
+     7312,
+     7353
+    ]
+   },
+   {
+    "wave": 26,
+    "hosts": [
+     893,
+     2373,
+     3726,
+     4084,
+     4773,
+     4940,
+     5852,
+     7247
+    ]
+   },
+   {
+    "wave": 27,
+    "hosts": [
+     557,
+     563,
+     1172,
+     1233,
+     2062,
+     2231,
+     4439,
+     7386
+    ]
+   },
+   {
+    "wave": 28,
+    "hosts": [
+     21,
+     165,
+     3539,
+     4314,
+     6086,
+     6222,
+     6730,
+     7259
+    ]
+   },
+   {
+    "wave": 29,
+    "hosts": [
+     947,
+     5076,
+     5367,
+     5786,
+     6123,
+     7186,
+     7567,
+     7689
+    ]
+   },
+   {
+    "wave": 30,
+    "hosts": [
+     2217,
+     2514,
+     3591,
+     4168,
+     5271,
+     5499,
+     5584,
+     7595
+    ]
+   },
+   {
+    "wave": 31,
+    "hosts": [
+     62,
+     864,
+     2050,
+     2991,
+     3018,
+     6177,
+     6551,
+     7571
+    ]
+   },
+   {
+    "wave": 32,
+    "hosts": [
+     897,
+     2288,
+     2986,
+     3295,
+     4088,
+     4316,
+     5616,
+     6418
+    ]
+   },
+   {
+    "wave": 33,
+    "hosts": [
+     3141,
+     3316,
+     3712,
+     3805,
+     5400,
+     6480,
+     7478,
+     7522
+    ]
+   },
+   {
+    "wave": 34,
+    "hosts": [
+     996,
+     1976,
+     3181,
+     3938,
+     4029,
+     5218,
+     6131,
+     6708
+    ]
+   },
+   {
+    "wave": 35,
+    "hosts": [
+     2193,
+     3092,
+     3339,
+     4062,
+     4235,
+     5546,
+     6552,
+     7114
+    ]
+   },
+   {
+    "wave": 36,
+    "hosts": [
+     3655,
+     3713,
+     6158,
+     6410,
+     6961,
+     7025,
+     7175,
+     7502
+    ]
+   },
+   {
+    "wave": 37,
+    "hosts": [
+     870,
+     1769,
+     2078,
+     2766,
+     4257,
+     4852,
+     5030,
+     5358
+    ]
+   },
+   {
+    "wave": 38,
+    "hosts": [
+     541,
+     977,
+     2865,
+     4532,
+     5338,
+     6528,
+     7507,
+     7982
+    ]
+   },
+   {
+    "wave": 39,
+    "hosts": [
+     2744,
+     3033,
+     3073,
+     3076,
+     3282,
+     4557,
+     5502,
+     6695
+    ]
+   },
+   {
+    "wave": 40,
+    "hosts": [
+     2193,
+     2261,
+     2295,
+     2357,
+     3526,
+     4518,
+     5028,
+     7594
+    ]
+   },
+   {
+    "wave": 41,
+    "hosts": [
+     1203,
+     1295,
+     2246,
+     3967,
+     5171,
+     5499,
+     6206,
+     7989
+    ]
+   },
+   {
+    "wave": 42,
+    "hosts": [
+     344,
+     899,
+     1754,
+     3994,
+     4339,
+     5723,
+     6587,
+     7982
+    ]
+   },
+   {
+    "wave": 43,
+    "hosts": [
+     166,
+     873,
+     1003,
+     1477,
+     2071,
+     2780,
+     6199,
+     7033
+    ]
+   },
+   {
+    "wave": 44,
+    "hosts": [
+     850,
+     1274,
+     3180,
+     4704,
+     4716,
+     5819,
+     6205,
+     6932
+    ]
+   },
+   {
+    "wave": 45,
+    "hosts": [
+     315,
+     618,
+     774,
+     1207,
+     3108,
+     3452,
+     6455,
+     6493
+    ]
+   },
+   {
+    "wave": 46,
+    "hosts": [
+     267,
+     711,
+     2139,
+     2244,
+     3209,
+     3671,
+     6223,
+     7459
+    ]
+   },
+   {
+    "wave": 47,
+    "hosts": [
+     672,
+     1300,
+     3068,
+     3340,
+     3740,
+     5444,
+     7450,
+     7658
+    ]
+   },
+   {
+    "wave": 48,
+    "hosts": [
+     1575,
+     1689,
+     1713,
+     2768,
+     3775,
+     4246,
+     4648,
+     6237
+    ]
+   },
+   {
+    "wave": 49,
+    "hosts": [
+     624,
+     819,
+     988,
+     2233,
+     3070,
+     4356,
+     5499,
+     7470
+    ]
+   },
+   {
+    "wave": 50,
+    "hosts": [
+     690,
+     747,
+     1273,
+     1888,
+     2129,
+     3637,
+     5778,
+     7703
+    ]
+   },
+   {
+    "wave": 51,
+    "hosts": [
+     1860,
+     1921,
+     2552,
+     3062,
+     3341,
+     5532,
+     6498,
+     7571
+    ]
+   },
+   {
+    "wave": 52,
+    "hosts": [
+     819,
+     1098,
+     1387,
+     4965,
+     5170,
+     5801,
+     7458,
+     7606
+    ]
+   },
+   {
+    "wave": 53,
+    "hosts": [
+     1490,
+     1796,
+     1840,
+     2261,
+     2350,
+     3377,
+     4022,
+     7758
+    ]
+   },
+   {
+    "wave": 54,
+    "hosts": [
+     453,
+     1162,
+     4506,
+     4586,
+     5825,
+     6730,
+     6985,
+     7818
+    ]
+   },
+   {
+    "wave": 55,
+    "hosts": [
+     3034,
+     3896,
+     4263,
+     4518,
+     5959,
+     6260,
+     7145,
+     7645
+    ]
+   },
+   {
+    "wave": 56,
+    "hosts": [
+     3722,
+     5049,
+     5411,
+     5777,
+     7015,
+     7197,
+     7434,
+     7984
+    ]
+   },
+   {
+    "wave": 57,
+    "hosts": [
+     1338,
+     1929,
+     2656,
+     2794,
+     3072,
+     4745,
+     4948,
+     6957
+    ]
+   },
+   {
+    "wave": 58,
+    "hosts": [
+     2338,
+     3078,
+     5396,
+     5453,
+     5587,
+     5695,
+     6060,
+     6676
+    ]
+   },
+   {
+    "wave": 59,
+    "hosts": [
+     1326,
+     1375,
+     2979,
+     4041,
+     4971,
+     5081,
+     6639,
+     7813
+    ]
+   }
+  ],
+  "bmp_leaf": {
+   "routers": 32,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 16,
+   "overlaps": 3310,
+   "tied": 2464,
+   "tied_robot_s": 18168.56,
+   "tied_p50_ms": 6733.0,
+   "tied_p95_ms": 23830.0,
+   "tied_max_ms": 45939.0,
+   "overlap_p50_ms": 6733.0,
+   "late_adverts": 0,
+   "stale_end": 846,
+   "dual_end": 846,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 2227
+ },
+ {
+  "label": "hop-8k-rr-flush-1",
+  "pattern": "hop",
+  "scale": "8k",
+  "design": "rr-flush-1",
+  "planes": 1,
+  "spines": 8,
+  "robot_leaves": 32,
+  "robots": 8000,
+  "roams_per_s": 800,
+  "run": "912c47163d6e",
+  "pytest": "10 passed, 1 skipped in 357.10s (0:05:57)",
+  "min_mem_mb": 11973,
+  "wall_s": 359,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 800.0,
+  "leaf_count": 32,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 8,
+  "anchor_rt2_avg": 400.0,
+  "anchor_rt2_max": 409.9,
+  "spine_count": 8,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 3200.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 16000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "flush": {},
+  "bmp_leaf": {
+   "routers": 32,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 8,
+   "overlaps": 47998,
+   "tied": 47998,
+   "tied_robot_s": 17154.06,
+   "tied_p50_ms": 360.0,
+   "tied_p95_ms": 507.0,
+   "tied_max_ms": 1248.0,
+   "overlap_p50_ms": 360.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 1797
+ },
+ {
+  "label": "walk-8k-anchor",
+  "pattern": "walk",
+  "scale": "8k",
+  "design": "anchor",
+  "planes": 1,
+  "spines": 8,
+  "robot_leaves": 32,
+  "robots": 8000,
+  "roams_per_s": 800,
+  "run": "fc210d934d9a",
+  "pytest": "10 passed, 1 skipped in 709.44s (0:11:49)",
+  "min_mem_mb": 11338,
+  "wall_s": 709,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 60.0,
+  "leaf_moves_per_s": 159.2,
+  "leaf_count": 32,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 16,
+  "anchor_rt2_avg": 636.7,
+  "anchor_rt2_max": 653.9,
+  "spine_count": 8,
+  "spine_rt2_avg": 636.7,
+  "spine_rt2_max": 636.7,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 15280.0,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 16000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 32,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 16,
+   "overlaps": 4,
+   "tied": 4,
+   "tied_robot_s": 0.04,
+   "tied_p50_ms": 18.0,
+   "tied_p95_ms": 18.0,
+   "tied_max_ms": 18.0,
+   "overlap_p50_ms": 18.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 2265
+ },
+ {
+  "label": "walk-8k-rr-late",
+  "pattern": "walk",
+  "scale": "8k",
+  "design": "rr-late",
+  "planes": 1,
+  "spines": 8,
+  "robot_leaves": 32,
+  "robots": 8000,
+  "roams_per_s": 800,
+  "run": "0db1bb2cc901",
+  "pytest": "10 passed, 1 skipped in 575.34s (0:09:35)",
+  "min_mem_mb": 11277,
+  "wall_s": 576,
+  "status": "ok",
+  "partial": false,
+  "move_waves": 60,
+  "move_seconds": 71.9,
+  "leaf_moves_per_s": 132.8,
+  "leaf_count": 32,
+  "leaf_rt2_avg": 0.0,
+  "leaf_rt2_max": 0.0,
+  "anchor_count": 16,
+  "anchor_rt2_avg": 66.4,
+  "anchor_rt2_max": 68.2,
+  "spine_count": 8,
+  "spine_rt2_avg": 0.0,
+  "spine_rt2_max": 0.0,
+  "controller_count": 0,
+  "controller_rt2_avg": null,
+  "controller_rt2_max": null,
+  "fabric_rt2_per_s": 1062.2,
+  "final_all_correct": true,
+  "final_remote_wrong": 0,
+  "final_home_wrong": 0,
+  "final_foreign": 0,
+  "final_checks": 16000,
+  "dad_flagged": 0,
+  "backstop_used": 0,
+  "missed_disconnects": [],
+  "bmp_leaf": {
+   "routers": 32,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_anchor": {
+   "routers": 16,
+   "overlaps": 19100,
+   "tied": 19100,
+   "tied_robot_s": 16289.57,
+   "tied_p50_ms": 857.0,
+   "tied_p95_ms": 957.0,
+   "tied_max_ms": 1181.0,
+   "overlap_p50_ms": 857.0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "bmp_spine": {
+   "routers": 8,
+   "overlaps": 0,
+   "tied": 0,
+   "tied_robot_s": 0,
+   "tied_p50_ms": 0,
+   "tied_p95_ms": 0,
+   "tied_max_ms": 0,
+   "overlap_p50_ms": 0,
+   "late_adverts": 0,
+   "stale_end": 0,
+   "dual_end": 0,
+   "missing_end": 0
+  },
+  "rss_total_mb": 2250
+ }
+]
