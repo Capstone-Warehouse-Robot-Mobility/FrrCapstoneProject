@@ -39,35 +39,49 @@
 
   <article class='wr-design' id='d-rr-anchor'>
     <div class='wr-design-head'><span class='wr-rank'>1</span><h3>Anchor groups, anchors as route reflectors, break-before-make</h3></div>
-    <p class='wr-how'>Only the anchors track robots. Robot leaves send robot routes straight to their group’s anchors; spines carry no robot routes.</p>
-    <div class='wr-design-body'>
-      <svg class='wr-diag' viewBox='0 0 640 350' role='img' aria-label='Robot leaves 1 to 3 cabled to spines 1 and 2, which carry IP only. Anchors A and B, the group 1 anchor pair, connect to the fleet controller. Robot leaves have BGP EVPN sessions straight to the anchors. Step 1: robot leaf 1 withdraws the robot when Wi-Fi reports it left. Step 2: robot leaf 3 advertises it to both anchors. Step 3: controller traffic goes straight to robot leaf 3.'>
-        <g class='cable'><path d='M95 130L250 48M95 130L390 48M245 130L250 48M245 130L390 48M395 130L250 48M395 130L390 48M500 117L300 40M500 177L440 40M95 164L95 200M245 164L245 200M395 164L395 200M560 194L560 228'/></g>
-        <rect x='200' y='14' width='100' height='34' rx='5' class='n-spine'/><text x='250' y='30' class='t'>Spine 1</text><text x='250' y='43' class='ts'>IP only</text>
-        <rect x='340' y='14' width='100' height='34' rx='5' class='n-spine'/><text x='390' y='30' class='t'>Spine 2</text><text x='390' y='43' class='ts'>IP only</text>
-        <rect x='40' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='95' y='152' class='t'>Robot leaf 1</text>
-        <rect x='190' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='245' y='152' class='t'>Robot leaf 2</text>
-        <rect x='340' y='130' width='110' height='34' rx='5' class='n-leaf'/><text x='395' y='152' class='t'>Robot leaf 3</text>
-        <text x='560' y='92' class='ts'>Anchor pair, group 1</text>
-        <rect x='500' y='100' width='120' height='34' rx='5' class='n-anchor'/><text x='560' y='122' class='t'>Anchor A</text>
-        <rect x='500' y='160' width='120' height='34' rx='5' class='n-anchor'/><text x='560' y='182' class='t'>Anchor B</text>
-        <rect x='500' y='228' width='120' height='34' rx='5' class='n-ctl'/><text x='560' y='250' class='t'>Fleet controller</text>
-        <rect x='70' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='95' y='216' class='ts'>AP</text>
-        <rect x='220' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='245' y='216' class='ts'>AP</text>
-        <rect x='370' y='200' width='50' height='24' rx='4' class='n-ap'/><text x='395' y='216' class='ts'>AP</text>
-        <circle cx='95' cy='250' r='8' class='robot-old'/><text x='95' y='274' class='ts'>robot was here</text>
-        <circle cx='395' cy='250' r='8' class='robot'/><text x='395' y='274' class='ts'>robot now</text>
-        <path d='M107 250L381 250' class='roam' marker-end='url(#mk-info)'/><text x='245' y='244' class='ts'>robot roams to another leaf</text>
-        <path d='M150 136C280 70 420 80 500 110M450 136C470 120 485 115 500 114M450 150C470 160 485 168 500 172' class='sess'/>
-        <path d='M150 158C300 196 420 196 497 182' class='wd' marker-end='url(#mk-bad)'/>
-        <path d='M452 140L497 120' class='adv' marker-end='url(#mk-ok)'/><path d='M452 158L497 172' class='adv' marker-end='url(#mk-ok)'/>
-        <path d='M500 250C450 250 420 210 405 168' class='info' marker-end='url(#mk-info)'/>
-        <g class='badge'><circle cx='30' cy='122' r='11'/><text x='30' y='126'>1</text><circle cx='470' cy='100' r='11'/><text x='470' y='104'>2</text><circle cx='440' cy='245' r='11'/><text x='440' y='249'>3</text></g>
-        <g class='lg'><path d='M20 310L50 310' class='cable-s'/><text x='56' y='314'>cable</text><path d='M110 310L140 310' class='sess'/><text x='146' y='314'>BGP EVPN session (over the spines)</text><path d='M340 310L370 310' class='adv' marker-end='url(#mk-ok)'/><text x='376' y='314'>new robot route</text><path d='M480 310L510 310' class='wd' marker-end='url(#mk-bad)'/><text x='516' y='314'>withdrawal</text></g>
+    <p class='wr-how'>Robots are split into groups. Each group has its own virtual network (VNI) on every leaf and its own anchor pair, and a route's group label (route target) decides which anchors take it. Spines carry no robot routes.</p>
+    <div class='wr-design-body wr-wide'>
+      <svg class='wr-diag' viewBox='0 0 720 440' role='img' aria-label='Spines 1 and 2 carry IP only. Robot leaves 1 to 3 each carry two virtual networks: VNI 1000 for group A and VNI 1001 for group B. Group A has an anchor pair that imports route target 1000 only; group B has an anchor pair that imports route target 1001 only. A group A robot moves from leaf 1 to leaf 3. Step 1: leaf 1 withdraws its routes, tagged RT 1000. Step 2: leaf 3 advertises it tagged RT 1000. Step 3: only group A anchors take it, group B anchors drop it, and the fleet controller reaches the robot through the shared VRF 500.'>
+        <g class='cable'><path d='M95 120L285 48M95 120L435 48M265 120L285 48M265 120L435 48M435 120L285 48M435 120L435 48M540 110L340 40M540 240L490 40M95 206L95 224M265 206L265 224M435 206L435 224M700 180L700 340M690 310L690 340'/></g>
+        <rect x='230' y='12' width='110' height='36' rx='5' class='n-spine'/><text x='285' y='29' class='t'>Spine 1</text><text x='285' y='42' class='ts'>IP only</text>
+        <rect x='380' y='12' width='110' height='36' rx='5' class='n-spine'/><text x='435' y='29' class='t'>Spine 2</text><text x='435' y='42' class='ts'>IP only</text>
+        <rect x='20' y='120' width='150' height='86' rx='6' class='n-leaf'/><text x='95' y='138' class='t'>Robot leaf 1</text>
+        <rect x='30' y='148' width='130' height='22' rx='4' class='gA-chip'/><text x='95' y='163' class='ts gA-t'>VNI 1000 · group A</text>
+        <rect x='30' y='176' width='130' height='22' rx='4' class='gB-chip'/><text x='95' y='191' class='ts gB-t'>VNI 1001 · group B</text>
+        <rect x='190' y='120' width='150' height='86' rx='6' class='n-leaf'/><text x='265' y='138' class='t'>Robot leaf 2</text>
+        <rect x='200' y='148' width='130' height='22' rx='4' class='gA-chip'/><text x='265' y='163' class='ts gA-t'>VNI 1000 · group A</text>
+        <rect x='200' y='176' width='130' height='22' rx='4' class='gB-chip'/><text x='265' y='191' class='ts gB-t'>VNI 1001 · group B</text>
+        <rect x='360' y='120' width='150' height='86' rx='6' class='n-leaf'/><text x='435' y='138' class='t'>Robot leaf 3</text>
+        <rect x='370' y='148' width='130' height='22' rx='4' class='gA-chip'/><text x='435' y='163' class='ts gA-t'>VNI 1000 · group A</text>
+        <rect x='370' y='176' width='130' height='22' rx='4' class='gB-chip'/><text x='435' y='191' class='ts gB-t'>VNI 1001 · group B</text>
+        <rect x='540' y='70' width='170' height='110' rx='8' class='gA-box'/><text x='625' y='88' class='t'>Group A anchors</text><text x='625' y='101' class='ts gA-t'>import RT 1000 only</text>
+        <rect x='552' y='112' width='70' height='30' rx='5' class='n-anchor'/><text x='587' y='132' class='ts'>Anchor A1</text>
+        <rect x='628' y='112' width='70' height='30' rx='5' class='n-anchor'/><text x='663' y='132' class='ts'>Anchor A2</text>
+        <text x='625' y='164' class='ts'>holds every group A robot</text>
+        <rect x='540' y='200' width='170' height='110' rx='8' class='gB-box'/><text x='625' y='218' class='t'>Group B anchors</text><text x='625' y='231' class='ts gB-t'>import RT 1001 only</text>
+        <rect x='552' y='242' width='70' height='30' rx='5' class='n-anchor'/><text x='587' y='262' class='ts'>Anchor B1</text>
+        <rect x='628' y='242' width='70' height='30' rx='5' class='n-anchor'/><text x='663' y='262' class='ts'>Anchor B2</text>
+        <text x='625' y='294' class='ts'>holds every group B robot</text>
+        <rect x='560' y='340' width='150' height='40' rx='5' class='n-ctl'/><text x='635' y='357' class='t'>Fleet controller</text><text x='635' y='371' class='ts'>shared VRF 500 to all robots</text>
+        <rect x='70' y='224' width='50' height='22' rx='4' class='n-ap'/><text x='95' y='239' class='ts'>AP</text>
+        <rect x='240' y='224' width='50' height='22' rx='4' class='n-ap'/><text x='265' y='239' class='ts'>AP</text>
+        <rect x='410' y='224' width='50' height='22' rx='4' class='n-ap'/><text x='435' y='239' class='ts'>AP</text>
+        <circle cx='95' cy='270' r='8' class='robot-old-a'/><text x='95' y='294' class='ts'>was here</text>
+        <circle cx='265' cy='270' r='8' class='robot-b'/><text x='265' y='294' class='ts gB-t'>group B robot</text>
+        <circle cx='435' cy='270' r='8' class='robot-a'/><text x='435' y='294' class='ts gA-t'>group A robot now</text>
+        <path d='M95 300C95 330 435 330 435 304' class='roam' marker-end='url(#mk-info)'/><text x='265' y='340' class='ts'>group A robot roams to leaf 3</text>
+        <path d='M170 128C300 70 470 70 538 90M170 140C300 230 470 250 538 250M510 128C520 110 530 100 538 96M510 140C520 200 530 230 538 240' class='sess'/>
+        <path d='M170 158C300 210 460 180 548 138' class='wd' marker-end='url(#mk-bad)'/>
+        <path d='M512 156L548 128' class='adv' marker-end='url(#mk-ok)'/><text x='520' y='118' class='ts' text-anchor='end'>RT 1000</text>
+        <path d='M512 172L538 228' class='blocked'/><text x='520' y='210' class='bad-t'>✕</text><text x='528' y='326' class='ts bad-t' text-anchor='end'>B drops RT 1000</text>
+        <path d='M560 362C510 362 480 300 478 210' class='info' marker-end='url(#mk-info)'/>
+        <g class='badge'><circle cx='14' cy='112' r='11'/><text x='14' y='116'>1</text><circle cx='530' cy='150' r='11'/><text x='530' y='154'>2</text><circle cx='520' cy='370' r='11'/><text x='520' y='374'>3</text></g>
+        <g class='lg'><rect x='20' y='402' width='14' height='12' rx='2' class='gA-chip'/><text x='40' y='412'>group A (VNI 1000, RT 1000)</text><rect x='210' y='402' width='14' height='12' rx='2' class='gB-chip'/><text x='230' y='412'>group B (VNI 1001, RT 1001)</text><path d='M400 408L430 408' class='sess'/><text x='436' y='412'>BGP session (over the spines)</text>
+        <path d='M20 430L50 430' class='adv' marker-end='url(#mk-ok)'/><text x='56' y='434'>new robot route</text><path d='M170 430L200 430' class='wd' marker-end='url(#mk-bad)'/><text x='206' y='434'>withdrawal</text><path d='M300 430L330 430' class='blocked'/><text x='336' y='434'>not imported</text><path d='M440 430L470 430' class='info' marker-end='url(#mk-info)'/><text x='476' y='434'>controller traffic</text></g>
       </svg>
       <div>
-        <ol class='wr-steps'><li>Wi-Fi reports the robot left: leaf 1 withdraws it.</li><li>Leaf 3 advertises it to anchors A and B.</li><li>Controller traffic now goes to leaf 3.</li></ol>
-        <p class='wr-pro'><b>Good:</b> nothing on robot leaves or spines; anchor load fixed by group size; standard BGP.</p><p class='wr-con'><b>Watch out:</b> needs Wi-Fi disconnect reports, plus a backstop for missed ones.</p>
+        <ol class='wr-steps'><li>A group A robot (on VNI 1000) roams. Wi-Fi reports it left, so leaf 1 withdraws its routes, tagged RT 1000.</li><li>Leaf 3 learns it on VNI 1000 and advertises it, tagged RT 1000.</li><li>Only group A’s anchors import RT 1000; group B’s anchors drop it. The controller reaches the robot through VRF 500, straight to leaf 3.</li></ol>
+        <p class='wr-pro'><b>Good:</b> robot leaves and spines get no robot routes; each anchor pair only hears its own group; standard BGP.</p><p class='wr-con'><b>Watch out:</b> needs Wi-Fi disconnect reports, plus a backstop for missed ones.</p>
         <dl class='wr-kv' data-draw='kv-rr-anchor' data-source='projection'></dl>
       </div>
     </div>
@@ -301,7 +315,7 @@
       <li>Plain EVPN and multi-plane each left 2 robots on the wrong leaf in one run (a race). No anchor design did.</li>
       <li>Missed disconnect reports (1%) left robots stale for good without a backstop.</li>
       <li>Plain EVPN at 8k ran the lab VM out of memory; its row uses the part that ran.</li>
-      <li>Anchor designs at 8k, and everything at 16k and 50k, are projections from the measured cost per move (always 4 routes per move per copy).</li>
+      <li>Designs 1 to 3 at 8k, and everything at 16k and 50k, are projections from the measured cost per move (always 4 routes per move per copy).</li>
       <li>One bgpd crashed while shutting down after an 8k run; its results were complete.</li>
     </ul>
   </details>

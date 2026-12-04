@@ -93,3 +93,14 @@
 .wr-fig figcaption { font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); margin-bottom: var(--cds-gap-xs); }
 @media print { .wr-details { display: block; } .wr-details > * { display: block; } .wr-controls { display: none; } }
 @media (max-width: 760px) { .wr-design-body { grid-template-columns: 1fr; } }
+.wr-design-body.wr-wide { grid-template-columns: 1fr; }
+.wr-design-body.wr-wide .wr-diag { max-width: 860px; }
+.wr-diag .gA-chip { fill: rgba(59, 130, 246, 0.16); stroke: #3b82f6; stroke-width: 1.2; }
+.wr-diag .gB-chip { fill: rgba(224, 138, 0, 0.16); stroke: #e08a00; stroke-width: 1.2; }
+.wr-diag .gA-box { fill: rgba(59, 130, 246, 0.06); stroke: #3b82f6; stroke-width: 2; }
+.wr-diag .gB-box { fill: rgba(224, 138, 0, 0.06); stroke: #e08a00; stroke-width: 2; }
+.wr-diag .gA-t { fill: #3b82f6; }
+.wr-diag .gB-t { fill: #c77700; }
+.wr-diag .robot-a { fill: #3b82f6; }
+.wr-diag .robot-b { fill: #e08a00; }
+.wr-diag .robot-old-a { fill: var(--color-bg); stroke: #3b82f6; stroke-width: 1.5; stroke-dasharray: 2 2; }
