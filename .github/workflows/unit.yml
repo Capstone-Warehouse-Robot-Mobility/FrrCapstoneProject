@@ -1,0 +1,16 @@
+name: unit
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install flask
+      - name: Unit tests (no lab or routers needed)
+        run: python -m unittest discover -s unit -v
